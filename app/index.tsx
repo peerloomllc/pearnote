@@ -11,6 +11,8 @@ import b4a from 'b4a'
 import { Asset } from 'expo-asset'
 import * as FileSystem from 'expo-file-system/legacy'
 import * as Haptics from 'expo-haptics'
+import * as Sharing from 'expo-sharing'
+import * as DocumentPicker from 'expo-document-picker'
 
 const BG = { light: '#f7f6f1', dark: '#151813' } as const
 type Theme = keyof typeof BG
@@ -182,6 +184,23 @@ export default function Shell () {
           const res = await Share.share({ message: args?.text ?? '', title: args?.title ?? '' })
           return reply(id, { ok: res.action !== Share.dismissedAction })
         }
+        // Export: write the file to the cache and open the share sheet (save
+        // to Files or Drive, send it). A WebView cannot download a file itself.
+        case 'shell:shareFile': {
+          const safe = String(args?.name || 'PearNote').replace(/[\\/:*?"<>|]/g, ' ')
+          const uri = FileSystem.cacheDirectory + safe
+          await FileSystem.writeAsStringAsync(uri, String(args?.base64 || ''), { encoding: FileSystem.EncodingType.Base64 })
+          await Sharing.shareAsync(uri, { mimeType: args?.mime, dialogTitle: safe, UTI: args?.mime === 'application/zip' ? 'public.zip-archive' : 'public.data' })
+          return reply(id, { ok: true })
+        }
+        // Import: Markdown or text files, or a zip of them.
+        case 'shell:pickFiles': {
+          const res = await DocumentPicker.getDocumentAsync({ type: ['text/markdown', 'text/x-markdown', 'text/plain', 'application/zip', 'application/x-zip-compressed', 'application/octet-stream'], multiple: true, copyToCacheDirectory: true })
+          if (res.canceled || !res.assets) return reply(id, { canceled: true })
+          const files = []
+          for (const f of res.assets) files.push({ name: f.name, base64: await FileSystem.readAsStringAsync(f.uri, { encoding: FileSystem.EncodingType.Base64 }) })
+          return reply(id, { files })
+        }
         default: {
           const wm = await callRaw(method, args)
           if (wm?.error) return replyError(id, wm.error)
@@ -213,6 +232,7 @@ export default function Shell () {
         javaScriptEnabled
         domStorageEnabled
         webviewDebuggingEnabled={__DEV__}
+        hideKeyboardAccessoryView
         automaticallyAdjustContentInsets={false}
         contentInsetAdjustmentBehavior='never'
       />

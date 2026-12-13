@@ -109,3 +109,13 @@ export function taskify (root) {
   }
   return root
 }
+
+// A file name from a title: no characters that a phone, Windows or a Mac
+// refuses, not too long, and unique in the zip.
+export function fileName (title, taken) {
+  const base = (String(title || '').replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[. ]+$/, '')) || 'Untitled'
+  let name = base + '.md'
+  for (let i = 2; taken.has(name.toLowerCase()); i++) name = base + ' ' + i + '.md'
+  taken.add(name.toLowerCase())
+  return name
+}

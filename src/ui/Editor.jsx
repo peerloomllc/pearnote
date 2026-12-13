@@ -20,11 +20,17 @@ const SAVE_DELAY_MS = 400
 export const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s) }
 export const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
 
+// The note schema's extensions (wire protocol §2). Import builds notes with
+// the same ones, without the editor's placeholder and Collaboration.
+export const baseExtensions = () => [
+  StarterKit.configure({ undoRedo: false, link: { openOnClick: false, autolink: true } }),
+  TaskList,
+  TaskItem.configure({ nested: true }),
+]
+
 export function noteExtensions (doc) {
   return [
-    StarterKit.configure({ undoRedo: false, link: { openOnClick: false, autolink: true } }),
-    TaskList,
-    TaskItem.configure({ nested: true }),
+    ...baseExtensions(),
     Placeholder.configure({ placeholder: 'Start typing. The first line is the title.' }),
     Collaboration.configure({ document: doc, field: 'body' }),
   ]

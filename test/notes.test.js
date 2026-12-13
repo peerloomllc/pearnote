@@ -158,3 +158,22 @@ test('a note in the trash for over 30 days is purged', async (t) => {
   Date.now = realNow
   await assert.rejects(call('note:open', { id }), /no such note/)
 })
+
+test('a saved copy plus edits made after it give the whole note', async (t) => {
+  const dir = tmp()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const first = driver(dir)
+  await first.call('init', { dataDir: dir })
+  const { id } = await first.call('note:create')
+  await first.call('note:update', { id, data: write(null, ['Saved', 'part one']) })
+  await first.call('note:list')
+  await new Promise((resolve) => setTimeout(resolve, 2500)) // the copy is saved
+  assert.ok((await first.engine.localDb.get('snap:' + id))?.value?.state)
+  const { state } = await first.call('note:open', { id })
+  await first.call('note:update', { id, data: write(state, ['Saved', 'part one', 'part two']) })
+  await first.engine.close()
+  const second = driver(dir)
+  await second.call('init', { dataDir: dir })
+  t.after(() => second.engine.close().catch(() => {}))
+  assert.equal((await second.call('note:list'))[0].snippet, 'part one part two')
+})
