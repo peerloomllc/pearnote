@@ -1,0 +1,111 @@
+// The notebook base's apply rules (proposals/2026-12-13-wire-protocol.md §3).
+// One notebook per person, written only by their own devices. Every op is
+// JSON with `type` and `v`. `apply` never reads the clock: `created` and `at`
+// are the writer's clock, used for sorting and the 30-day trash only.
+//
+// The decision (`notebookDecision`) is pure so it unit-tests without a base;
+// `applyNotebookOp` turns an accepted op into view writes.
+
+const b4a = require('b4a')
+
+const WIRE_VERSION = 1
+const ID = /^[0-9a-f]{32}$/
+const MAX_NAME = 80
+const MAX_Y = 4 * 1024 * 1024 // base64 chars of one Yjs update
+
+const isId = (s) => typeof s === 'string' && ID.test(s)
+const isTime = (n) => Number.isSafeInteger(n) && n > 0
+
+// 'accept', 'skip' or 'future' (a newer wire version this build cannot read).
+function notebookDecision (op, { noteExists = false, tagExists = false } = {}) {
+  if (!op || typeof op !== 'object' || typeof op.type !== 'string') return 'skip'
+  if (op.v !== WIRE_VERSION) return Number.isSafeInteger(op.v) && op.v > WIRE_VERSION ? 'future' : 'skip'
+  switch (op.type) {
+    case 'note':
+      return isId(op.note) && isTime(op.created) && !noteExists ? 'accept' : 'skip'
+    case 'y':
+      return isId(op.note) && noteExists && typeof op.data === 'string' && op.data.length > 0 && op.data.length <= MAX_Y && (op.at === undefined || isTime(op.at)) ? 'accept' : 'skip'
+    case 'pin':
+      return isId(op.note) && noteExists && typeof op.on === 'boolean' ? 'accept' : 'skip'
+    case 'trash':
+      return isId(op.note) && noteExists && (op.at === null || isTime(op.at)) ? 'accept' : 'skip'
+    case 'purge':
+      return isId(op.note) && noteExists ? 'accept' : 'skip'
+    case 'tag':
+      if (!isId(op.tag)) return 'skip'
+      if (op.deleted === true) return tagExists ? 'accept' : 'skip'
+      return typeof op.name === 'string' && op.name.trim() && op.name.length <= MAX_NAME && typeof op.colour === 'string' && op.colour.length <= 20 ? 'accept' : 'skip'
+    case 'tagged':
+      return isId(op.note) && isId(op.tag) && noteExists && tagExists && typeof op.on === 'boolean' ? 'accept' : 'skip'
+    default:
+      return 'skip'
+  }
+}
+
+const noteKey = (id) => 'note/' + id
+const tagKey = (id) => 'tag/' + id
+const yPrefix = (id) => 'y/' + id + '/'
+const taggedPrefix = (id) => 'tagged/' + id + '/'
+const range = (prefix) => ({ gte: prefix, lt: prefix + '\xff' })
+
+async function deleteRange (view, prefix) {
+  const keys = []
+  for await (const e of view.createReadStream(range(prefix))) keys.push(e.key)
+  for (const k of keys) await view.del(k)
+}
+
+async function applyNotebookOp (op, ctx) {
+  const { view, node, emit } = ctx
+  const note = op && isId(op.note) ? op.note : null
+  const tag = op && isId(op.tag) ? op.tag : null
+  const noteExists = note ? !!(await view.get(noteKey(note))) : false
+  const tagRow = tag ? (await view.get(tagKey(tag)))?.value : null
+  const tagExists = !!tagRow && !tagRow.deleted
+  const decision = notebookDecision(op, { noteExists, tagExists })
+  if (decision === 'future') { if (emit) emit('notebook:future', { type: op.type, v: op.v }); return }
+  if (decision !== 'accept') return
+
+  switch (op.type) {
+    case 'note':
+      await view.put(noteKey(note), { created: op.created, v: WIRE_VERSION })
+      break
+    case 'y': {
+      const writer = node && node.from && node.from.key ? b4a.toString(node.from.key, 'hex') : 'local'
+      const seq = node && Number.isSafeInteger(node.length) ? node.length : 0
+      await view.put(yPrefix(note) + writer + '/' + String(seq).padStart(12, '0'), op.at ? { data: op.data, at: op.at } : { data: op.data })
+      break
+    }
+    case 'pin':
+      await view.put('pin/' + note, { on: op.on })
+      break
+    case 'trash':
+      if (op.at === null) await view.del('trash/' + note)
+      else await view.put('trash/' + note, { at: op.at })
+      break
+    case 'purge':
+      await view.del(noteKey(note))
+      await view.del('pin/' + note)
+      await view.del('trash/' + note)
+      await deleteRange(view, taggedPrefix(note))
+      await deleteRange(view, yPrefix(note))
+      break
+    case 'tag':
+      await view.put(tagKey(tag), op.deleted ? { deleted: true } : { name: op.name.trim(), colour: op.colour })
+      break
+    case 'tagged':
+      await view.put(taggedPrefix(note) + tag, { on: op.on })
+      break
+  }
+}
+
+module.exports = {
+  WIRE_VERSION,
+  notebookDecision,
+  applyNotebookOp,
+  isId,
+  noteKey,
+  tagKey,
+  yPrefix,
+  taggedPrefix,
+  range,
+}

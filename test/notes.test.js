@@ -1,0 +1,160 @@
+// Note methods round trip through a real @peerloom/core engine (Corestore on
+// a temp dir, a do-nothing swarm), the way the worklet runs them.
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const EventEmitter = require('node:events')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const Y = require('yjs')
+const Corestore = require('corestore')
+const { createGroupEngine } = require('@peerloom/core/engine')
+const { applyNotebookOp } = require('../src/notebookWire')
+const notes = require('../src/notes')
+
+function fakeSwarm () {
+  const ee = new EventEmitter()
+  ee.join = () => ({ flushed: async () => {}, destroy: async () => {} })
+  ee.leave = async () => {}
+  ee.flush = async () => {}
+  ee.destroy = async () => {}
+  ee.connections = new Set()
+  return ee
+}
+
+function driver (dir) {
+  const responses = []
+  const read = new EventEmitter()
+  const engine = createGroupEngine({ appId: 'pearnote', corestore: new Corestore(dir), createSwarm: fakeSwarm, applyOps: applyNotebookOp, methods: notes })
+  engine.start({ read, write: (buf) => { for (const l of buf.toString().split('\n')) if (l.trim()) responses.push(JSON.parse(l)) } })
+  let nextId = 1
+  const call = async (method, args) => {
+    const id = nextId++
+    read.emit('data', Buffer.from(JSON.stringify({ id, method, args }) + '\n'))
+    for (let i = 0; i < 1000; i++) {
+      const r = responses.find((x) => x.id === id)
+      if (r) { if (r.error) throw new Error(r.error); return r.result }
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    throw new Error('timed out: ' + method)
+  }
+  return { engine, call }
+}
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pearnote-notes-'))
+
+// A Yjs update that writes the given lines into a note, as the editor does
+// (TipTap's body fragment, one paragraph per line). `from` is the note's
+// state so the update applies on top of it.
+function write (state, lines) {
+  const doc = new Y.Doc()
+  if (state) Y.applyUpdate(doc, Buffer.from(state, 'base64'))
+  const before = Y.encodeStateVector(doc)
+  const body = doc.getXmlFragment('body')
+  doc.transact(() => {
+    body.delete(0, body.length)
+    body.insert(0, lines.map((line, i) => {
+      const el = new Y.XmlElement(i === 0 ? 'heading' : 'paragraph')
+      el.insert(0, [new Y.XmlText(line)])
+      return el
+    }))
+  })
+  return Buffer.from(Y.encodeStateAsUpdate(doc, before)).toString('base64')
+}
+
+async function setup (t) {
+  const dir = tmp()
+  const { engine, call } = driver(dir)
+  await call('init', { dataDir: dir })
+  t.after(async () => { await engine.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }) })
+  return { call }
+}
+
+test('a note is made, written, listed with its title and reopened', async (t) => {
+  const { call } = await setup(t)
+  const { id } = await call('note:create')
+  const { state } = await call('note:open', { id })
+  await call('note:update', { id, data: write(state, ['Shopping', 'milk and eggs']) })
+  const list = await call('note:list')
+  assert.equal(list.length, 1)
+  assert.equal(list[0].title, 'Shopping')
+  assert.equal(list[0].snippet, 'milk and eggs')
+  const again = await call('note:open', { id })
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, Buffer.from(again.state, 'base64'))
+  assert.equal(notes._internal.summary(doc).text, 'Shopping\nmilk and eggs')
+})
+
+test('pinned first, then newest; search finds text in the body', async (t) => {
+  const { call } = await setup(t)
+  const a = (await call('note:create')).id
+  await call('note:update', { id: a, data: write(null, ['Alpha', 'the red fox']) })
+  const b = (await call('note:create')).id
+  await call('note:update', { id: b, data: write(null, ['Beta', 'a blue bird']) })
+  assert.deepEqual((await call('note:list')).map((n) => n.title), ['Beta', 'Alpha'])
+  await call('note:pin', { id: a, on: true })
+  assert.deepEqual((await call('note:list')).map((n) => n.title), ['Alpha', 'Beta'])
+  assert.deepEqual((await call('note:list', { q: 'BLUE' })).map((n) => n.title), ['Beta'])
+  assert.deepEqual((await call('note:list', { q: 'nothing' })).length, 0)
+})
+
+test('trash hides a note, restore brings it back, purge removes it', async (t) => {
+  const { call } = await setup(t)
+  const { id } = await call('note:create')
+  await call('note:update', { id, data: write(null, ['Old']) })
+  await call('note:trash', { id })
+  assert.equal((await call('note:list')).length, 0)
+  assert.equal((await call('note:list', { trash: true }))[0].title, 'Old')
+  await call('note:restore', { id })
+  assert.equal((await call('note:list')).length, 1)
+  await call('note:trash', { id })
+  await call('note:purge', { id })
+  assert.equal((await call('note:list', { trash: true })).length, 0)
+  await assert.rejects(call('note:open', { id }), /no such note/)
+})
+
+test('tags: make, tag a note, filter, rename, delete', async (t) => {
+  const { call } = await setup(t)
+  const { id } = await call('note:create')
+  await call('note:update', { id, data: write(null, ['Tagged']) })
+  const other = (await call('note:create')).id
+  await call('note:update', { id: other, data: write(null, ['Plain']) })
+  const tag = (await call('tag:create', { name: 'Work', colour: 'blue' })).id
+  await call('note:tag', { id, tag, on: true })
+  assert.deepEqual((await call('note:list', { tag })).map((n) => n.title), ['Tagged'])
+  await call('tag:rename', { id: tag, name: 'Job' })
+  assert.deepEqual((await call('tag:list')).map((x) => x.name), ['Job'])
+  await call('tag:delete', { id: tag })
+  assert.equal((await call('tag:list')).length, 0)
+})
+
+test('the notebook and its notes are still there after a restart', async (t) => {
+  const dir = tmp()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const first = driver(dir)
+  await first.call('init', { dataDir: dir })
+  const { id } = await first.call('note:create')
+  await first.call('note:update', { id, data: write(null, ['Kept']) })
+  const { groupId } = await first.call('notebook:status')
+  await first.engine.close()
+  const second = driver(dir)
+  await second.call('init', { dataDir: dir })
+  t.after(() => second.engine.close().catch(() => {}))
+  assert.equal((await second.call('notebook:status')).groupId, groupId)
+  assert.equal((await second.call('note:list'))[0].title, 'Kept')
+})
+
+test('a note in the trash for over 30 days is purged', async (t) => {
+  const { call } = await setup(t)
+  const { id } = await call('note:create')
+  await call('note:trash', { id })
+  const realNow = Date.now
+  t.after(() => { Date.now = realNow })
+  Date.now = () => realNow() + 29 * 24 * 3600 * 1000
+  assert.equal((await call('note:list', { trash: true })).length, 1)
+  Date.now = () => realNow() + 31 * 24 * 3600 * 1000
+  assert.equal((await call('note:list', { trash: true })).length, 0)
+  Date.now = realNow
+  await assert.rejects(call('note:open', { id }), /no such note/)
+})
