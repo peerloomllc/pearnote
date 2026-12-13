@@ -7,3 +7,16 @@ node_modules/
 *.log
 dist/
 build/
+.expo/
+/android/
+/ios/
+# Generated bundles (produced by build:bare / build:ui)
+assets/*.bundle
+assets/index.html
+# Local P2P storage / identity - never commit
+*.cores/
+store/
+corestore/
+*.apk
+*.aab
+scripts/.env

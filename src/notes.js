@@ -1,0 +1,208 @@
+// The worklet's note methods (slice 1: one person, one device). The notebook
+// is one core group (proposals/2026-12-13-wire-protocol.md §3), created on
+// first use and remembered in localDb. Each note is a Yjs document whose
+// updates are `y/` rows; this file keeps a decoded copy of each note in
+// memory so the list can show titles and search can read the text.
+
+const Y = require('yjs')
+const b4a = require('b4a')
+const sodium = require('sodium-universal')
+const wire = require('./notebookWire')
+
+const NOTEBOOK = 'notebook:group'
+const TRASH_DAYS = 30
+const DAY = 24 * 60 * 60 * 1000
+const SNIPPET = 140
+
+function newId () {
+  const buf = b4a.alloc(16)
+  sodium.randombytes_buf(buf)
+  return b4a.toString(buf, 'hex')
+}
+
+// One state per engine (tests run several engines in one process).
+const states = new WeakMap()
+function stateFor (ctx) {
+  let s = states.get(ctx.engine)
+  if (!s) { s = { creating: null, docs: new Map() }; states.set(ctx.engine, s) }
+  return s
+}
+
+async function notebookId (ctx) {
+  const row = (await ctx.localDb.get(NOTEBOOK).catch(() => null))?.value
+  return row && row.groupId ? row.groupId : null
+}
+
+// The notebook's base, made on first use. Concurrent first calls share one.
+async function notebook (ctx) {
+  const s = stateFor(ctx)
+  const id = await notebookId(ctx)
+  if (id) {
+    const base = ctx.bases.get(id)
+    if (!base) throw new Error('notebook not open yet')
+    return { groupId: id, base }
+  }
+  if (!s.creating) {
+    s.creating = (async () => {
+      const g = await ctx.createGroup({ name: 'notebook' })
+      await ctx.localDb.put(NOTEBOOK, { groupId: g.groupId })
+      return { groupId: g.groupId, base: g.base }
+    })().finally(() => { s.creating = null })
+  }
+  return s.creating
+}
+
+async function append (ctx, op) {
+  const { groupId, base } = await notebook(ctx)
+  await ctx.append(groupId, { ...op, v: wire.WIRE_VERSION })
+  await base.update()
+}
+
+async function rows (view, prefix) {
+  const out = []
+  for await (const e of view.createReadStream(wire.range(prefix))) out.push(e)
+  return out
+}
+
+// A note's Y.Doc, brought up to date with any `y/` rows not applied yet.
+// Each update is tried on a scratch copy first: one that throws is skipped,
+// the same way on every device (wire protocol §2, bad updates).
+async function noteDoc (ctx, view, id) {
+  const s = stateFor(ctx)
+  let entry = s.docs.get(id)
+  if (!entry) { entry = { doc: new Y.Doc(), seen: new Set(), updated: 0 }; s.docs.set(id, entry) }
+  for (const e of await rows(view, wire.yPrefix(id))) {
+    if (entry.seen.has(e.key)) continue
+    entry.seen.add(e.key)
+    if (e.value.at > entry.updated) entry.updated = e.value.at
+    const update = b4a.from(e.value.data, 'base64')
+    try {
+      const scratch = new Y.Doc()
+      Y.applyUpdate(scratch, Y.encodeStateAsUpdate(entry.doc))
+      Y.applyUpdate(scratch, update)
+      Y.applyUpdate(entry.doc, update, 'remote')
+    } catch (err) {
+      try { console.warn('[pearnote] skipped a bad update in ' + id.slice(0, 8) + ': ' + (err && err.message)) } catch {}
+    }
+  }
+  return entry
+}
+
+// The note's text as blocks (paragraphs, headings, list items), in order.
+function blocks (doc) {
+  const out = []
+  const walk = (node) => {
+    if (node instanceof Y.XmlText) return node.toString().replace(/<[^>]+>/g, '')
+    if (node instanceof Y.XmlElement || node instanceof Y.XmlFragment) {
+      let own = ''
+      for (const child of node.toArray()) {
+        const t = walk(child)
+        if (child instanceof Y.XmlText) own += t
+      }
+      if (node instanceof Y.XmlElement && own.trim()) out.push(own.trim())
+      return own
+    }
+    return ''
+  }
+  walk(doc.getXmlFragment('body'))
+  return out
+}
+
+function summary (doc) {
+  const b = blocks(doc)
+  return { title: b[0] || '', snippet: b.slice(1).join(' ').slice(0, SNIPPET), text: b.join('\n') }
+}
+
+async function tagsOf (view, id) {
+  return (await rows(view, wire.taggedPrefix(id))).filter((e) => e.value.on).map((e) => e.key.slice(wire.taggedPrefix(id).length))
+}
+
+// Notes trashed more than 30 days ago (by this device's clock) are purged.
+async function sweepTrash (ctx, view, now) {
+  for (const e of await rows(view, 'trash/')) {
+    if (now - e.value.at > TRASH_DAYS * DAY) await append(ctx, { type: 'purge', note: e.key.slice('trash/'.length) })
+  }
+}
+
+const methods = {
+  'notebook:status': async (args, ctx) => {
+    const { groupId } = await notebook(ctx)
+    return { groupId }
+  },
+
+  // { trash, tag, q } -> notes, pinned first, then most recently changed.
+  'note:list': async ({ trash = false, tag = null, q = '' } = {}, ctx) => {
+    const { base } = await notebook(ctx)
+    await base.update()
+    await sweepTrash(ctx, base.view, Date.now())
+    const query = String(q || '').trim().toLowerCase()
+    const out = []
+    for (const e of await rows(base.view, 'note/')) {
+      const id = e.key.slice('note/'.length)
+      const trashed = (await base.view.get('trash/' + id))?.value
+      if (!!trashed !== !!trash) continue
+      const tags = await tagsOf(base.view, id)
+      if (tag && !tags.includes(tag)) continue
+      const entry = await noteDoc(ctx, base.view, id)
+      const sum = summary(entry.doc)
+      if (query && !sum.text.toLowerCase().includes(query)) continue
+      const pinned = !!(await base.view.get('pin/' + id))?.value?.on
+      out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), pinned, tags, trashedAt: trashed ? trashed.at : null })
+    }
+    out.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated))
+    return out
+  },
+
+  'note:create': async (args, ctx) => {
+    const id = newId()
+    await append(ctx, { type: 'note', note: id, created: Date.now() })
+    return { id }
+  },
+
+  // The note's whole state, for the editor to start from.
+  'note:open': async ({ id }, ctx) => {
+    if (!wire.isId(id)) throw new Error('bad note id')
+    const { base } = await notebook(ctx)
+    if (!(await base.view.get(wire.noteKey(id)))) throw new Error('no such note')
+    const entry = await noteDoc(ctx, base.view, id)
+    return { id, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64') }
+  },
+
+  // { id, data }: one Yjs update (base64) from the editor.
+  'note:update': async ({ id, data }, ctx) => {
+    if (!wire.isId(id) || typeof data !== 'string' || !data) throw new Error('bad update')
+    await append(ctx, { type: 'y', note: id, data, at: Date.now() })
+    return { ok: true }
+  },
+
+  'note:pin': async ({ id, on }, ctx) => { await append(ctx, { type: 'pin', note: id, on: !!on }); return { ok: true } },
+  'note:trash': async ({ id }, ctx) => { await append(ctx, { type: 'trash', note: id, at: Date.now() }); return { ok: true } },
+  'note:restore': async ({ id }, ctx) => { await append(ctx, { type: 'trash', note: id, at: null }); return { ok: true } },
+  'note:purge': async ({ id }, ctx) => {
+    await append(ctx, { type: 'purge', note: id })
+    stateFor(ctx).docs.delete(id)
+    return { ok: true }
+  },
+
+  'tag:list': async (args, ctx) => {
+    const { base } = await notebook(ctx)
+    return (await rows(base.view, 'tag/')).filter((e) => !e.value.deleted).map((e) => ({ id: e.key.slice('tag/'.length), name: e.value.name, colour: e.value.colour }))
+  },
+  'tag:create': async ({ name, colour = 'grey' }, ctx) => {
+    const id = newId()
+    await append(ctx, { type: 'tag', tag: id, name: String(name || '').trim(), colour })
+    return { id }
+  },
+  'tag:rename': async ({ id, name, colour }, ctx) => {
+    const { base } = await notebook(ctx)
+    const cur = (await base.view.get(wire.tagKey(id)))?.value
+    if (!cur || cur.deleted) throw new Error('no such tag')
+    await append(ctx, { type: 'tag', tag: id, name: String(name ?? cur.name).trim(), colour: colour || cur.colour })
+    return { ok: true }
+  },
+  'tag:delete': async ({ id }, ctx) => { await append(ctx, { type: 'tag', tag: id, deleted: true }); return { ok: true } },
+  'note:tag': async ({ id, tag, on }, ctx) => { await append(ctx, { type: 'tagged', note: id, tag, on: !!on }); return { ok: true } },
+}
+
+module.exports = methods
+module.exports._internal = { blocks, summary, TRASH_DAYS }
