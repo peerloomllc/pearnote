@@ -1,0 +1,68 @@
+{
+  "expo": {
+    "name": "PearNote",
+    "slug": "pearnote",
+    "version": "0.1.0",
+    "newArchEnabled": true,
+    "orientation": "portrait",
+    "scheme": "pearnote",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/images/icon.png",
+    "ios": {
+      "bundleIdentifier": "com.peerloom.pearnote",
+      "buildNumber": "1"
+    },
+    "android": {
+      "package": "com.peerloom.pearnote",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "monochromeImage": "./assets/images/monochrome-icon.png",
+        "backgroundColor": "#4f7a28"
+      },
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "ACCESS_NETWORK_STATE",
+        "WAKE_LOCK"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA"
+      ]
+    },
+    "plugins": [
+      "./plugins/with-ios-pod-deployment-target",
+      "./plugins/with-ios-scene-lifecycle",
+      [
+        "expo-router"
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 29
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/adaptive-icon.png",
+          "imageWidth": 180,
+          "backgroundColor": "#4f7a28",
+          "resizeMode": "contain"
+        }
+      ],
+      "./plugins/with-android-debug-standalone",
+      "./plugins/with-android-abis",
+      "./plugins/with-gradle-jvmargs"
+    ],
+    "assets": [
+      "./assets/bare-universal.bundle",
+      "./assets/bare-ios.bundle"
+    ]
+  }
+}

@@ -1,0 +1,221 @@
+// PearNote's React Native shell: starts the Bare worklet (src/bare.js),
+// hosts the WebView UI (src/ui/) and relays IPC between them. Cut down from
+// PearCare's shell to what slice 1 needs: no reminders, links or phrase yet.
+
+import { useEffect, useRef, useState } from 'react'
+import { View, Platform, StatusBar, BackHandler, Share, Appearance, KeyboardAvoidingView } from 'react-native'
+import { WebView } from 'react-native-webview'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Worklet } from 'react-native-bare-kit'
+import b4a from 'b4a'
+import { Asset } from 'expo-asset'
+import * as FileSystem from 'expo-file-system/legacy'
+import * as Haptics from 'expo-haptics'
+
+const BG = { light: '#f7f6f1', dark: '#151813' } as const
+type Theme = keyof typeof BG
+const phoneTheme = (): Theme => (Appearance.getColorScheme() === 'dark' ? 'dark' : 'light')
+
+// --- worklet + IPC (module-scoped so it survives remounts) -----------------
+let _worklet: any = null
+let _startPromise: Promise<string | null> | null = null
+let _webViewRef: { current: any } | null = null
+const _pending = new Map<number, (msg: any) => void>()
+let _nextId = 1
+
+function sendToWorklet (msg: any) {
+  if (!_worklet) {
+    const done = msg && msg.id != null ? _pending.get(msg.id) : null
+    if (done) { _pending.delete(msg.id); done({ id: msg.id, error: 'the engine is not running yet' }) }
+    return
+  }
+  try {
+    _worklet.IPC.write(b4a.from(JSON.stringify(msg) + '\n'))
+  } catch (e: any) {
+    const done = msg && msg.id != null ? _pending.get(msg.id) : null
+    if (done) { _pending.delete(msg.id); done({ id: msg.id, error: e?.message ?? String(e) }) }
+  }
+}
+
+// Every worklet call is bounded, so a stalled worklet shows an error instead
+// of a screen that never loads.
+const IPC_TIMEOUT_MS = 20_000
+const IPC_TIMEOUT_SLOW_MS = 120_000
+const SLOW_METHODS = new Set(['init', 'notebook:status'])
+function callRaw (method: string, args: any = {}): Promise<any> {
+  return new Promise((resolve) => {
+    const id = _nextId++
+    const ms = SLOW_METHODS.has(method) ? IPC_TIMEOUT_SLOW_MS : IPC_TIMEOUT_MS
+    const timer = setTimeout(() => {
+      if (!_pending.delete(id)) return
+      resolve({ id, error: `the engine did not answer ${method} within ${Math.round(ms / 1000)}s` })
+    }, ms)
+    _pending.set(id, (msg) => { clearTimeout(timer); resolve(msg) })
+    sendToWorklet({ id, method, args })
+  })
+}
+function emitEvent (event: string, data?: any) {
+  _webViewRef?.current?.injectJavaScript(`window.__pearEvent(${JSON.stringify(event)}, ${JSON.stringify(data ?? null)}); true;`)
+}
+
+function startWorklet (): Promise<string | null> {
+  if (!_startPromise) _startPromise = startWorkletOnce().catch((e) => { _startPromise = null; throw e })
+  return _startPromise
+}
+
+async function startWorkletOnce (): Promise<string | null> {
+  const asset = Asset.fromModule(
+    Platform.OS === 'ios' ? require('../assets/bare-ios.bundle') : require('../assets/bare-universal.bundle')
+  )
+  await asset.downloadAsync()
+  const bundle = await FileSystem.readAsStringAsync(asset.localUri!, { encoding: FileSystem.EncodingType.Base64 })
+
+  _worklet = new Worklet()
+  await _worklet.start('/app.bundle', b4a.from(bundle, 'base64'))
+
+  let buf = b4a.alloc(0)
+  _worklet.IPC.on('data', (chunk: any) => {
+    const bytes = typeof chunk === 'string' ? b4a.from(chunk) : chunk
+    buf = buf.length ? b4a.concat([buf, bytes]) : bytes
+    let nl
+    while ((nl = b4a.indexOf(buf, 0x0a)) !== -1) {
+      const line = b4a.toString(buf.subarray(0, nl))
+      buf = buf.subarray(nl + 1)
+      if (!line) continue
+      try {
+        const msg = JSON.parse(line)
+        if (msg.id != null && _pending.has(msg.id)) { _pending.get(msg.id)!(msg); _pending.delete(msg.id) } else if (msg.event) emitEvent(msg.event, msg.data)
+      } catch {}
+    }
+  })
+
+  const dataDir = FileSystem.documentDirectory!.replace(/^file:\/\//, '').replace(/\/$/, '')
+  const initRes = await callRaw('init', { dataDir })
+  return initRes?.error ? `dataDir=${dataDir}\n${String(initRes.error)}` : null
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as any)[c])
+function errorHtml (err: string, bg: string) {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" /></head><body style="margin:0;background:${bg};color:#1f2419;font:18px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:32px 24px"><h2 style="margin:0 0 12px">PearNote could not start</h2><p>Your notes are still on this device. Close the app completely and open it again. If it keeps happening, send us the text below.</p><pre style="white-space:pre-wrap;word-break:break-word;background:#eee;border-radius:12px;padding:12px;font:13px/1.5 ui-monospace,monospace">${escapeHtml(err)}</pre></body></html>`
+}
+
+async function loadUiHtml (bg: string) {
+  const asset = Asset.fromModule(require('../assets/app-ui.bundle'))
+  await asset.downloadAsync()
+  const js = await FileSystem.readAsStringAsync(asset.localUri!, { encoding: FileSystem.EncodingType.UTF8 })
+  return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" /><style>html,body,#root{height:100%;margin:0;padding:0;background:${bg}}body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}</style><script>window.__pearPlatform=${JSON.stringify(Platform.OS)};</script></head><body><div id="root"></div><script>${js}</script></body></html>`
+}
+
+export default function Shell () {
+  const webViewRef = useRef<any>(null)
+  const [html, setHtml] = useState<string | null>(null)
+  const webViewLoaded = useRef(false)
+  const canBackRef = useRef(false)
+  const insets = useSafeAreaInsets()
+  const [theme, setTheme] = useState<Theme>(phoneTheme)
+
+  useEffect(() => { _webViewRef = webViewRef })
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const bg = BG[phoneTheme()]
+      try {
+        const err = await startWorklet()
+        const page = err ? errorHtml(err, bg) : await loadUiHtml(bg)
+        if (!cancelled) setHtml(page)
+      } catch (e: any) {
+        if (!cancelled) setHtml(errorHtml(e?.message ?? String(e), bg))
+      }
+    })()
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (canBackRef.current) { emitEvent('back'); return true }
+      return false
+    })
+    return () => sub.remove()
+  }, [])
+
+  useEffect(() => {
+    const sub = Appearance.addChangeListener(({ colorScheme }) => setTheme(colorScheme === 'dark' ? 'dark' : 'light'))
+    return () => sub.remove()
+  }, [])
+
+  const injectInsets = () => {
+    webViewRef.current?.injectJavaScript(
+      `(function(){var d=document.documentElement.style;` +
+      `d.setProperty('--pear-safe-top','${insets.top}px');` +
+      `d.setProperty('--pear-safe-bottom','${insets.bottom}px');` +
+      `d.setProperty('--pear-safe-left','${insets.left}px');` +
+      `d.setProperty('--pear-safe-right','${insets.right}px');})(); true;`
+    )
+  }
+  useEffect(() => { if (webViewLoaded.current) injectInsets() }, [insets.top, insets.bottom, insets.left, insets.right])
+
+  const reply = (id: number, result: any) =>
+    webViewRef.current?.injectJavaScript(`window.__pearResponse(${JSON.stringify({ id, result: result ?? null })}); true;`)
+  const replyError = (id: number, error: any) =>
+    webViewRef.current?.injectJavaScript(`window.__pearResponse(${JSON.stringify({ id, error: String(error) })}); true;`)
+
+  const onMessage = async (e: any) => {
+    let msg: any
+    try { msg = JSON.parse(e.nativeEvent.data) } catch { return }
+    const { id, method, args } = msg
+    try {
+      switch (method) {
+        case 'shell:haptic': {
+          const k = args?.kind
+          try {
+            if (k === 'success') await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+            else if (k === 'warn') await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
+            else await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+          } catch {}
+          return reply(id, { ok: true })
+        }
+        case 'shell:canBack':
+          canBackRef.current = !!args?.can
+          return reply(id, { ok: true })
+        case 'shell:share': {
+          const res = await Share.share({ message: args?.text ?? '', title: args?.title ?? '' })
+          return reply(id, { ok: res.action !== Share.dismissedAction })
+        }
+        default: {
+          const wm = await callRaw(method, args)
+          if (wm?.error) return replyError(id, wm.error)
+          return reply(id, wm?.result)
+        }
+      }
+    } catch (err: any) {
+      replyError(id, err?.message ?? String(err))
+    }
+  }
+
+  const bg = BG[theme]
+  const barStyle = theme === 'dark' ? 'light-content' : 'dark-content'
+  if (!html) return <View style={{ flex: 1, backgroundColor: bg }}><StatusBar barStyle={barStyle} translucent backgroundColor='transparent' /></View>
+  // iOS does not resize a WebView for the keyboard, so the WebView itself
+  // shrinks; Android resizes the window (softwareKeyboardLayoutMode resize).
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
+      <StatusBar barStyle={barStyle} translucent backgroundColor='transparent' />
+      <WebView
+        ref={webViewRef}
+        source={{ html, baseUrl: 'https://localhost/' }}
+        onMessage={onMessage}
+        onLoad={() => { webViewLoaded.current = true; injectInsets() }}
+        onRenderProcessGone={() => { webViewLoaded.current = false; webViewRef.current?.reload() }}
+        onContentProcessDidTerminate={() => { webViewLoaded.current = false; webViewRef.current?.reload() }}
+        style={{ flex: 1, backgroundColor: bg }}
+        originWhitelist={['*']}
+        javaScriptEnabled
+        domStorageEnabled
+        webviewDebuggingEnabled={__DEV__}
+        automaticallyAdjustContentInsets={false}
+        contentInsetAdjustmentBehavior='never'
+      />
+    </KeyboardAvoidingView>
+  )
+}
