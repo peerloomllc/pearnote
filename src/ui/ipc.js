@@ -20,12 +20,14 @@ if (typeof window !== 'undefined') {
 }
 
 const CALL_TIMEOUT_MS = 30_000
+// These wait on a system screen (the file picker, the share sheet).
+const UNBOUNDED = new Set(['shell:pickFiles', 'shell:shareFile', 'shell:share'])
 
 export function call (method, args) {
   if (typeof window === 'undefined' || !window.ReactNativeWebView) return Promise.reject(new Error('not running inside the app'))
   return new Promise((resolve, reject) => {
     const id = nextId++
-    const timer = setTimeout(() => { if (pending.delete(id)) reject(new Error('PearNote is taking too long. Try again in a moment.')) }, CALL_TIMEOUT_MS)
+    const timer = UNBOUNDED.has(method) ? null : setTimeout(() => { if (pending.delete(id)) reject(new Error('PearNote is taking too long. Try again in a moment.')) }, CALL_TIMEOUT_MS)
     pending.set(id, {
       resolve: (r) => { clearTimeout(timer); resolve(r) },
       reject: (e) => { clearTimeout(timer); reject(e) },

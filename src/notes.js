@@ -24,7 +24,7 @@ function newId () {
 const states = new WeakMap()
 function stateFor (ctx) {
   let s = states.get(ctx.engine)
-  if (!s) { s = { creating: null, docs: new Map() }; states.set(ctx.engine, s) }
+  if (!s) { s = { creating: null, docs: new Map(), dirty: new Set(), saveTimer: null }; states.set(ctx.engine, s) }
   return s
 }
 
@@ -64,27 +64,101 @@ async function rows (view, prefix) {
   return out
 }
 
-// A note's Y.Doc, brought up to date with any `y/` rows not applied yet.
+// The `y/` rows of a note this device has not applied yet. Rows are keyed
+// y/<note>/<writer>/<seq> and a writer's seq only grows, so `marks` (the
+// highest seq applied per writer) says where each writer's new rows start.
+// One seek finds each writer; the rows before its mark are never read.
+async function newRows (view, id, marks) {
+  const prefix = wire.yPrefix(id)
+  const out = []
+  let after = null
+  for (;;) {
+    let first = null
+    for await (const e of view.createReadStream({ ...(after ? { gt: after } : { gte: prefix }), lt: prefix + '\xff', limit: 1 })) first = e
+    if (!first) break
+    const writer = first.key.slice(prefix.length).split('/')[0]
+    const wp = prefix + writer + '/'
+    const mark = marks[writer]
+    for await (const e of view.createReadStream(mark != null ? { gt: wp + seqKey(mark), lt: wp + '\xff' } : { gte: wp, lt: wp + '\xff' })) out.push(e)
+    after = wp + '\xff'
+  }
+  return out
+}
+const seqKey = (n) => String(n).padStart(12, '0')
+
 // Each update is tried on a scratch copy first: one that throws is skipped,
-// the same way on every device (wire protocol §2, bad updates).
+// the same way on every device (wire protocol §2, bad updates). The new rows
+// are tried together first, and one by one only if that throws.
+function applyRows (entry, id, list) {
+  const updates = list.map((e) => b4a.from(e.value.data, 'base64'))
+  const tryOn = (us) => {
+    const scratch = new Y.Doc()
+    Y.applyUpdate(scratch, Y.encodeStateAsUpdate(entry.doc))
+    for (const u of us) Y.applyUpdate(scratch, u)
+  }
+  let good = updates
+  try { tryOn(updates) } catch {
+    good = updates.filter((u) => {
+      try { tryOn([u]); return true } catch (err) {
+        try { console.warn('[pearnote] skipped a bad update in ' + id.slice(0, 8) + ': ' + (err && err.message)) } catch {}
+        return false
+      }
+    })
+  }
+  for (const u of good) Y.applyUpdate(entry.doc, u, 'remote')
+  for (const e of list) {
+    const [writer, seq] = e.key.slice(wire.yPrefix(id).length).split('/')
+    const n = Number(seq)
+    if (!(entry.marks[writer] >= n)) entry.marks[writer] = n
+    if (e.value.at > entry.updated) entry.updated = e.value.at
+  }
+}
+// Each device keeps a copy of every note in its localDb (never synced):
+// the note's state, the marks it covers and its summary, so opening the app
+// reads only edits made since (wire protocol §2, local snapshot).
+const SNAP = 'snap:'
+const SAVE_DELAY_MS = 2000
+
+function scheduleSave (ctx, s, id, entry) {
+  s.dirty.add(id)
+  if (s.saveTimer) return
+  s.saveTimer = setTimeout(() => {
+    s.saveTimer = null
+    const ids = [...s.dirty]
+    s.dirty.clear()
+    for (const nid of ids) {
+      const e = s.docs.get(nid)
+      if (!e) continue
+      ctx.localDb.put(SNAP + nid, { state: b4a.toString(Y.encodeStateAsUpdate(e.doc), 'base64'), marks: e.marks, updated: e.updated, sum: e.sum }).catch(() => {})
+    }
+  }, SAVE_DELAY_MS)
+  if (typeof s.saveTimer.unref === 'function') s.saveTimer.unref()
+}
+
+// A note's Y.Doc and summary, brought up to date with its new `y/` rows.
 async function noteDoc (ctx, view, id) {
   const s = stateFor(ctx)
   let entry = s.docs.get(id)
-  if (!entry) { entry = { doc: new Y.Doc(), seen: new Set(), updated: 0 }; s.docs.set(id, entry) }
-  for (const e of await rows(view, wire.yPrefix(id))) {
-    if (entry.seen.has(e.key)) continue
-    entry.seen.add(e.key)
-    if (e.value.at > entry.updated) entry.updated = e.value.at
-    const update = b4a.from(e.value.data, 'base64')
-    try {
-      const scratch = new Y.Doc()
-      Y.applyUpdate(scratch, Y.encodeStateAsUpdate(entry.doc))
-      Y.applyUpdate(scratch, update)
-      Y.applyUpdate(entry.doc, update, 'remote')
-    } catch (err) {
-      try { console.warn('[pearnote] skipped a bad update in ' + id.slice(0, 8) + ': ' + (err && err.message)) } catch {}
+  if (!entry) {
+    entry = { doc: new Y.Doc(), marks: {}, updated: 0, sum: null }
+    const snap = (await ctx.localDb.get(SNAP + id).catch(() => null))?.value
+    if (snap) {
+      try {
+        Y.applyUpdate(entry.doc, b4a.from(snap.state, 'base64'), 'remote')
+        entry.marks = snap.marks || {}
+        entry.updated = snap.updated || 0
+        entry.sum = snap.sum || null
+      } catch { entry = { doc: new Y.Doc(), marks: {}, updated: 0, sum: null } }
     }
+    s.docs.set(id, entry)
   }
+  const fresh = await newRows(view, id, entry.marks)
+  if (fresh.length) {
+    applyRows(entry, id, fresh)
+    entry.sum = null
+    scheduleSave(ctx, s, id, entry)
+  }
+  if (!entry.sum) entry.sum = summary(entry.doc)
   return entry
 }
 
@@ -117,10 +191,18 @@ async function tagsOf (view, id) {
   return (await rows(view, wire.taggedPrefix(id))).filter((e) => e.value.on).map((e) => e.key.slice(wire.taggedPrefix(id).length))
 }
 
+async function purge (ctx, id) {
+  await append(ctx, { type: 'purge', note: id })
+  const s = stateFor(ctx)
+  s.docs.delete(id)
+  s.dirty.delete(id)
+  await ctx.localDb.del(SNAP + id).catch(() => {})
+}
+
 // Notes trashed more than 30 days ago (by this device's clock) are purged.
 async function sweepTrash (ctx, view, now) {
   for (const e of await rows(view, 'trash/')) {
-    if (now - e.value.at > TRASH_DAYS * DAY) await append(ctx, { type: 'purge', note: e.key.slice('trash/'.length) })
+    if (now - e.value.at > TRASH_DAYS * DAY) await purge(ctx, e.key.slice('trash/'.length))
   }
 }
 
@@ -144,7 +226,7 @@ const methods = {
       const tags = await tagsOf(base.view, id)
       if (tag && !tags.includes(tag)) continue
       const entry = await noteDoc(ctx, base.view, id)
-      const sum = summary(entry.doc)
+      const sum = entry.sum
       if (query && !sum.text.toLowerCase().includes(query)) continue
       const pinned = !!(await base.view.get('pin/' + id))?.value?.on
       out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), pinned, tags, trashedAt: trashed ? trashed.at : null })
@@ -178,11 +260,7 @@ const methods = {
   'note:pin': async ({ id, on }, ctx) => { await append(ctx, { type: 'pin', note: id, on: !!on }); return { ok: true } },
   'note:trash': async ({ id }, ctx) => { await append(ctx, { type: 'trash', note: id, at: Date.now() }); return { ok: true } },
   'note:restore': async ({ id }, ctx) => { await append(ctx, { type: 'trash', note: id, at: null }); return { ok: true } },
-  'note:purge': async ({ id }, ctx) => {
-    await append(ctx, { type: 'purge', note: id })
-    stateFor(ctx).docs.delete(id)
-    return { ok: true }
-  },
+  'note:purge': async ({ id }, ctx) => { await purge(ctx, id); return { ok: true } },
 
   'tag:list': async (args, ctx) => {
     const { base } = await notebook(ctx)

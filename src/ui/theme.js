@@ -45,6 +45,7 @@ button:active{transform:scale(0.97)}
 .card-title{display:flex;align-items:center;gap:6px;font-weight:700;font-size:17px;margin:0 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-snippet{color:var(--color-text-secondary);font-size:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card-meta{display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--color-text-muted);font-size:13px}
+.notice{display:block;width:calc(100% - 8px);margin:0 4px 10px;padding:12px 14px;border:0;border-radius:12px;background:var(--color-primary-tint);color:var(--color-text-primary);font:500 15px ${FONT};text-align:center}
 .empty{text-align:center;color:var(--color-text-secondary);padding:64px 24px}
 .fab{position:fixed;right:calc(var(--pear-safe-right) + 20px);bottom:calc(var(--pear-safe-bottom) + 20px);display:flex;align-items:center;gap:8px;height:56px;padding:0 22px;border:0;border-radius:28px;background:var(--color-primary);color:var(--color-text-on-primary);font:700 17px ${FONT};box-shadow:0 6px 18px rgba(0,0,0,0.2)}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-height:48px;border-radius:12px;border:2px solid var(--color-primary);background:var(--color-primary);color:var(--color-text-on-primary);font:700 16px ${FONT};padding:8px 14px}

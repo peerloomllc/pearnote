@@ -2,13 +2,11 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise} from '@phosphor-icons/react'
-import * as Y from 'yjs'
-import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
-import { toMarkdown } from './markdown.js'
-import Editor, { fromB64 } from './Editor.jsx'
+import Editor from './Editor.jsx'
+import { markdownOf, exportAll, importFiles } from './transfer.js'
 
 const when = (ms) => {
   const d = new Date(ms)
@@ -111,13 +109,15 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   )
 }
 
-function ListMenu ({ onTrash, onTags, onClose }) {
+function ListMenu ({ onTrash, onTags, onExport, onImport, onClose }) {
   const [theme, setThemeChoice] = useState(loadTheme())
   const pick = (t) => { setTheme(t); setThemeChoice(t) }
   return (
     <Sheet title='PearNote' onClose={onClose}>
       <button className='menu-item' onClick={onTags}><Tag size={22} /> Tags</button>
       <button className='menu-item' onClick={onTrash}><Trash size={22} /> Trash</button>
+      <button className='menu-item' onClick={onExport}><Export size={22} /> Export all notes</button>
+      <button className='menu-item' onClick={onImport}><DownloadSimple size={22} /> Import Markdown notes</button>
       <div className='btn-pair'>
         {[['phone', 'Phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (
           <button key={k} className={'btn' + (theme === k ? '' : ' secondary')} onClick={() => pick(k)}>{label}</button>
@@ -131,8 +131,24 @@ function NotesList ({ onOpen, onNew, onTrash }) {
   const [q, setQ] = useState('')
   const [tag, setTag] = useState(null)
   const [menu, setMenu] = useState(null)
+  const [notice, setNotice] = useState(null)
   const { tags, reload: reloadTags } = useTags()
-  const { notes, error } = useNotes({ trash: false, tag, q })
+  const { notes, error, reload } = useNotes({ trash: false, tag, q })
+  const doExport = async () => {
+    setMenu(null)
+    try { const n = await exportAll(); setNotice(n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { setNotice('Could not export. ' + e.message) }
+  }
+  const doImport = async () => {
+    setMenu(null)
+    try {
+      const picked = await call('shell:pickFiles')
+      if (!picked || picked.canceled) return
+      setNotice('Importing...')
+      const n = await importFiles(picked.files)
+      setNotice(n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : 'No Markdown or text files found.')
+      reload()
+    } catch (e) { setNotice('Could not import. ' + e.message) }
+  }
   return (
     <div className='app'>
       <div className='bar'>
@@ -155,22 +171,16 @@ function NotesList ({ onOpen, onNew, onTrash }) {
             ))}
           </div>
         )}
+        {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         {error && <p className='empty'>Could not load your notes. {error}</p>}
         {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap New note to write one.'}</p>}
         {notes && notes.map((n) => <NoteCard key={n.id} note={n} tags={tags} onOpen={() => onOpen(n.id)} />)}
       </div>
       <button className='fab' onClick={onNew}><Plus size={22} weight='bold' /> New note</button>
-      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} />}
+      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onExport={doExport} onImport={doImport} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
     </div>
   )
-}
-
-// The note's text as Markdown, from its saved state.
-function markdownOf (state) {
-  const doc = new Y.Doc()
-  Y.applyUpdate(doc, fromB64(state))
-  return toMarkdown(yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')))
 }
 
 function NoteScreen ({ id, onBack }) {

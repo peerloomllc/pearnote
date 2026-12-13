@@ -30,3 +30,13 @@ test('pasted text: Markdown is recognised, ordinary text is not', async () => {
   assert.match(markdownToHtml('This is **important**.'), /<strong>important<\/strong>/)
   for (const s of ['Just a sentence.', '2*3*4 = 24', 'snake_case_name', 'https://example.com/a_b']) assert.equal(markdownToHtml(s), null, s)
 })
+
+test('export file names: safe, short and unique', async () => {
+  const { fileName } = await load()
+  const taken = new Set()
+  assert.equal(fileName('Shopping', taken), 'Shopping.md')
+  assert.equal(fileName('shopping', taken), 'shopping 2.md')
+  assert.equal(fileName('a/b: c?', taken), 'a b c.md')
+  assert.equal(fileName('', taken), 'Untitled.md')
+  assert.equal(fileName('x'.repeat(200), taken).length, 83)
+})
