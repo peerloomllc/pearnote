@@ -1,6 +1,6 @@
 # Wire protocol - PearNote v1
 
-**Status**: draft for Tim, 2026-12-13. Approval per Constitution §3 = Tim
+**Status**: open questions answered by Tim 2026-12-13 (see the end). Approval per Constitution §3 = Tim
 merges this proposal. No code and no peers exist, so v1 is the
 forward-compat floor.
 
@@ -425,13 +425,13 @@ version that the old one cannot read is skipped, not lost.
 
 ## Open questions
 
-1. **Editor code**: share PearOffice's editor as a package both apps use, or
-   copy it into PearNote? Recommended: copy for v1 (PearNote needs a smaller
-   schema), and extract a package once both are stable.
-2. **Tidy-up threshold**: PearOffice moves at a size limit on the owner's
-   device. Recommended: the same limit, run by whichever own device is open
-   and on Wi-Fi or a computer.
-3. **Trash length**: 30 days, as in `PLAN.md`. Fine?
-4. **Shared note owner leaves the app for good**: the note stays editable by
-   editors, but nobody can change its members again (PearOffice's rule).
-   Acceptable for v1?
+Answered by Tim 2026-12-13:
+
+1. **Editor code**: copy PearOffice's editor into PearNote for v1 (a smaller
+   schema). Extract a shared package once both are stable.
+2. **Tidy-up**: the same size limit as PearOffice, run by whichever own
+   device is open and on Wi-Fi or is a computer.
+3. **Trash**: 30 days.
+4. **A shared note whose owner leaves for good**: editors keep editing, and
+   nobody can change its members until the owner restores their phrase
+   (PearOffice's rule). Fine for v1.
