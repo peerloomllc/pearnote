@@ -282,5 +282,28 @@ const methods = {
   'note:tag': async ({ id, tag, on }, ctx) => { await append(ctx, { type: 'tagged', note: id, tag, on: !!on }); return { ok: true } },
 }
 
+// Does this device's notebook hold any note, in the trash or not?
+async function hasNotes (ctx) {
+  const id = await notebookId(ctx)
+  const base = id ? ctx.bases.get(id) : null
+  if (!base) return false
+  for await (const e of base.view.createReadStream({ ...wire.range('note/'), limit: 1 })) if (e) return true
+  return false
+}
+
+// A linked device opens the notebook it was handed (src/devices.js) in place
+// of its own empty one, which is dropped.
+async function useNotebook (ctx, groupId) {
+  const old = await notebookId(ctx)
+  if (old === groupId) return
+  await ctx.localDb.put(NOTEBOOK, { groupId })
+  const s = stateFor(ctx)
+  s.docs.clear()
+  s.dirty.clear()
+  if (old) { try { await ctx.destroyGroup(old) } catch {} }
+  try { ctx.emit('group:updated', { groupId }) } catch {}
+}
+
 module.exports = methods
+module.exports.own = { notebookId, hasNotes, useNotebook, notebook }
 module.exports._internal = { blocks, summary, TRASH_DAYS }

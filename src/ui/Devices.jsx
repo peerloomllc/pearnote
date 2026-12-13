@@ -1,0 +1,210 @@
+// Your devices (wire protocol §7): the devices linked to this notebook, a QR
+// to link another one, the scanner for linking this one, and the recovery
+// phrase. The pair link carries the recovery phrase's identity, so it is only
+// ever shown as a QR between the person's own devices.
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import QRCode from 'qrcode'
+import jsQR from 'jsqr'
+import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key } from '@phosphor-icons/react'
+import { call, on } from './ipc.js'
+
+function QrImage ({ text, size = 220 }) {
+  const [url, setUrl] = useState(null)
+  useEffect(() => {
+    let alive = true
+    QRCode.toString(text || '', { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
+      .then((svg) => { if (alive) setUrl('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)) }).catch(() => {})
+    return () => { alive = false }
+  }, [text])
+  return (
+    <div style={{ width: size, height: size, background: '#fff', borderRadius: 12, padding: 10, boxSizing: 'content-box', margin: '8px auto' }}>
+      {url ? <img src={url} width={size} height={size} alt='Link code' /> : null}
+    </div>
+  )
+}
+
+// Full-screen camera, read on the device with jsQR. Nothing is recorded.
+function Scanner ({ onClose, onDecode }) {
+  const videoRef = useRef(null)
+  const [error, setError] = useState(null)
+  useEffect(() => {
+    let stream = null
+    let raf = null
+    let cancelled = false
+    const canvas = document.createElement('canvas')
+    const g = canvas.getContext('2d', { willReadFrequently: true })
+    const stop = () => { cancelled = true; if (raf) cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach((t) => t.stop()) }
+    const denied = 'PearNote needs the camera to scan. You can allow it in the phone settings, or paste the link instead.'
+    ;(async () => {
+      try {
+        const allow = await call('shell:camera:allow').catch(() => ({ granted: false }))
+        if (!allow.granted) throw new Error(denied)
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('The camera is not available here. Paste the link instead.')
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+        if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return }
+        const v = videoRef.current
+        v.srcObject = stream
+        await v.play()
+        const tick = () => {
+          if (cancelled) return
+          if (v.readyState >= 2 && v.videoWidth) {
+            canvas.width = v.videoWidth
+            canvas.height = v.videoHeight
+            g.drawImage(v, 0, 0, canvas.width, canvas.height)
+            let img = null
+            try { img = g.getImageData(0, 0, canvas.width, canvas.height) } catch {}
+            const found = img && jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })
+            if (found?.data) { stop(); onDecode(found.data); return }
+          }
+          raf = requestAnimationFrame(tick)
+        }
+        tick()
+      } catch (e) {
+        setError(e?.name === 'NotAllowedError' ? denied : (e?.message || 'Could not open the camera. Paste the link instead.'))
+      }
+    })()
+    return stop
+  }, [])
+  return (
+    <div role='dialog' aria-label='Scan the code' style={{ position: 'fixed', inset: 0, zIndex: 130, background: '#000' }}>
+      <video ref={videoRef} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      <div aria-hidden='true' style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+        <div style={{ width: 250, height: 250, border: '4px solid var(--color-primary)', borderRadius: 14 }} />
+      </div>
+      <button onClick={onClose} aria-label='Close the scanner' style={{ position: 'absolute', top: 'calc(var(--pear-safe-top) + 16px)', right: 16, width: 56, height: 56, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.6)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={30} /></button>
+      <p style={{ position: 'absolute', bottom: 0, left: 0, right: 0, margin: 0, textAlign: 'center', color: '#fff', fontSize: 18, padding: '32px 20px calc(var(--pear-safe-bottom) + 32px)', background: 'linear-gradient(transparent, rgba(0,0,0,0.8))' }}>
+        {error || 'Point the camera at the code on your other device'}
+      </p>
+    </div>
+  )
+}
+
+function Sheet ({ title, onClose, children }) {
+  return (
+    <div className='scrim' onClick={onClose}>
+      <div className='sheet' role='dialog' aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <h2>{title}</h2>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+const p = { textAlign: 'center', margin: '0 0 12px', color: 'var(--color-text-secondary)', fontSize: 15 }
+
+// The device with the notes shows this. Closes by itself once another device
+// links (`count` is the number of other devices).
+function ShowCode ({ onClose, count }) {
+  const [link, setLink] = useState(null)
+  const [error, setError] = useState(null)
+  const start = useRef(count)
+  useEffect(() => {
+    call('device:startPairing').then((r) => setLink(r.url)).catch((e) => setError(e.message))
+    return () => { call('device:cancelPairing').catch(() => {}) }
+  }, [])
+  useEffect(() => { if (count > start.current) onClose(true) }, [count])
+  return (
+    <Sheet title='Link another device' onClose={() => onClose(false)}>
+      <p style={p}>On the other device, open PearNote, tap Your devices, then Link this one and scan this code. It works for 10 minutes.</p>
+      {link && <QrImage text={link} />}
+      {!link && !error && <p style={p}>Making a code...</p>}
+      {error && <p style={{ ...p, color: 'var(--color-error)' }}>{error}</p>}
+      <p style={p}>The code hands over your notes and your recovery phrase. Only scan it with your own device.</p>
+      <div className='btn-pair'><button className='btn secondary' onClick={() => onClose(false)}>Close</button></div>
+    </Sheet>
+  )
+}
+
+// The new device reads the code (or a pasted link) and links.
+function LinkThis ({ onClose, onLinked }) {
+  const [scan, setScan] = useState(false)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const link = async (url) => {
+    setScan(false)
+    setBusy(true)
+    setError(null)
+    try { await call('device:consumePairLink', { url }); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  if (scan) return <Scanner onClose={() => setScan(false)} onDecode={link} />
+  return (
+    <Sheet title='Link this device' onClose={busy ? () => {} : onClose}>
+      <p style={p}>Use this on a new device with no notes. Your notes from the other device will appear here, and changes go both ways.</p>
+      {busy
+        ? <p style={p}>Linking. Keep PearNote open on both devices...</p>
+        : (
+          <>
+            <div className='btn-pair'><button className='btn' onClick={() => setScan(true)}><Camera size={20} /> Scan the code</button></div>
+            <textarea className='search' value={text} onChange={(e) => setText(e.target.value)} placeholder='Or paste the link here' rows={3} style={{ width: '100%', marginTop: 12, resize: 'none', boxSizing: 'border-box' }} />
+            <div className='btn-pair'>
+              <button className='btn secondary' onClick={onClose}>Cancel</button>
+              <button className='btn' disabled={!text.trim()} onClick={() => link(text.trim())}>Link</button>
+            </div>
+          </>
+          )}
+      {error && <p style={{ ...p, color: 'var(--color-error)', marginTop: 12 }}>{error}</p>}
+    </Sheet>
+  )
+}
+
+function Phrase ({ onClose }) {
+  const [words, setWords] = useState(null)
+  const [error, setError] = useState(null)
+  const show = () => call('device:phrase').then((r) => setWords(r.words)).catch((e) => setError(e.message))
+  return (
+    <Sheet title='Recovery phrase' onClose={onClose}>
+      <p style={p}>These 12 words are who you are in PearNote. Write them down and keep them somewhere safe. Anyone with them can read your notes.</p>
+      <p style={p}>If you lose this device, the words get your notes back only from another linked device. Export your notes to keep your own copy too.</p>
+      {words
+        ? (
+          <ol style={{ columns: 2, margin: '8px 0 0', padding: '0 0 0 28px', fontSize: 18, lineHeight: 1.8 }}>
+            {words.map((w, i) => <li key={i}>{w}</li>)}
+          </ol>
+          )
+        : error ? <p style={{ ...p, color: 'var(--color-error)' }}>{error}</p> : null}
+      <div className='btn-pair'>
+        <button className='btn secondary' onClick={onClose}>Close</button>
+        {!words && <button className='btn' onClick={show}>Show the words</button>}
+      </div>
+    </Sheet>
+  )
+}
+
+export default function DevicesScreen ({ onBack, onLinked }) {
+  const [list, setList] = useState(null)
+  const [error, setError] = useState(null)
+  const [sheet, setSheet] = useState(null)
+  const [notice, setNotice] = useState(null)
+  const load = useCallback(() => call('device:list').then((l) => { setList(l); setError(null) }).catch((e) => setError(e.message)), [])
+  useEffect(() => { load(); return on('devices:changed', load) }, [load])
+  useEffect(() => { if (sheet !== 'show') return undefined; const t = setInterval(load, 3000); return () => clearInterval(t) }, [sheet, load])
+  return (
+    <div className='app'>
+      <div className='bar'>
+        <button className='icon-btn' aria-label='Back' onClick={onBack}><ArrowLeft size={24} /></button>
+        <h1>Your devices</h1>
+      </div>
+      <div className='scroll'>
+        {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
+        {error && <p className='empty'>Could not load your devices. {error}</p>}
+        {list && list.length <= 1 && <p style={p}>Only this device has your notes. Link another phone or computer to have them on both.</p>}
+        {list && list.length > 1 && list.map((d) => (
+          <div key={d.writerKey} className='card' style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <DeviceMobile size={24} />
+            <div className='card-title' style={{ margin: 0 }}>{d.nickname || (d.self ? 'This device' : 'Linked device')}{d.self && d.nickname ? ' (this one)' : ''}</div>
+          </div>
+        ))}
+        <div className='btn-pair'>
+          <button className='btn' onClick={() => setSheet('show')}><QrCode size={20} /> Link another</button>
+          <button className='btn secondary' onClick={() => setSheet('scan')}><Camera size={20} /> Link this one</button>
+        </div>
+        <button className='menu-item' style={{ marginTop: 16 }} onClick={() => setSheet('phrase')}><Key size={22} /> Recovery phrase</button>
+      </div>
+      {sheet === 'show' && <ShowCode count={list ? list.filter((d) => !d.self).length : 0} onClose={(linked) => { setSheet(null); if (linked) setNotice('Linked. Your notes are now on both devices.'); load() }} />}
+      {sheet === 'scan' && <LinkThis onClose={() => setSheet(null)} onLinked={() => { setSheet(null); onLinked() }} />}
+      {sheet === 'phrase' && <Phrase onClose={() => setSheet(null)} />}
+    </div>
+  )
+}

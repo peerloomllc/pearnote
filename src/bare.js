@@ -10,6 +10,7 @@ require('./hypercoreSnapshotPatch').applySnapshotFlushFix(require('hypercore/lib
 const { createGroupEngine } = require('@peerloom/core/engine')
 const { applyNotebookOp } = require('./notebookWire')
 const notes = require('./notes')
+const devices = require('./devices')
 
 // Bare aborts the whole worklet on an unhandled rejection or uncaught
 // exception. Log it and keep going (PearList, 2026-07-30).
@@ -35,7 +36,7 @@ const engine = createGroupEngine({
   mark,
   appId: 'pearnote',
   applyOps: applyNotebookOp,
-  methods: notes,
+  methods: { ...notes, ...devices.methods },
 })
 
 engine.start()
