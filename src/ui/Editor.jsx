@@ -1,0 +1,119 @@
+// One note in the editor. The note is a Y.Doc (wire protocol §2): the editor
+// writes into it through TipTap's Collaboration extension, local changes go
+// to the worklet as Yjs updates (note:update) in short batches, and changes
+// from the worklet (another device, later) come back through note:open.
+
+import { useEffect, useMemo, useRef } from 'react'
+import * as Y from 'yjs'
+import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import { TaskList, TaskItem } from '@tiptap/extension-list'
+import Placeholder from '@tiptap/extension-placeholder'
+import Collaboration from '@tiptap/extension-collaboration'
+import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
+import { ArrowCounterClockwise, ArrowClockwise, CheckSquare, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes } from '@phosphor-icons/react'
+import { call, on } from './ipc.js'
+import { markdownToHtml, taskify } from './markdown.js'
+
+const SAVE_DELAY_MS = 400
+
+export const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s) }
+export const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+
+export function noteExtensions (doc) {
+  return [
+    StarterKit.configure({ undoRedo: false, link: { openOnClick: false, autolink: true } }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Placeholder.configure({ placeholder: 'Start typing. The first line is the title.' }),
+    Collaboration.configure({ document: doc, field: 'body' }),
+  ]
+}
+
+export default function Editor ({ id, state, editorRef }) {
+  const doc = useMemo(() => {
+    const d = new Y.Doc()
+    Y.applyUpdate(d, fromB64(state), 'remote')
+    return d
+  }, [id])
+
+  // Local edits, merged and sent after a short pause, and on leaving.
+  const queue = useRef([])
+  const timer = useRef(null)
+  const flush = () => {
+    clearTimeout(timer.current); timer.current = null
+    if (!queue.current.length) return
+    const update = Y.mergeUpdates(queue.current)
+    queue.current = []
+    call('note:update', { id, data: toB64(update) }).catch(() => {})
+  }
+  useEffect(() => {
+    const onUpdate = (update, origin) => {
+      if (origin === 'remote') return
+      queue.current.push(update)
+      if (!timer.current) timer.current = setTimeout(flush, SAVE_DELAY_MS)
+    }
+    doc.on('update', onUpdate)
+    // Changes that reached the notebook from elsewhere.
+    const offUpdated = on('group:updated', () => {
+      call('note:open', { id }).then((r) => Y.applyUpdate(doc, fromB64(r.state), 'remote')).catch(() => {})
+    })
+    return () => { doc.off('update', onUpdate); offUpdated(); flush() }
+  }, [doc])
+
+  const editor = useEditor({
+    extensions: noteExtensions(doc),
+    editorProps: {
+      attributes: { class: 'note-body', 'aria-label': 'Note' },
+      // Plain text that looks like Markdown comes in formatted. Shift paste
+      // (plain) keeps the text as typed.
+      clipboardTextParser: (text, $context, plain, view) => {
+        const html = plain ? null : markdownToHtml(text)
+        if (!html) return null
+        const dom = document.createElement('div')
+        dom.innerHTML = html
+        return PMDOMParser.fromSchema(view.state.schema).parseSlice(taskify(dom), { context: $context })
+      },
+    },
+  }, [doc])
+
+  useEffect(() => { if (editorRef) editorRef.current = { editor, flush } }, [editor])
+  // A new, empty note opens ready to type.
+  useEffect(() => { if (editor && editor.isEmpty) editor.commands.focus('end') }, [editor])
+
+  const s = useEditorState({
+    editor,
+    selector: ({ editor: e }) => e ? {
+      task: e.isActive('taskList'), bullet: e.isActive('bulletList'), ordered: e.isActive('orderedList'),
+      h2: e.isActive('heading', { level: 2 }), bold: e.isActive('bold'), italic: e.isActive('italic'),
+      code: e.isActive('code'), quote: e.isActive('blockquote'),
+    } : {},
+  }) || {}
+
+  if (!editor) return null
+  const run = (fn) => () => fn(editor.chain().focus()).run()
+  const tools = [
+    ['Checklist', CheckSquare, s.task, run((c) => c.toggleTaskList())],
+    ['Bullets', ListBullets, s.bullet, run((c) => c.toggleBulletList())],
+    ['Numbers', ListNumbers, s.ordered, run((c) => c.toggleOrderedList())],
+    ['Heading', TextHTwo, s.h2, run((c) => c.toggleHeading({ level: 2 }))],
+    ['Bold', TextB, s.bold, run((c) => c.toggleBold())],
+    ['Italic', TextItalic, s.italic, run((c) => c.toggleItalic())],
+    ['Code', Code, s.code, run((c) => c.toggleCode())],
+    ['Quote', Quotes, s.quote, run((c) => c.toggleBlockquote())],
+    ['Undo', ArrowCounterClockwise, false, run((c) => c.undo())],
+    ['Redo', ArrowClockwise, false, run((c) => c.redo())],
+  ]
+  return (
+    <>
+      <div className='scroll'><EditorContent editor={editor} /></div>
+      <div className='toolbar' role='toolbar' aria-label='Formatting'>
+        {tools.map(([label, Icon, active, onClick]) => (
+          <button key={label} className={'icon-btn' + (active ? ' on' : '')} aria-label={label} aria-pressed={!!active} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
+            <Icon size={22} weight={active ? 'bold' : 'regular'} />
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}

@@ -1,0 +1,263 @@
+// PearNote's screens: the notes list (search, tags, pinned first), one note,
+// and the trash. Slice 1: one person, one device (PLAN.md).
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise} from '@phosphor-icons/react'
+import * as Y from 'yjs'
+import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
+import { call, on } from './ipc.js'
+import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
+import { toMarkdown } from './markdown.js'
+import Editor, { fromB64 } from './Editor.jsx'
+
+const when = (ms) => {
+  const d = new Date(ms)
+  const now = new Date()
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })
+}
+
+function Sheet ({ title, onClose, children }) {
+  return (
+    <div className='scrim' onClick={onClose}>
+      <div className='sheet' role='dialog' aria-label={title} onClick={(e) => e.stopPropagation()}>
+        {title && <h2>{title}</h2>}
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function useNotes ({ trash, tag, q }) {
+  const [notes, setNotes] = useState(null)
+  const [error, setError] = useState(null)
+  const load = useCallback(() => {
+    call('note:list', { trash, tag, q }).then((n) => { setNotes(n); setError(null) }).catch((e) => setError(e.message))
+  }, [trash, tag, q])
+  useEffect(() => { load(); return on('group:updated', load) }, [load])
+  return { notes, error, reload: load }
+}
+
+function useTags () {
+  const [tags, setTags] = useState([])
+  const load = useCallback(() => { call('tag:list').then(setTags).catch(() => {}) }, [])
+  useEffect(() => { load(); return on('group:updated', load) }, [load])
+  return { tags, reload: load }
+}
+
+function NoteCard ({ note, tags, onOpen }) {
+  const named = note.tags.map((t) => tags.find((x) => x.id === t)).filter(Boolean)
+  return (
+    <button className='card' onClick={onOpen}>
+      <div className='card-title'>{note.pinned && <PushPin size={15} weight='fill' aria-label='Pinned' />}{note.title || 'Untitled'}</div>
+      {note.snippet && <div className='card-snippet'>{note.snippet}</div>}
+      <div className='card-meta'>
+        <span>{when(note.updated)}</span>
+        {named.map((t) => <span key={t.id} className='row'><span className='dot' style={{ background: TAG_COLOURS[t.colour] || TAG_COLOURS.grey }} /> {t.name}</span>)}
+      </div>
+    </button>
+  )
+}
+
+function TagPicker ({ note, tags, reloadTags, onClose }) {
+  const [name, setName] = useState('')
+  const [on, setOn] = useState(new Set(note.tags))
+  const toggle = async (id) => {
+    const next = !on.has(id)
+    await call('note:tag', { id: note.id, tag: id, on: next })
+    const s = new Set(on); next ? s.add(id) : s.delete(id); setOn(s)
+  }
+  const add = async () => {
+    if (!name.trim()) return
+    const colours = Object.keys(TAG_COLOURS)
+    const { id } = await call('tag:create', { name: name.trim(), colour: colours[(tags.length + 1) % colours.length] })
+    await call('note:tag', { id: note.id, tag: id, on: true })
+    setOn(new Set([...on, id])); setName(''); reloadTags()
+  }
+  return (
+    <Sheet title='Tags' onClose={onClose}>
+      {tags.map((t) => (
+        <button key={t.id} className='menu-item' onClick={() => toggle(t.id)} aria-pressed={on.has(t.id)}>
+          <span className='dot' style={{ background: TAG_COLOURS[t.colour] || TAG_COLOURS.grey }} />
+          <span style={{ flex: 1 }}>{t.name}</span>
+          {on.has(t.id) && <Check size={20} />}
+        </button>
+      ))}
+      <div className='row' style={{ marginTop: 12 }}>
+        <input className='field' placeholder='New tag' value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
+        <button className='icon-btn' aria-label='Add tag' onClick={add}><Plus size={22} /></button>
+      </div>
+    </Sheet>
+  )
+}
+
+function ManageTags ({ tags, reloadTags, onClose }) {
+  const [editing, setEditing] = useState(null)
+  const [name, setName] = useState('')
+  const save = async () => { if (name.trim()) await call('tag:rename', { id: editing, name: name.trim() }); setEditing(null); reloadTags() }
+  return (
+    <Sheet title='Tags' onClose={onClose}>
+      {!tags.length && <p className='empty' style={{ padding: 16 }}>No tags yet. Add one from a note's tag button.</p>}
+      {tags.map((t) => (
+        <div key={t.id} className='tag-row'>
+          <span className='dot' style={{ background: TAG_COLOURS[t.colour] || TAG_COLOURS.grey }} />
+          {editing === t.id
+            ? <input className='field name' autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save() }} onBlur={save} />
+            : <button className='menu-item name' onClick={() => { setEditing(t.id); setName(t.name) }}>{t.name}</button>}
+          <button className='icon-btn' aria-label={'Delete ' + t.name} data-haptic='warn' onClick={async () => { await call('tag:delete', { id: t.id }); reloadTags() }}><Trash size={20} /></button>
+        </div>
+      ))}
+    </Sheet>
+  )
+}
+
+function ListMenu ({ onTrash, onTags, onClose }) {
+  const [theme, setThemeChoice] = useState(loadTheme())
+  const pick = (t) => { setTheme(t); setThemeChoice(t) }
+  return (
+    <Sheet title='PearNote' onClose={onClose}>
+      <button className='menu-item' onClick={onTags}><Tag size={22} /> Tags</button>
+      <button className='menu-item' onClick={onTrash}><Trash size={22} /> Trash</button>
+      <div className='btn-pair'>
+        {[['phone', 'Phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (
+          <button key={k} className={'btn' + (theme === k ? '' : ' secondary')} onClick={() => pick(k)}>{label}</button>
+        ))}
+      </div>
+    </Sheet>
+  )
+}
+
+function NotesList ({ onOpen, onNew, onTrash }) {
+  const [q, setQ] = useState('')
+  const [tag, setTag] = useState(null)
+  const [menu, setMenu] = useState(null)
+  const { tags, reload: reloadTags } = useTags()
+  const { notes, error } = useNotes({ trash: false, tag, q })
+  return (
+    <div className='app'>
+      <div className='bar'>
+        <h1>Notes</h1>
+        <button className='icon-btn' aria-label='Menu' onClick={() => setMenu('main')}><DotsThreeVertical size={24} weight='bold' /></button>
+      </div>
+      <div className='scroll'>
+        <label className='search'>
+          <MagnifyingGlass size={20} />
+          <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' />
+          {q && <button className='icon-btn' aria-label='Clear search' onClick={() => setQ('')}><X size={18} /></button>}
+        </label>
+        {tags.length > 0 && (
+          <div className='chips'>
+            <button className={'chip' + (!tag ? ' on' : '')} onClick={() => setTag(null)}>All</button>
+            {tags.map((t) => (
+              <button key={t.id} className={'chip' + (tag === t.id ? ' on' : '')} onClick={() => setTag(tag === t.id ? null : t.id)}>
+                <span className='dot' style={{ background: TAG_COLOURS[t.colour] || TAG_COLOURS.grey }} />{t.name}
+              </button>
+            ))}
+          </div>
+        )}
+        {error && <p className='empty'>Could not load your notes. {error}</p>}
+        {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap New note to write one.'}</p>}
+        {notes && notes.map((n) => <NoteCard key={n.id} note={n} tags={tags} onOpen={() => onOpen(n.id)} />)}
+      </div>
+      <button className='fab' onClick={onNew}><Plus size={22} weight='bold' /> New note</button>
+      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} />}
+      {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
+    </div>
+  )
+}
+
+// The note's text as Markdown, from its saved state.
+function markdownOf (state) {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, fromB64(state))
+  return toMarkdown(yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')))
+}
+
+function NoteScreen ({ id, onBack }) {
+  const [state, setState] = useState(null)
+  const [meta, setMeta] = useState(null)
+  const [sheet, setSheet] = useState(null)
+  const [error, setError] = useState(null)
+  const { tags, reload: reloadTags } = useTags()
+  const editorRef = useRef(null)
+  useEffect(() => { call('note:open', { id }).then((r) => setState(r.state)).catch((e) => setError(e.message)) }, [id])
+  const loadMeta = useCallback(() => { call('note:list').then((all) => setMeta(all.find((n) => n.id === id) || null)).catch(() => {}) }, [id])
+  useEffect(() => { loadMeta(); return on('group:updated', loadMeta) }, [loadMeta])
+
+  const back = () => { editorRef.current?.flush(); onBack() }
+  const share = async () => {
+    setSheet(null)
+    editorRef.current?.flush()
+    const r = await call('note:open', { id })
+    await call('shell:share', { text: markdownOf(r.state), title: meta?.title || 'Note' }).catch(() => {})
+  }
+  return (
+    <div className='app'>
+      <div className='bar'>
+        <button className='icon-btn' aria-label='Back' onClick={back}><ArrowLeft size={24} /></button>
+        <h1 />
+        {meta && <button className={'icon-btn' + (meta.pinned ? ' on' : '')} aria-label={meta.pinned ? 'Unpin' : 'Pin'} aria-pressed={meta.pinned} onClick={() => call('note:pin', { id, on: !meta.pinned }).then(loadMeta)}><PushPin size={22} weight={meta.pinned ? 'fill' : 'regular'} /></button>}
+        {meta && <button className='icon-btn' aria-label='Tags' onClick={() => setSheet('tags')}><Tag size={22} /></button>}
+        <button className='icon-btn' aria-label='More' onClick={() => setSheet('more')}><DotsThreeVertical size={24} weight='bold' /></button>
+      </div>
+      {error && <p className='empty'>Could not open this note. {error}</p>}
+      {state && <Editor id={id} state={state} editorRef={editorRef} />}
+      {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
+      {sheet === 'more' && (
+        <Sheet onClose={() => setSheet(null)}>
+          <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
+          <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onBack() }}><Trash size={22} /> Move to trash</button>
+        </Sheet>
+      )}
+    </div>
+  )
+}
+
+function TrashScreen ({ onBack }) {
+  const { notes, reload } = useNotes({ trash: true, tag: null, q: '' })
+  const [confirm, setConfirm] = useState(null)
+  return (
+    <div className='app'>
+      <div className='bar'>
+        <button className='icon-btn' aria-label='Back' onClick={onBack}><ArrowLeft size={24} /></button>
+        <h1>Trash</h1>
+      </div>
+      <div className='scroll'>
+        <p className='muted' style={{ margin: '0 4px 12px', color: 'var(--color-text-secondary)', fontSize: 15 }}>Notes here are deleted for good after 30 days.</p>
+        {notes && !notes.length && <p className='empty'>The trash is empty.</p>}
+        {notes && notes.map((n) => (
+          <div key={n.id} className='card'>
+            <div className='card-title'>{n.title || 'Untitled'}</div>
+            {n.snippet && <div className='card-snippet'>{n.snippet}</div>}
+            <div className='btn-pair'>
+              <button className='btn secondary' onClick={() => call('note:restore', { id: n.id }).then(reload)}><ArrowCounterClockwise size={18} /> Restore</button>
+              <button className='btn danger' data-haptic='warn' onClick={() => setConfirm(n)}><Trash size={18} /> Delete</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {confirm && (
+        <Sheet title='Delete for good?' onClose={() => setConfirm(null)}>
+          <p style={{ textAlign: 'center' }}>"{confirm.title || 'Untitled'}" will be gone from this device and your others.</p>
+          <div className='btn-pair'>
+            <button className='btn secondary' onClick={() => setConfirm(null)}>Keep</button>
+            <button className='btn danger' data-haptic='warn' onClick={async () => { await call('note:purge', { id: confirm.id }); setConfirm(null); reload() }}>Delete</button>
+          </div>
+        </Sheet>
+      )}
+    </div>
+  )
+}
+
+export default function App () {
+  const [screen, setScreen] = useState({ name: 'list' })
+  const screenRef = useRef(screen)
+  screenRef.current = screen
+  // The phone's Back button: the shell sends 'back' while we can go back.
+  useEffect(() => { call('shell:canBack', { can: screen.name !== 'list' }).catch(() => {}) }, [screen.name])
+  useEffect(() => on('back', () => { if (screenRef.current.name !== 'list') setScreen({ name: 'list' }) }), [])
+  const newNote = async () => { const { id } = await call('note:create'); setScreen({ name: 'note', id }) }
+  if (screen.name === 'note') return <NoteScreen key={screen.id} id={screen.id} onBack={() => setScreen({ name: 'list' })} />
+  if (screen.name === 'trash') return <TrashScreen onBack={() => setScreen({ name: 'list' })} />
+  return <NotesList onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} />
+}

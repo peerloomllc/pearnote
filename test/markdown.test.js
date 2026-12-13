@@ -1,0 +1,32 @@
+// Markdown in and out (src/ui/markdown.js).
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+
+const load = () => import(path.join(__dirname, '..', 'src', 'ui', 'markdown.js'))
+const text = (t, marks) => ({ type: 'text', text: t, ...(marks ? { marks: marks.map((m) => (typeof m === 'string' ? { type: m } : m)) } : {}) })
+const p = (...c) => ({ type: 'paragraph', content: c })
+
+test('a note goes out as GitHub Markdown', async () => {
+  const { toMarkdown } = await load()
+  const doc = {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: 2 }, content: [text('Plan')] },
+      p(text('Some '), text('bold', ['bold']), text(' and '), text('x', ['code']), text(' and '), text('a link', [{ type: 'link', attrs: { href: 'https://example.com' } }])),
+      { type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: true }, content: [p(text('done'))] }, { type: 'taskItem', attrs: { checked: false }, content: [p(text('open'))] }] },
+      { type: 'bulletList', content: [{ type: 'listItem', content: [p(text('one'))] }] },
+      { type: 'blockquote', content: [p(text('quoted'))] },
+      p(text('# not a heading')),
+    ],
+  }
+  assert.equal(toMarkdown(doc), '## Plan\n\nSome **bold** and `x` and [a link](https://example.com)\n\n- [x] done\n- [ ] open\n\n- one\n\n> quoted\n\n\\# not a heading\n')
+})
+
+test('pasted text: Markdown is recognised, ordinary text is not', async () => {
+  const { markdownToHtml } = await load()
+  assert.match(markdownToHtml('# Plan\n\n- one'), /<h1>Plan<\/h1>/)
+  assert.match(markdownToHtml('This is **important**.'), /<strong>important<\/strong>/)
+  for (const s of ['Just a sentence.', '2*3*4 = 24', 'snake_case_name', 'https://example.com/a_b']) assert.equal(markdownToHtml(s), null, s)
+})
