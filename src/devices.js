@@ -24,6 +24,12 @@ const PAIR_CHANNEL = {
   linkScheme: 'pearnote',
 }
 const CONSUME_TIMEOUT_MS = 90_000
+// Extra lookups of the pair topic while linking, about every 10 s until
+// CONSUME_TIMEOUT_MS. device-link's default (3, 10, 25, 55, 115 s) left a
+// slow first lookup with one retry after 55 s: a link that took 55 s on the
+// TCL found the other device on that retry, and one that needed the 115 s
+// retry timed out at 90 s.
+const PAIR_LOOK_AGAIN_MS = [3000, 4000, 5000, 8000, 10000, 10000, 10000, 10000, 10000, 10000]
 
 // The phrase in memory, per engine (tests run two devices in one process).
 const phrases = new WeakMap()
@@ -96,6 +102,7 @@ function getDeviceLink (ctx) {
       channel: PAIR_CHANNEL,
       platform: '',
       moveLegacyBases: false,
+      pairLookAgainDelays: PAIR_LOOK_AGAIN_MS,
       // No personal records: the roster is device-link's own. Needed so
       // removeDevice can move the personal base.
       listRecords: async () => [],
