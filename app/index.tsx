@@ -65,11 +65,13 @@ function sendToWorklet (msg: any) {
 // of a screen that never loads.
 const IPC_TIMEOUT_MS = 20_000
 const IPC_TIMEOUT_SLOW_MS = 120_000
-const SLOW_METHODS = new Set(['init', 'notebook:status', 'device:startPairing', 'device:consumePairLink'])
+const SLOW_METHODS = new Set(['init', 'notebook:status', 'device:startPairing', 'device:consumePairLink', 'device:remove', 'restore:answer'])
+// Restoring waits for the person to tap Allow on another device, then links.
+const IPC_TIMEOUT_RESTORE_MS = 240_000
 function callRaw (method: string, args: any = {}): Promise<any> {
   return new Promise((resolve) => {
     const id = _nextId++
-    const ms = SLOW_METHODS.has(method) ? IPC_TIMEOUT_SLOW_MS : IPC_TIMEOUT_MS
+    const ms = method === 'device:restore' ? IPC_TIMEOUT_RESTORE_MS : SLOW_METHODS.has(method) ? IPC_TIMEOUT_SLOW_MS : IPC_TIMEOUT_MS
     const timer = setTimeout(() => {
       if (!_pending.delete(id)) return
       resolve({ id, error: `the engine did not answer ${method} within ${Math.round(ms / 1000)}s` })

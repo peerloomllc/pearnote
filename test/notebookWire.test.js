@@ -40,3 +40,28 @@ test('wire versions: a newer one is "future", anything else skipped', () => {
   assert.equal(d({ type: 'mystery', v: 1 }), 'skip')
   assert.equal(d(null), 'skip')
 })
+
+test('a move is taken once and must be well formed', () => {
+  const H = 'c'.repeat(64)
+  const move = { type: 'move', v: 1, at: 5, newBase: { groupId: 'A'.repeat(43), groupKey: H, bootstrap: H }, sealed: { [H]: 'c2VhbGVk' } }
+  assert.equal(d(move), 'accept')
+  assert.equal(d(move, { moved: true }), 'skip')
+  assert.equal(d({ ...move, sealed: {} }), 'accept')
+  assert.equal(d({ ...move, sealed: null }), 'skip')
+  assert.equal(d({ ...move, newBase: { ...move.newBase, groupId: H } }), 'skip')
+  assert.equal(d({ ...move, sealed: { nothex: 'x' } }), 'skip')
+  assert.equal(d({ ...move, at: undefined }), 'skip')
+})
+
+test('sealed keys open only for the device they were sealed to', () => {
+  const sodium = require('sodium-universal')
+  const b4a = require('b4a')
+  const { seal, unseal } = require('../src/move')
+  const kp = () => { const publicKey = b4a.alloc(32); const secretKey = b4a.alloc(64); sodium.crypto_sign_keypair(publicKey, secretKey); return { publicKey, secretKey } }
+  const me = kp()
+  const other = kp()
+  const key = 'd'.repeat(64)
+  const box = seal(key, b4a.toString(me.publicKey, 'hex'))
+  assert.equal(unseal(box, me), key)
+  assert.equal(unseal(box, other), null)
+})

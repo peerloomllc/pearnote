@@ -435,3 +435,57 @@ Answered by Tim 2026-12-13:
 4. **A shared note whose owner leaves for good**: editors keep editing, and
    nobody can change its members until the owner restores their phrase
    (PearOffice's rule). Fine for v1.
+
+## Amendment 2026-12-13: removing a device and restoring
+
+Found while building slice 2: every own device holds the recovery phrase, so a
+lost or stolen device holds it too. Sealing a move's keys to the identity
+(§7) and handing keys to anyone who proves the identity (§8.1) would let that
+device straight back in. Tim chose, 2026-12-13: lock the notebook to the
+devices that stay, and make restoring from the phrase need a tap on another
+own device. This replaces the parts of §3, §7 and §8 below.
+
+**Admission (§3).** The notebook keys reach a device only through the pair
+channel (linking) or a sealed `move` entry. Writers are admitted by core's
+pair hello, as in PearList. The `device` op and the identity check on
+`addWriter` are dropped.
+
+**Removing a device (§7).** The device that removes:
+
+1. calls device-link's `removeDevice(writerKey, { move: true })`, which
+   revokes the device on the personal base and moves that base;
+2. creates a new notebook base and copies the current state into it: one
+   `note` op and one `y` op (the note's merged Yjs state) per note, then its
+   `pin`, `trash`, `tag` and `tagged` rows;
+3. appends to the old notebook
+   `move { newBase: { groupId, groupKey, bootstrap }, sealed: { <appPubkey>: base64(crypto_box_seal(encryptionKey, x25519(appPubkey))) }, at }`,
+   one entry per device that stays, keyed by its core identity key (the
+   roster's `appPubkey`), and no entries when no other device stays;
+4. opens the new notebook.
+
+`apply` puts `moved` the first time and skips any later `move`. A device
+that sees `moved` opens its entry, joins the new base and switches to it.
+Before switching it carries over what it wrote that the copy missed: for each
+note, the Yjs update between the new base's state and its old one, and notes
+the new base does not have. Pins, trash and tags changed after the move on a
+device that had not followed yet are not carried. The removed device gets no
+entry and keeps what it already had.
+
+**Restoring from the phrase (§8.1).** The restoring device derives
+`ownTopic = blake2b("pearnote/own-devices/1", key = blake2b(phrase))`
+(the phrase is too long to be a BLAKE2b key itself) and joins it.
+Every own device listens on it while PearNote is open. They speak
+`pearnote/restore/1`:
+
+- restoring device: `ask { identity }`
+- own device: `challenge { nonce }`
+- restoring device: `proof { sig }` (the identity key signs the nonce)
+- own device: checks the signature against its own identity, then shows
+  "A device with your 12 words wants your notes" with Allow and Don't allow.
+  On Allow it starts pairing and sends `link { url }`, a normal pair link
+  (§7). On Don't allow it sends `no`.
+
+The restoring device consumes the link and is linked as in §7. A stolen
+device that asks is refused unless someone taps Allow on a device they hold.
+With no own device online, the phrase restores only the identity; the seeder
+keyring (§8.2) is still the other way back and waits for slice 5.

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
-import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key } from '@phosphor-icons/react'
+import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 
 function QrImage ({ text, size = 220 }) {
@@ -119,6 +119,7 @@ function ShowCode ({ onClose, count }) {
 // The new device reads the code (or a pasted link) and links.
 function LinkThis ({ onClose, onLinked }) {
   const [scan, setScan] = useState(false)
+  const [words, setWords] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -128,7 +129,31 @@ function LinkThis ({ onClose, onLinked }) {
     setError(null)
     try { await call('device:consumePairLink', { url }); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
+  const restore = async () => {
+    setBusy(true)
+    setError(null)
+    try { await call('device:restore', { words }); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
   if (scan) return <Scanner onClose={() => setScan(false)} onDecode={link} />
+  if (words !== null) {
+    return (
+      <Sheet title='Use your 12 words' onClose={busy ? () => {} : onClose}>
+        <p style={p}>Type your recovery phrase. One of your other devices will ask whether to allow this one: open PearNote there and tap Allow.</p>
+        {busy
+          ? <p style={p}>Waiting for your other device...</p>
+          : (
+            <>
+              <textarea className='search' value={words} onChange={(e) => setWords(e.target.value)} placeholder='word word word ...' rows={4} autoCapitalize='none' autoCorrect='off' spellCheck={false} style={{ width: '100%', resize: 'none', boxSizing: 'border-box' }} />
+              <div className='btn-pair'>
+                <button className='btn secondary' onClick={() => setWords(null)}>Back</button>
+                <button className='btn' disabled={words.trim().split(/\s+/).length < 12} onClick={restore}>Restore</button>
+              </div>
+            </>
+            )}
+        {error && <p style={{ ...p, color: 'var(--color-error)', marginTop: 12 }}>{error}</p>}
+      </Sheet>
+    )
+  }
   return (
     <Sheet title='Link this device' onClose={busy ? () => {} : onClose}>
       <p style={p}>Use this on a new device with no notes. Your notes from the other device will appear here, and changes go both ways.</p>
@@ -142,9 +167,31 @@ function LinkThis ({ onClose, onLinked }) {
               <button className='btn secondary' onClick={onClose}>Cancel</button>
               <button className='btn' disabled={!text.trim()} onClick={() => link(text.trim())}>Link</button>
             </div>
+            <button className='menu-item' style={{ marginTop: 12, justifyContent: 'center' }} onClick={() => { setError(null); setWords('') }}><Key size={22} /> Use my 12 words instead</button>
           </>
           )}
       {error && <p style={{ ...p, color: 'var(--color-error)', marginTop: 12 }}>{error}</p>}
+    </Sheet>
+  )
+}
+
+function RemoveDevice ({ device, onClose, onRemoved }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const remove = async () => {
+    setBusy(true)
+    setError(null)
+    try { await call('device:remove', { writerKey: device.writerKey }); onRemoved() } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <Sheet title='Remove this device?' onClose={busy ? () => {} : onClose}>
+      <p style={p}>It stops getting your notes. Your notebook moves to new keys that only your other devices get. Notes already on it stay there.</p>
+      {busy && <p style={p}>Removing...</p>}
+      {error && <p style={{ ...p, color: 'var(--color-error)' }}>{error}</p>}
+      <div className='btn-pair'>
+        <button className='btn secondary' disabled={busy} onClick={onClose}>Keep</button>
+        <button className='btn danger' data-haptic='warn' disabled={busy} onClick={remove}>Remove</button>
+      </div>
     </Sheet>
   )
 }
@@ -156,7 +203,7 @@ function Phrase ({ onClose }) {
   return (
     <Sheet title='Recovery phrase' onClose={onClose}>
       <p style={p}>These 12 words are who you are in PearNote. Write them down and keep them somewhere safe. Anyone with them can read your notes.</p>
-      <p style={p}>If you lose this device, the words get your notes back only from another linked device. Export your notes to keep your own copy too.</p>
+      <p style={p}>If you lose this device, the words get your notes back from another linked device, which has to allow it. Export your notes to keep your own copy too.</p>
       {words
         ? (
           <ol style={{ columns: 2, margin: '8px 0 0', padding: '0 0 0 28px', fontSize: 18, lineHeight: 1.8 }}>
@@ -193,7 +240,8 @@ export default function DevicesScreen ({ onBack, onLinked }) {
         {list && list.length > 1 && list.map((d) => (
           <div key={d.writerKey} className='card' style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <DeviceMobile size={24} />
-            <div className='card-title' style={{ margin: 0 }}>{d.nickname || (d.self ? 'This device' : 'Linked device')}{d.self && d.nickname ? ' (this one)' : ''}</div>
+            <div className='card-title' style={{ margin: 0, flex: 1 }}>{d.nickname || (d.self ? 'This device' : 'Linked device')}{d.self && d.nickname ? ' (this one)' : ''}</div>
+            {!d.self && <button className='icon-btn' aria-label='Remove device' onClick={() => setSheet({ remove: d })}><Trash size={22} /></button>}
           </div>
         ))}
         <div className='btn-pair'>
@@ -205,6 +253,7 @@ export default function DevicesScreen ({ onBack, onLinked }) {
       {sheet === 'show' && <ShowCode count={list ? list.filter((d) => !d.self).length : 0} onClose={(linked) => { setSheet(null); if (linked) setNotice('Linked. Your notes are now on both devices.'); load() }} />}
       {sheet === 'scan' && <LinkThis onClose={() => setSheet(null)} onLinked={() => { setSheet(null); onLinked() }} />}
       {sheet === 'phrase' && <Phrase onClose={() => setSheet(null)} />}
+      {sheet?.remove && <RemoveDevice device={sheet.remove} onClose={() => setSheet(null)} onRemoved={() => { setSheet(null); setNotice('Removed. Your notebook now opens only on the devices you kept.'); load() }} />}
     </div>
   )
 }

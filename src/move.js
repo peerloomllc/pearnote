@@ -1,0 +1,168 @@
+// Removing a device moves the notebook to a new base whose key only the
+// devices that stay can open (wire protocol, amendment 2026-12-13).
+//
+// The removing device copies the notebook's current state into a new base
+// and appends `move` to the old one, with the new base's encryption key
+// sealed to each staying device's core identity key. A staying device follows
+// once it can write to the new base: until then it keeps using the old one,
+// and anything it wrote there that the copy missed is carried across when it
+// switches. A device with no sealed entry was removed.
+
+const Y = require('yjs')
+const b4a = require('b4a')
+const sodium = require('sodium-universal')
+const { defaultEncodeInvite } = require('@peerloom/core/engine')
+const wire = require('./notebookWire')
+
+const REMOVED = 'local:removed'
+
+function seal (encryptionKeyHex, ed25519PubHex) {
+  const pk = b4a.alloc(sodium.crypto_box_PUBLICKEYBYTES)
+  sodium.crypto_sign_ed25519_pk_to_curve25519(pk, b4a.from(ed25519PubHex, 'hex'))
+  const msg = b4a.from(encryptionKeyHex, 'hex')
+  const out = b4a.alloc(msg.length + sodium.crypto_box_SEALBYTES)
+  sodium.crypto_box_seal(out, msg, pk)
+  return b4a.toString(out, 'base64')
+}
+
+function unseal (sealedB64, identity) {
+  try {
+    const pk = b4a.alloc(sodium.crypto_box_PUBLICKEYBYTES)
+    const sk = b4a.alloc(sodium.crypto_box_SECRETKEYBYTES)
+    sodium.crypto_sign_ed25519_pk_to_curve25519(pk, identity.publicKey)
+    sodium.crypto_sign_ed25519_sk_to_curve25519(sk, identity.secretKey)
+    const box = b4a.from(sealedB64, 'base64')
+    if (box.length <= sodium.crypto_box_SEALBYTES) return null
+    const out = b4a.alloc(box.length - sodium.crypto_box_SEALBYTES)
+    return sodium.crypto_box_seal_open(out, box, pk, sk) ? b4a.toString(out, 'hex') : null
+  } catch { return null }
+}
+
+const hex = (buf) => b4a.toString(buf, 'hex')
+
+async function rows (view, prefix) {
+  const out = []
+  for await (const e of view.createReadStream(wire.range(prefix))) out.push(e)
+  return out
+}
+
+async function joinedRecord (ctx, groupId) {
+  return (await ctx.localDb.get('groups:joined:' + groupId).catch(() => null))?.value || null
+}
+
+// A note's text as one Yjs document, built from its `y/` rows in a view.
+async function docOf (view, id) {
+  const doc = new Y.Doc()
+  let at = 0
+  for (const e of await rows(view, wire.yPrefix(id))) {
+    try {
+      const scratch = new Y.Doc()
+      Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc))
+      Y.applyUpdate(scratch, b4a.from(e.value.data, 'base64'))
+      Y.applyUpdate(doc, b4a.from(e.value.data, 'base64'))
+    } catch {}
+    if (e.value.at > at) at = e.value.at
+  }
+  return { doc, at }
+}
+
+const op = (o) => ({ ...o, v: wire.WIRE_VERSION })
+
+// Copy every note, pin, trash, tag and tagged row from one view into a group.
+async function copyInto (ctx, fromView, groupId) {
+  for (const t of await rows(fromView, 'tag/')) {
+    const tag = t.key.slice(4)
+    if (t.value.deleted) continue
+    await ctx.append(groupId, op({ type: 'tag', tag, name: t.value.name, colour: t.value.colour }))
+  }
+  for (const n of await rows(fromView, 'note/')) {
+    const note = n.key.slice(5)
+    await ctx.append(groupId, op({ type: 'note', note, created: n.value.created }))
+    const { doc, at } = await docOf(fromView, note)
+    await ctx.append(groupId, op({ type: 'y', note, data: b4a.toString(Y.encodeStateAsUpdate(doc), 'base64'), ...(at ? { at } : {}) }))
+    const pin = (await fromView.get('pin/' + note))?.value
+    if (pin && pin.on) await ctx.append(groupId, op({ type: 'pin', note, on: true }))
+    const trash = (await fromView.get('trash/' + note))?.value
+    if (trash) await ctx.append(groupId, op({ type: 'trash', note, at: trash.at }))
+    for (const g of await rows(fromView, wire.taggedPrefix(note))) {
+      if (g.value.on) await ctx.append(groupId, op({ type: 'tagged', note, tag: g.key.slice(wire.taggedPrefix(note).length), on: true }))
+    }
+  }
+}
+
+// What a device wrote to the old base that the new one lacks: text edits and
+// whole notes.
+async function carryOver (ctx, fromView, groupId, toView) {
+  for (const n of await rows(fromView, 'note/')) {
+    const note = n.key.slice(5)
+    const { doc: oldDoc, at } = await docOf(fromView, note)
+    const exists = !!(await toView.get(wire.noteKey(note)))
+    if (!exists) await ctx.append(groupId, op({ type: 'note', note, created: n.value.created }))
+    const { doc: newDoc } = exists ? await docOf(toView, note) : { doc: new Y.Doc() }
+    const diff = Y.encodeStateAsUpdate(oldDoc, Y.encodeStateVector(newDoc))
+    const empty = Y.encodeStateAsUpdate(new Y.Doc())
+    if (!b4a.equals(diff, empty) && diff.length > 2) {
+      await ctx.append(groupId, op({ type: 'y', note, data: b4a.toString(diff, 'base64'), ...(at ? { at } : {}) }))
+    }
+  }
+}
+
+// The removing device: new base, copy, `move` sealed to `stay` (core
+// identity keys of the devices that stay), then switch to it.
+async function moveNotebook (ctx, notes, stay) {
+  const { groupId: oldId, base: oldBase } = await notes.notebook(ctx)
+  await oldBase.update()
+  const g = await ctx.createGroup({ name: 'notebook' })
+  await copyInto(ctx, oldBase.view, g.groupId)
+  const rec = await joinedRecord(ctx, g.groupId)
+  if (!rec || !rec.encryptionKey || !rec.bootstrap || !rec.groupKey) throw new Error('the new notebook has no keys')
+  const me = hex(ctx.identity.publicKey)
+  const sealed = {}
+  for (const pk of stay) if (pk && pk !== me) sealed[pk] = seal(rec.encryptionKey, pk)
+  // Appended even with no entries (the last other device was removed), so the
+  // removed device learns it was removed.
+  await ctx.append(oldId, op({ type: 'move', newBase: { groupId: rec.groupId, groupKey: rec.groupKey, bootstrap: rec.bootstrap }, sealed, at: Date.now() }))
+  await notes.useNotebook(ctx, g.groupId, { keepOld: true })
+  return { from: oldId, to: g.groupId }
+}
+
+// A staying device: has the notebook moved? Follow it once this device can
+// write there. Returns 'none', 'waiting', 'moved' or 'removed'.
+const following = new WeakMap()
+async function followMove (ctx, notes) {
+  if (following.get(ctx.engine)) return 'waiting'
+  const oldId = await notes.notebookId(ctx)
+  const oldBase = oldId ? ctx.bases.get(oldId) : null
+  if (!oldBase) return 'none'
+  const moved = (await oldBase.view.get('moved'))?.value
+  if (!moved) return 'none'
+  const entry = moved.sealed && moved.sealed[hex(ctx.identity.publicKey)]
+  if (!entry) {
+    await ctx.localDb.put(REMOVED, { at: moved.at }).catch(() => {})
+    return 'removed'
+  }
+  const encryptionKey = unseal(entry, ctx.identity)
+  if (!encryptionKey) return 'removed'
+  const nb = moved.newBase
+  following.set(ctx.engine, true)
+  try {
+    if (!ctx.bases.get(nb.groupId)) {
+      await ctx.joinGroup({ inviteKey: defaultEncodeInvite({ groupId: nb.groupId, groupKey: nb.groupKey, encryptionKey, bootstrap: nb.bootstrap, name: 'notebook' }), announce: true })
+    }
+    const base = ctx.bases.get(nb.groupId)
+    if (!base) return 'waiting'
+    await base.update()
+    if (!base.writable) return 'waiting'
+    await carryOver(ctx, oldBase.view, nb.groupId, base.view)
+    await notes.useNotebook(ctx, nb.groupId, { keepOld: true })
+    return 'moved'
+  } finally {
+    following.delete(ctx.engine)
+  }
+}
+
+async function isRemoved (ctx) {
+  return !!(await ctx.localDb.get(REMOVED).catch(() => null))?.value
+}
+
+module.exports = { seal, unseal, moveNotebook, followMove, isRemoved, copyInto, carryOver }

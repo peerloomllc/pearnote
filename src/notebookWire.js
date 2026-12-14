@@ -17,7 +17,24 @@ const isId = (s) => typeof s === 'string' && ID.test(s)
 const isTime = (n) => Number.isSafeInteger(n) && n > 0
 
 // 'accept', 'skip' or 'future' (a newer wire version this build cannot read).
-function notebookDecision (op, { noteExists = false, tagExists = false } = {}) {
+const HEX64 = /^[0-9a-f]{64}$/
+const isHex64 = (s) => typeof s === 'string' && HEX64.test(s)
+// Core's group ids are 32 random bytes as base64url.
+const isGroupId = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{43}$/.test(s)
+const MAX_SEALED = 64
+
+// A move to a new base (amendment 2026-12-13): where it is, and its
+// encryption key sealed to each device that stays, keyed by core identity.
+function validMove (op) {
+  const nb = op.newBase
+  if (!nb || typeof nb !== 'object' || !isGroupId(nb.groupId) || !isHex64(nb.groupKey) || !isHex64(nb.bootstrap)) return false
+  if (!op.sealed || typeof op.sealed !== 'object') return false
+  const keys = Object.keys(op.sealed)
+  if (keys.length > MAX_SEALED) return false
+  return keys.every((k) => isHex64(k) && typeof op.sealed[k] === 'string' && op.sealed[k].length > 0 && op.sealed[k].length <= 200) && isTime(op.at)
+}
+
+function notebookDecision (op, { noteExists = false, tagExists = false, moved = false } = {}) {
   if (!op || typeof op !== 'object' || typeof op.type !== 'string') return 'skip'
   if (op.v !== WIRE_VERSION) return Number.isSafeInteger(op.v) && op.v > WIRE_VERSION ? 'future' : 'skip'
   switch (op.type) {
@@ -37,6 +54,8 @@ function notebookDecision (op, { noteExists = false, tagExists = false } = {}) {
       return typeof op.name === 'string' && op.name.trim() && op.name.length <= MAX_NAME && typeof op.colour === 'string' && op.colour.length <= 20 ? 'accept' : 'skip'
     case 'tagged':
       return isId(op.note) && isId(op.tag) && noteExists && tagExists && typeof op.on === 'boolean' ? 'accept' : 'skip'
+    case 'move':
+      return !moved && validMove(op) ? 'accept' : 'skip'
     default:
       return 'skip'
   }
@@ -61,7 +80,8 @@ async function applyNotebookOp (op, ctx) {
   const noteExists = note ? !!(await view.get(noteKey(note))) : false
   const tagRow = tag ? (await view.get(tagKey(tag)))?.value : null
   const tagExists = !!tagRow && !tagRow.deleted
-  const decision = notebookDecision(op, { noteExists, tagExists })
+  const moved = op && op.type === 'move' ? !!(await view.get('moved')) : false
+  const decision = notebookDecision(op, { noteExists, tagExists, moved })
   if (decision === 'future') { if (emit) emit('notebook:future', { type: op.type, v: op.v }); return }
   if (decision !== 'accept') return
 
@@ -94,6 +114,9 @@ async function applyNotebookOp (op, ctx) {
       break
     case 'tagged':
       await view.put(taggedPrefix(note) + tag, { on: op.on })
+      break
+    case 'move':
+      await view.put('moved', { newBase: op.newBase, sealed: op.sealed, at: op.at })
       break
   }
 }
