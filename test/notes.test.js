@@ -255,3 +255,15 @@ test('version history: the note as it was at a given time', async (t) => {
   assert.equal(await text(Date.now()), 'Plan\nsecond draft')
   assert.ok(Array.isArray(await call('note:versions', { id })))
 })
+
+test('mentions: notes naming the title as a whole word, not the note itself', async (t) => {
+  const { call } = await setup(t)
+  const make = async (lines) => { const { id } = await call('note:create'); await call('note:update', { id, data: write(null, lines) }); return id }
+  const garden = await make(['Garden', 'beds and paths'])
+  await make(['Saturday', 'work in the garden'])
+  await make(['Shopping', 'gardening gloves'])
+  const titles = (await call('note:mentions', { id: garden })).map((n) => n.title)
+  assert.deepEqual(titles, ['Saturday'])
+  const short = await make(['Ox', 'x'])
+  assert.equal((await call('note:mentions', { id: short })).length, 0)
+})

@@ -1,6 +1,6 @@
 // Smoke test part "links": typing [[ links to another note, the link opens
-// it, and that note lists the one linking to it. Then the / insert menu
-// and ==highlight==.
+// it, and that note lists the one linking to it. Then the / insert menu,
+// ==highlight==, Mentioned in, the Outline and Ctrl+O / Ctrl+N.
 
 module.exports = async function links (t) {
   const { js, step, waitFor, type, newNote, openNote, sleep } = t
@@ -34,5 +34,38 @@ module.exports = async function links (t) {
   await type('==marked==')
   await waitFor('highlight', "(() => { const m = document.querySelector('.pane-main .ProseMirror mark'); return !!m && m.textContent === 'marked' })()")
   step('highlight')
+
+  // A note naming Target without a link shows under Mentioned in.
+  await newNote('Diary\nread the target again')
+  await openNote('Target')
+  await waitFor('Mentioned in Diary', "(() => { const b = document.querySelector('.pane-main .backlinks'); return !!b && b.textContent.includes('Mentioned in') && b.textContent.includes('Diary') })()")
+  step('mentioned in')
+
+  // Outline: the word count and the headings.
+  await js("(() => { const pm = document.querySelector('.pane-main .ProseMirror'); pm.focus(); const r = document.createRange(); r.selectNodeContents(pm); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r) })()")
+  await sleep(200)
+  await type('\n## Steps')
+  await waitFor('a heading', "!!document.querySelector('.pane-main .ProseMirror h2')")
+  await t.click('More')
+  await t.click('Outline')
+  await waitFor('outline', "(() => { const s = document.querySelector('.sheet[aria-label=\"Outline\"]'); return !!s && s.textContent.includes('5 words') && [...s.querySelectorAll('.menu-item')].some((b) => b.textContent === 'Steps') })()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Steps').click()")
+  await waitFor('outline closed', "!document.querySelector('.sheet')")
+  step('outline')
+
+  // Ctrl+O finds a note by typing, Enter opens it; Ctrl+N makes a note.
+  const ctrl = (k) => { t.wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers: ['control'] }); t.wc.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers: ['control'] }) }
+  t.wc.focus()
+  ctrl('O')
+  await waitFor('switcher', "!!document.querySelector('.sheet[aria-label=\"Go to a note\"]') && document.activeElement && document.activeElement.getAttribute('aria-label') === 'Search notes'")
+  await type('diar')
+  await waitFor('one match', "document.querySelectorAll('.sheet .card').length === 1")
+  await t.key('Enter')
+  await waitFor('Diary open', "!document.querySelector('.sheet') && document.querySelector('.pane-main .ProseMirror').textContent.startsWith('Diary')")
+  const before = await js("document.querySelectorAll('.pane-list .card').length")
+  ctrl('N')
+  await waitFor('a new note', "!!document.querySelector('.pane-main .ProseMirror') && document.querySelector('.pane-main .ProseMirror').textContent === ''")
+  await waitFor('one more in the list', "document.querySelectorAll('.pane-list .card').length === " + (before + 1))
+  step('ctrl+o and ctrl+n')
   return true
 }

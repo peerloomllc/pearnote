@@ -368,6 +368,28 @@ const methods = {
     return out
   },
 
+  // { id } -> notes whose text names this note's title (as a whole word,
+  // any case) but do not link to it, newest first. Titles under 3 letters
+  // would match too much and are skipped.
+  'note:mentions': async ({ id }, ctx) => {
+    if (!wire.isId(id)) throw new Error('bad note id')
+    const { base } = await notebook(ctx)
+    const title = (await noteDoc(ctx, base.view, id)).sum.title.trim().toLowerCase()
+    if (title.length < 3) return []
+    const esc = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const re = new RegExp('(^|[^\\p{L}\\p{N}])' + esc + '($|[^\\p{L}\\p{N}])', 'u')
+    const out = []
+    for (const e of await rows(base.view, 'note/')) {
+      const from = e.key.slice('note/'.length)
+      if (from === id || (await base.view.get('trash/' + from))) continue
+      const entry = await noteDoc(ctx, base.view, from)
+      if (entry.sum.links.includes(id) || !re.test(entry.sum.text.toLowerCase())) continue
+      out.push({ id: from, title: entry.sum.title, updated: Math.max(entry.updated, e.value.created) })
+    }
+    out.sort((a, b) => b.updated - a.updated)
+    return out
+  },
+
   'note:create': async (args, ctx) => {
     const id = newId()
     await append(ctx, { type: 'note', note: id, created: Date.now() })
