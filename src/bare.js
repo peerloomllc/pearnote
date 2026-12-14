@@ -13,6 +13,8 @@ const notes = require('./notes')
 const devices = require('./devices')
 const pictures = require('./pictures')
 const share = require('./share')
+const relay = require('./relay')
+const Hyperswarm = require('hyperswarm')
 
 // Bare aborts the whole worklet on an unhandled rejection or uncaught
 // exception. Log it and keep going (PearList, 2026-07-30).
@@ -36,11 +38,21 @@ try {
 
 const engine = createGroupEngine({
   mark,
+  // The relay backstop (wire protocol §10, src/relay.js, as in PearCare):
+  // direct first always, the relay only after the punch fails, and only while
+  // "Connect anywhere" is on. createSwarm is sync, so the switch is read in
+  // the background; until then nothing is relayed.
+  createSwarm: ({ keyPair }) => {
+    relay.hydrate(engine.localDb).catch(() => {})
+    const swarm = new Hyperswarm({ keyPair, relayThrough: relay.swarmRelayThrough })
+    swarm.dht = relay.relayingDht(swarm.dht)
+    return swarm
+  },
   appId: 'pearnote',
   applyOps: noteWire.applyOps,
   mintAddWriter: noteWire.mintAddWriter,
   authorizeWriter: noteWire.authorizeWriter,
-  methods: { ...notes, ...devices.methods, ...pictures.methods, ...share.methods },
+  methods: { ...notes, ...devices.methods, ...pictures.methods, ...share.methods, ...relay.methods },
 })
 
 engine.start()

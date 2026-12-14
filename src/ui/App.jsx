@@ -2,7 +2,7 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor from './Editor.jsx'
@@ -114,7 +114,7 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   )
 }
 
-function ListMenu ({ onTrash, onTags, onDevices, onComputer, onExport, onImport, onJoin, onClose }) {
+function ListMenu ({ onTrash, onTags, onDevices, onComputer, onConnection, onExport, onImport, onJoin, onClose }) {
   const [theme, setThemeChoice] = useState(loadTheme())
   const pick = (t) => { setTheme(t); setThemeChoice(t) }
   return (
@@ -124,6 +124,7 @@ function ListMenu ({ onTrash, onTags, onDevices, onComputer, onExport, onImport,
       <button className='menu-item' onClick={onJoin}><Link size={22} /> Open a shared note</button>
       <button className='menu-item' onClick={onDevices}><Devices size={22} /> Your devices</button>
       {isDesktop() && <button className='menu-item' onClick={onComputer}><Desktop size={22} /> This computer</button>}
+      <button className='menu-item' onClick={onConnection}><Globe size={22} /> Connection</button>
       <button className='menu-item' onClick={onExport}><Export size={22} /> Export all notes</button>
       <button className='menu-item' onClick={onImport}><DownloadSimple size={22} /> Import Markdown notes</button>
       <div className='btn-pair'>
@@ -193,11 +194,32 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
         ))}
       </div>
       <button className='fab' onClick={onNew}><Plus size={22} weight='bold' /> New note</button>
-      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onDevices={() => { setMenu(null); onDevices() }} onComputer={() => setMenu('computer')} onExport={doExport} onImport={doImport} onJoin={() => setMenu('join')} />}
+      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onDevices={() => { setMenu(null); onDevices() }} onComputer={() => setMenu('computer')} onConnection={() => setMenu('connection')} onExport={doExport} onImport={doImport} onJoin={() => setMenu('join')} />}
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
       {menu === 'computer' && <Sheet title='This computer' onClose={() => setMenu(null)}><ThisComputer /></Sheet>}
+      {menu === 'connection' && <Sheet title='Connection' onClose={() => setMenu(null)}><Connection /></Sheet>}
     </div>
+  )
+}
+
+// "Connect anywhere" (wire protocol §10, src/relay.js): on by default.
+function Connection () {
+  const [on, setOn] = useState(null)
+  useEffect(() => { call('relay:get').then((r) => setOn(!!r.useRelay)).catch(() => setOn(true)) }, [])
+  const flip = async () => {
+    const next = !on
+    setOn(next)
+    try { await call('relay:set', { on: next }) } catch { setOn(!next) }
+  }
+  return (
+    <>
+      <button className='menu-item' aria-pressed={!!on} disabled={on === null} onClick={flip}>
+        <span style={{ flex: 1 }}>Connect anywhere</span>
+        {on && <Check size={20} />}
+      </button>
+      <p style={{ textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 15 }}>Your devices normally connect straight to each other. Some networks block that, and then your notes do not sync. With this on, PearNote sends the locked data through a PeerLoom relay instead. The relay cannot read your notes and keeps nothing. It only sees that two devices are talking and how much data passed. With this off, your devices only connect directly.</p>
+    </>
   )
 }
 
