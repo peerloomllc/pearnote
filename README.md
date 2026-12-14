@@ -34,7 +34,11 @@ PeerLoom relay when two devices cannot reach each other directly; on by
 default. **Seeder** pairs a PeerLoom Seeder by its code or link. It then keeps
 a locked copy of the notebook, every shared note and their pictures, for all
 the person's devices (`src/seeders.js`; wire protocol §10 and its "seeder and
-relay, as built" amendment). `test/seeder.test.js` runs the real seeder from
+relay, as built" amendment). Each device with a seeder also keeps the
+notebook's keys there, sealed with the 12 words, so "Use my 12 words" brings
+the notes back with no other device online (`src/keyring.js`,
+`src/restoring.js`, `proposals/2026-12-14-restore-from-seeder.md`). Removing a
+device turns that off. `test/seeder.test.js` runs the real seeder from
 `../peerloom-seeder` when it is checked out there.
 
 ## Desktop

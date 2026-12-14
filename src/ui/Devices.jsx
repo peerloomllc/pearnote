@@ -138,9 +138,9 @@ function LinkThis ({ onClose, onLinked }) {
   if (words !== null) {
     return (
       <Sheet title='Use your 12 words' onClose={busy ? () => {} : onClose}>
-        <p style={p}>Type your recovery phrase. One of your other devices will ask whether to allow this one: open PearNote there and tap Allow.</p>
+        <p style={p}>Type your recovery phrase. One of your other devices will ask whether to allow this one: open PearNote there and tap Allow. If none is online, PearNote looks for your notes on your seeder.</p>
         {busy
-          ? <p style={p}>Waiting for your other device...</p>
+          ? <p style={p}>Waiting for your other device or your seeder...</p>
           : (
             <>
               <textarea className='search' value={words} onChange={(e) => setWords(e.target.value)} placeholder='word word word ...' rows={4} autoCapitalize='none' autoCorrect='off' spellCheck={false} style={{ width: '100%', resize: 'none', boxSizing: 'border-box' }} />
@@ -203,7 +203,7 @@ function Phrase ({ onClose }) {
   return (
     <Sheet title='Recovery phrase' onClose={onClose}>
       <p style={p}>These 12 words are who you are in PearNote. Write them down and keep them somewhere safe. Anyone with them can read your notes.</p>
-      <p style={p}>If you lose this device, the words get your notes back from another linked device, which has to allow it. Export your notes to keep your own copy too.</p>
+      <p style={p}>If you lose this device, the words get your notes back from another linked device, which has to allow it, or from your seeder if you added one. Export your notes to keep your own copy too.</p>
       {words
         ? (
           <ol style={{ columns: 2, margin: '8px 0 0', padding: '0 0 0 28px', fontSize: 18, lineHeight: 1.8 }}>

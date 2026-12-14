@@ -23,6 +23,8 @@ const devices = require('../src/devices')
 const pictures = require('../src/pictures')
 const share = require('../src/share')
 const seeders = require('../src/seeders')
+const keyring = require('../src/keyring')
+const { generateMnemonic } = require('@peerloom/device-link/identity')
 
 const SEEDER = path.join(__dirname, '..', '..', 'peerloom-seeder', 'src', 'seeder.js')
 const haveSeeder = fs.existsSync(SEEDER) && fs.existsSync(path.join(__dirname, '..', '..', 'peerloom-seeder', 'node_modules', 'blind-peer'))
@@ -90,6 +92,29 @@ test('seeder rows: the notebook takes on and off, a note base only from a writer
   assert.equal(notebookWire.notebookDecision({ type: 'seeder', seederKey: 'xyz', on: true, v: 1 }), 'skip')
   assert.equal(notebookWire.notebookDecision({ type: 'seeder', seederKey: K, v: 1 }), 'skip')
   assert.deepEqual(noteWire.seederOp(K, true), { type: 'seeder', seederKey: K, on: true, v: 1 })
+})
+
+test('the keyring seals with the 12 words and only they open it', () => {
+  const words = generateMnemonic()
+  const keys = keyring.deriveKeys(words)
+  const k = { v: 1, notebook: { groupId: 'A'.repeat(43), groupKey: 'b'.repeat(64), encryptionKey: 'c'.repeat(64), bootstrap: 'd'.repeat(64), since: 5 } }
+  const rec = keyring.seal(k, keys, 7)
+  assert.equal(rec.seq, 7)
+  assert.equal(JSON.stringify(rec).includes('c'.repeat(64)), false, 'the encryption key is not in the clear')
+  assert.deepEqual(keyring.open(rec, keys), k)
+  assert.equal(keyring.open(rec, keyring.deriveKeys(generateMnemonic())), null, 'other words cannot open it')
+  assert.equal(keyring.open({ ...rec, seq: 8 }, keys), null, 'a changed seq breaks the signature')
+  assert.deepEqual(keyring.open(keyring.seal({ v: 1, off: true }, keys, 9), keys), { v: 1, off: true })
+  assert.throws(() => keyring.deriveKeys('not twelve words'))
+
+  const other = { v: 1, notebook: { ...k.notebook, groupId: 'E'.repeat(43), since: 9 } }
+  assert.equal(keyring.shouldWrite(null, k), true)
+  assert.equal(keyring.shouldWrite(k, k), false, 'same notebook: nothing to write')
+  assert.equal(keyring.shouldWrite(other, k), false, 'a later copy wins over an old device')
+  assert.equal(keyring.shouldWrite(k, other), true)
+  assert.equal(keyring.shouldWrite({ v: 1, off: true }, other), false, 'off stays off')
+  assert.equal(keyring.shouldWrite(k, { v: 1, off: true }), true)
+  assert.equal(keyring.shouldWrite({ v: 1, off: true }, { v: 1, off: true }), false)
 })
 
 test('a seeder backs up the notebook, a shared note and its pictures; an editor catches up from it alone', { skip: !haveSeeder && 'no ../peerloom-seeder install here', timeout: 300000 }, async (t) => {
@@ -184,4 +209,81 @@ test('a seeder backs up the notebook, a shared note and its pictures; an editor 
   assert.equal(r.stopped, true)
   assert.equal(await waitFor(async () => ((await seeder.drops()).find((x) => x.space === nbKey)?.due || 0) > Date.now() + 6 * 86400000, 20000), true, 'the notebook is dropped later')
   assert.deepEqual(await a.call('seeder:list'), [])
+})
+
+test('with no own device online, the 12 words restore the notes from the seeder; Edit here copies them; off wipes the keyring', { skip: !haveSeeder && 'no ../peerloom-seeder install here', timeout: 300000 }, async (t) => {
+  const { createSeeder } = require(SEEDER)
+  const testnet = await createTestnet(3)
+  const dirs = []
+  const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pearnote-seed-')); dirs.push(d); return d }
+  const seeder = await createSeeder({ dataDir: tmp(), bootstrap: testnet.bootstrap })
+  const open = []
+  const start = async () => {
+    const dir = tmp()
+    const d = driver(dir, testnet.bootstrap)
+    open.push(d)
+    await d.call('init', { dataDir: dir })
+    await d.call('device:provisionMnemonic', { mnemonic: null })
+    seeders.getSeeding(d.engine).start()
+    return d
+  }
+  const stop = async (d) => {
+    await seeders.getSeeding(d.engine).close().catch(() => {})
+    await d.engine.close().catch(() => {})
+    open.splice(open.indexOf(d), 1)
+  }
+  t.after(async () => {
+    for (const d of [...open]) await stop(d)
+    await seeder.close().catch(() => {})
+    await testnet.destroy()
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
+  })
+  const stored = async (words) => {
+    const keys = keyring.deriveKeys(words)
+    const got = await seeders.getSeeding(open[0].engine).ask(hex(seeder.seederKey), { t: 'keyring-get', locator: hex(keys.locator) })
+    return got.rec ? keyring.open(got.rec, keys) : null
+  }
+
+  // A pairs and writes the keyring, then goes away for good.
+  const a = await start()
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Kept on the seeder']) })
+  await a.call('note:list')
+  const words = a.events.filter((e) => e.event === 'deviceLink:mnemonic').pop().data.mnemonic
+  const nbA = await notes.own.notebookId(a.engine)
+  await a.call('seeder:pair', { link: seeder.openPairing().link })
+  assert.equal(await waitFor(async () => (await stored(words))?.notebook?.groupId === nbA), true, 'the keyring names A\'s notebook')
+  const baseA = a.engine.bases.get(nbA)
+  assert.equal(await waitFor(async () => {
+    const core = seeder.peer.store.get({ key: baseA.local.key })
+    await core.ready()
+    const ok = core.contiguousLength >= baseA.local.length
+    await core.close()
+    return ok
+  }), true, 'the seeder holds the notebook')
+  await stop(a)
+
+  // R: a new device with the 12 words and no own device online.
+  const r = await start()
+  const res = await r.call('device:restore', { words })
+  assert.equal(res.fromSeeder, true)
+  assert.equal(await waitFor(async () => ((await r.call('note:list')).find((n) => n.id === id) || {}).title === 'Kept on the seeder'), true, 'the note came back from the seeder')
+  assert.equal((await r.call('notebook:status')).restored, true)
+  assert.equal((await r.call('note:open', { id })).editable, false, 'read-only until let in or copied')
+  assert.equal(r.events.filter((e) => e.event === 'deviceLink:mnemonic').pop().data.mnemonic, words, 'the 12 words are now this device\'s')
+
+  // Edit here: a new notebook R can write, and the keyring follows it.
+  const { groupId: nbR } = await r.call('restore:editHere')
+  assert.notEqual(nbR, nbA)
+  assert.equal((await r.call('notebook:status')).restored, false)
+  const opened = await r.call('note:open', { id })
+  assert.equal(opened.editable, true)
+  await r.call('note:update', { id, data: write(opened.state, ['Kept on the seeder', 'edited after the restore']) })
+  assert.match((await r.call('note:list')).find((n) => n.id === id).snippet, /edited after the restore/)
+  assert.equal(await waitFor(async () => (await stored(words))?.notebook?.groupId === nbR), true, 'the keyring names the copy')
+
+  // Turning it off (as removing a device does) wipes the keys on the seeder.
+  await notes.own.append({ engine: r.engine, localDb: r.engine.localDb, bases: r.engine.bases, append: r.engine.append }, { type: 'keyring', off: true })
+  await seeders.pokeKeyring(r.engine)
+  assert.equal(await waitFor(async () => (await stored(words))?.off === true), true, 'the keyring is off')
 })

@@ -19,6 +19,7 @@
 const b4a = require('b4a')
 const { createSeeding } = require('@peerloom/core/seeding')
 const { relayingDht } = require('./relay')
+const keyring = require('./keyring')
 
 const HEX64 = /^[0-9a-f]{64}$/
 const PICTURES_MS = 10000
@@ -37,11 +38,15 @@ async function rowKeys (view, prefix) {
   return cleanKeys(out)
 }
 
-// The seeders this person uses: the notebook's `seeder/` rows.
+// The seeders this person uses: the notebook's `seeder/` rows, and the
+// seeders this device paired (a device restored from a seeder pairs it before
+// the notebook's rows arrive).
 async function ownSeeders (ctx) {
   const id = await notesOwn().notebookId(ctx)
   const base = id && ctx.bases.get(id)
-  return base ? rowKeys(base.view, 'seeder/') : []
+  const listed = base ? await rowKeys(base.view, 'seeder/') : []
+  const paired = (await getSeeding(ctx.engine || ctx).paired().catch(() => [])).map((p) => p.seederKey)
+  return cleanKeys([...listed, ...paired])
 }
 
 async function seedersFor (ctx, id, base) {
@@ -76,6 +81,52 @@ async function registerPictures (inst) {
   }
 }
 
+// The keyring (src/keyring.js, proposals/2026-12-14-restore-from-seeder.md)
+// on each paired seeder: written when it would change, checked once a minute
+// and when poked. `done` remembers what each seeder got this run.
+const KEYRING_MS = 60 * 1000
+async function syncKeyring (inst) {
+  const { engine, seeding } = inst
+  const ctx = { engine, localDb: engine.localDb, bases: engine.bases }
+  const mnemonic = require('./devices').phraseFor(ctx).mnemonic
+  const paired = await seeding.paired()
+  const id = await notesOwn().notebookId(ctx)
+  const base = id && engine.bases.get(id)
+  if (!mnemonic || !paired.length || !base) return
+  const keys = keyring.deriveKeys(mnemonic)
+  let mine
+  if ((await base.view.get('keyring').catch(() => null))?.value?.off) mine = { v: 1, off: true }
+  else {
+    const rec = await require('./move').joinedRecord(ctx, id)
+    if (!rec || !rec.encryptionKey) return
+    mine = keyring.clean({ v: 1, notebook: { groupId: id, groupKey: rec.groupKey, encryptionKey: rec.encryptionKey, bootstrap: rec.bootstrap, since: await notesOwn().notebookSince(ctx) } })
+  }
+  const mark = JSON.stringify(mine)
+  const locator = hex(keys.locator)
+  for (const { seederKey } of paired) {
+    if (inst.keyrings.get(seederKey) === mark) continue
+    try {
+      const got = await seeding.ask(seederKey, { t: 'keyring-get', locator }, 15000)
+      if (keyring.shouldWrite(got.rec ? keyring.open(got.rec, keys) : null, mine)) {
+        const seq = Math.max(Date.now(), ((got.rec && got.rec.seq) || 0) + 1)
+        await seeding.ask(seederKey, { t: 'keyring-put', rec: keyring.seal(mine, keys, seq) }, 15000)
+      }
+      inst.keyrings.set(seederKey, mark)
+    } catch {}
+  }
+}
+
+function runKeyring (inst) {
+  if (!inst.keyringRun) inst.keyringRun = syncKeyring(inst).catch(() => {}).finally(() => { inst.keyringRun = null })
+  return inst.keyringRun
+}
+
+// Check the keyring now (after pairing, a notebook change or turning it off).
+function pokeKeyring (engine) {
+  const inst = instances.get(engine)
+  return inst ? runKeyring(inst) : Promise.resolve()
+}
+
 function getSeeding (engine) {
   let inst = instances.get(engine)
   if (!inst) {
@@ -83,16 +134,19 @@ function getSeeding (engine) {
     const wrapped = new WeakMap()
     const dhtOf = (dht) => { if (!wrapped.has(dht)) wrapped.set(dht, relayingDht(dht)); return wrapped.get(dht) }
     const seeding = createSeeding({ ctx: engine, app: null, dhtOf, seedersFor: (id, base) => seedersFor(engine, id, base) })
-    inst = { engine, seeding, peering: null, done: new Map(), timer: null }
+    inst = { engine, seeding, peering: null, done: new Map(), timer: null, keyringTimer: null, keyrings: new Map(), keyringRun: null }
     const start = seeding.start
     seeding.start = () => {
       start()
       if (inst.timer) return
       inst.timer = setInterval(() => registerPictures(inst).catch(() => {}), PICTURES_MS)
       if (inst.timer.unref) inst.timer.unref()
+      inst.keyringTimer = setInterval(() => runKeyring(inst), KEYRING_MS)
+      if (inst.keyringTimer.unref) inst.keyringTimer.unref()
+      setTimeout(() => runKeyring(inst), 0)
     }
     const close = seeding.close
-    seeding.close = async () => { clearInterval(inst.timer); inst.timer = null; await close() }
+    seeding.close = async () => { clearInterval(inst.timer); clearInterval(inst.keyringTimer); inst.timer = null; await (inst.keyringRun || Promise.resolve()); await close() }
     instances.set(engine, inst)
   }
   return inst.seeding
@@ -159,6 +213,7 @@ const methods = {
     const { seederKey } = await s.pair(link.trim(), { app: null })
     await listOn(ctx, seederKey, true)
     s.sweep().catch(() => {})
+    pokeKeyring(ctx.engine)
     return { seederKey }
   },
 
@@ -178,4 +233,4 @@ const methods = {
   },
 }
 
-module.exports = { methods, getSeeding, ownSeeders, seedersFor, dropBase, listOnNotes, listOnBase, cleanKeys }
+module.exports = { methods, getSeeding, ownSeeders, seedersFor, dropBase, listOnNotes, listOnBase, cleanKeys, pokeKeyring }

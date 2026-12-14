@@ -96,12 +96,14 @@ async function copyInto (ctx, fromView, groupId, fromId) {
   await copySeeders(ctx, fromView, groupId)
 }
 
-// The seeders this person uses (wire protocol §10).
+// The seeders this person uses (wire protocol §10), and whether the keyring
+// is off (proposals/2026-12-14-restore-from-seeder.md).
 async function copySeeders (ctx, fromView, groupId, toView = null) {
   for (const r of await rows(fromView, 'seeder/')) {
     const seederKey = r.key.slice(7)
     if (!toView || !(await toView.get('seeder/' + seederKey))) await ctx.append(groupId, op({ type: 'seeder', seederKey, on: true }))
   }
+  if ((await fromView.get('keyring'))?.value?.off && !(toView && await toView.get('keyring'))) await ctx.append(groupId, op({ type: 'keyring', off: true }))
 }
 
 // A shared note's keys (its note base stays as it is).
@@ -192,4 +194,4 @@ async function isRemoved (ctx) {
   return !!(await ctx.localDb.get(REMOVED).catch(() => null))?.value
 }
 
-module.exports = { seal, unseal, moveNotebook, followMove, isRemoved, copyInto, carryOver }
+module.exports = { seal, unseal, moveNotebook, followMove, isRemoved, copyInto, carryOver, joinedRecord }
