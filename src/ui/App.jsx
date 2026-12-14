@@ -8,6 +8,7 @@ import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor from './Editor.jsx'
 import { markdownOf, exportAll, importFiles } from './transfer.js'
 import DevicesScreen from './Devices.jsx'
+import { setOpener, titleOf } from './noteLink.js'
 
 const when = (ms) => {
   const d = new Date(ms)
@@ -192,7 +193,24 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices }) {
   )
 }
 
-function NoteScreen ({ id, onBack }) {
+// Pick a note to link to (wire protocol §5).
+function LinkPicker ({ id, onPick, onClose }) {
+  const [q, setQ] = useState('')
+  const { notes } = useNotes({ trash: false, tag: null, q })
+  const list = (notes || []).filter((n) => n.id !== id)
+  return (
+    <Sheet title='Link to a note' onClose={onClose}>
+      <label className='search'>
+        <MagnifyingGlass size={20} />
+        <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' />
+      </label>
+      {notes && !list.length && <p className='empty' style={{ padding: 16 }}>{q ? 'No notes match.' : 'No other notes yet.'}</p>}
+      {list.map((n) => <button key={n.id} className='card' onClick={() => onPick(n.id)}><div className='card-title'>{n.title || 'Untitled'}</div></button>)}
+    </Sheet>
+  )
+}
+
+function NoteScreen ({ id, onBack, onOpen }) {
   const [state, setState] = useState(null)
   const [meta, setMeta] = useState(null)
   const [sheet, setSheet] = useState(null)
@@ -203,12 +221,19 @@ function NoteScreen ({ id, onBack }) {
   const loadMeta = useCallback(() => { call('note:list').then((all) => setMeta(all.find((n) => n.id === id) || null)).catch(() => {}) }, [id])
   useEffect(() => { loadMeta(); return on('group:updated', loadMeta) }, [loadMeta])
 
+  const [linkAt, setLinkAt] = useState(null)
+  const [backlinks, setBacklinks] = useState([])
+  const loadBacklinks = useCallback(() => { call('note:backlinks', { id }).then(setBacklinks).catch(() => {}) }, [id])
+  useEffect(() => { loadBacklinks(); return on('group:updated', loadBacklinks) }, [loadBacklinks])
+  const open = (to) => { editorRef.current?.flush(); onOpen(to) }
+  useEffect(() => { setOpener(open); return () => setOpener(null) }, [id])
+
   const back = () => { editorRef.current?.flush(); onBack() }
   const share = async () => {
     setSheet(null)
     editorRef.current?.flush()
     const r = await call('note:open', { id })
-    await call('shell:share', { text: markdownOf(r.state), title: meta?.title || 'Note' }).catch(() => {})
+    await call('shell:share', { text: markdownOf(r.state, titleOf), title: meta?.title || 'Note' }).catch(() => {})
   }
   return (
     <div className='app'>
@@ -220,7 +245,13 @@ function NoteScreen ({ id, onBack }) {
         <button className='icon-btn' aria-label='More' onClick={() => setSheet('more')}><DotsThreeVertical size={24} weight='bold' /></button>
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}
-      {state && <Editor id={id} state={state} editorRef={editorRef} />}
+      {state && <Editor id={id} state={state} editorRef={editorRef} onLinkPicker={setLinkAt} footer={backlinks.length > 0 && (
+        <div className='backlinks'>
+          <div className='section'>Linked from</div>
+          {backlinks.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
+        </div>
+      )} />}
+      {linkAt && <LinkPicker id={id} onClose={() => setLinkAt(null)} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)}>
@@ -274,14 +305,14 @@ export default function App () {
   screenRef.current = screen
   // The phone's Back button: the shell sends 'back' while we can go back.
   useEffect(() => { call('shell:canBack', { can: screen.name !== 'list' }).catch(() => {}) }, [screen.name])
-  useEffect(() => on('back', () => { if (screenRef.current.name !== 'list') setScreen({ name: 'list' }) }), [])
+  useEffect(() => on('back', () => { if (screenRef.current.name !== 'list') setScreen(screenRef.current.back || { name: 'list' }) }), [])
   const newNote = async () => { const { id } = await call('note:create'); setScreen({ name: 'note', id }) }
   // Another device with the recovery phrase asks for the notes (src/restore.js).
   const [asks, setAsks] = useState([])
   useEffect(() => on('restore:request', (d) => { if (d && d.id) setAsks((a) => [...a, d.id]) }), [])
   const answer = (allow) => { const id = asks[0]; setAsks((a) => a.slice(1)); call('restore:answer', { id, allow }).catch(() => {}) }
   let body
-  if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={() => setScreen({ name: 'list' })} />
+  if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={() => setScreen(screen.back || { name: 'list' })} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
   else if (screen.name === 'trash') body = <TrashScreen onBack={() => setScreen({ name: 'list' })} />
   else if (screen.name === 'devices') body = <DevicesScreen onBack={() => setScreen({ name: 'list' })} onLinked={() => setScreen({ name: 'list' })} />
   else body = <NotesList onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onDevices={() => setScreen({ name: 'devices' })} />

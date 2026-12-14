@@ -177,3 +177,35 @@ test('a saved copy plus edits made after it give the whole note', async (t) => {
   t.after(() => second.engine.close().catch(() => {}))
   assert.equal((await second.call('note:list'))[0].snippet, 'part one part two')
 })
+
+// A note titled `title` whose second line links to each of `to` (noteLink
+// nodes, wire protocol §5).
+function writeLinks (title, to) {
+  const doc = new Y.Doc()
+  const body = doc.getXmlFragment('body')
+  const head = new Y.XmlElement('heading')
+  head.insert(0, [new Y.XmlText(title)])
+  const para = new Y.XmlElement('paragraph')
+  para.insert(0, [new Y.XmlText('see '), ...to.map((id) => { const l = new Y.XmlElement('noteLink'); l.setAttribute('noteId', id); return l })])
+  body.insert(0, [head, para])
+  return Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64')
+}
+
+test('links: a note lists the notes that link to it, not trashed ones', async (t) => {
+  const { call } = await setup(t)
+  const target = (await call('note:create')).id
+  await call('note:update', { id: target, data: write(null, ['Target', 'linked to']) })
+  const a = (await call('note:create')).id
+  await call('note:update', { id: a, data: writeLinks('From A', [target]) })
+  const b = (await call('note:create')).id
+  await call('note:update', { id: b, data: writeLinks('From B', [target, a]) })
+  const c = (await call('note:create')).id
+  await call('note:update', { id: c, data: writeLinks('Self only', [c]) })
+  assert.deepEqual((await call('note:backlinks', { id: target })).map((n) => n.title).sort(), ['From A', 'From B'])
+  assert.deepEqual((await call('note:backlinks', { id: a })).map((n) => n.title), ['From B'])
+  assert.deepEqual((await call('note:backlinks', { id: c })).length, 0)
+  await call('note:trash', { id: b })
+  assert.deepEqual((await call('note:backlinks', { id: target })).map((n) => n.title), ['From A'])
+  // The link adds no text to the title or snippet.
+  assert.equal((await call('note:list')).find((n) => n.id === a).snippet, 'see')
+})
