@@ -43,7 +43,7 @@ function service (ctx) {
     onJoined: (baseId, welcome) => onJoined(ctx, baseId, welcome),
     log: (t) => { try { console.warn('[pearnote trace] join: ' + t) } catch {} }
   })
-  s = { join, deviceSent: new Map() }
+  s = { join, deviceSent: new Map(), rekeySent: new Map() }
   services.set(ctx.engine, s)
   ctx.swarm.on('connection', (conn) => join.onConnection(conn))
   for (const conn of ctx.swarm.connections || []) join.onConnection(conn)
@@ -82,6 +82,8 @@ async function ensureShared (ctx, view) {
       } catch { continue }
     }
     s.join.addBase(row.baseId)
+    if (row.role === 'owner') await answerRekeys(ctx, id, row).catch(() => {})
+    else await askRekey(ctx, s, id, row).catch(() => {})
     row = await followRole(ctx, id, row)
     if (row.role === 'viewer') continue
     const base = ctx.bases.get(row.baseId)
@@ -108,8 +110,11 @@ async function followMove (ctx, id, row) {
   const me = hex(ident.publicKey)
   const note = (await base.view.get('note'))?.value
   if (!note || note.owner === me) return null
-  const entry = moved.sealed && moved.sealed[me]
-  const target = entry ? w.unsealFrom(entry, ident) : null
+  // Sealed to the person, or to this device when they asked with `rekey`.
+  const dev = hex(ctx.identity.publicKey)
+  const target = moved.sealed && moved.sealed[me]
+    ? w.unsealFrom(moved.sealed[me], ident)
+    : (moved.sealed && moved.sealed[dev] ? w.unsealFrom(moved.sealed[dev], ctx.identity) : null)
   const notes = notesOwn()
   if (!target) {
     const next = { ...row, role: 'removed' }
@@ -133,6 +138,59 @@ async function followRole (ctx, id, row) {
   const next = { ...row, role: member.role }
   await notesOwn().append(ctx, { type: 'shared', note: id, ...next })
   return next
+}
+
+// Owner: someone in the note removed a device and asked for new keys. The
+// device that founded the current base moves it (only one device, so two
+// owner devices never move it at once), keeping everyone.
+const answering = new Set()
+async function answerRekeys (ctx, id, row) {
+  const base = ctx.bases.get(row.baseId)
+  if (!base || !base.writable || !b4a.equals(base.key, base.local.key) || answering.has(row.baseId)) return
+  if (await base.view.get('moved')) return
+  let pending = false
+  for await (const e of base.view.createReadStream(wire.range('rekey/'))) if (e.value.pending) pending = true
+  if (!pending) return
+  answering.add(row.baseId)
+  try { await moveNote(ctx, id, await membersOf(base)) } finally { answering.delete(row.baseId) }
+}
+
+// A note someone else shared with you, after you removed a device: send the
+// request until the note base holds it (an editor's device appends it, a
+// viewer's asks a writer). Kept in localDb as 'rekey:pending:<noteId>'.
+const REKEY_RESEND_MS = 5000
+async function askRekey (ctx, s, id, row) {
+  const pend = (await ctx.localDb.get('rekey:pending:' + id).catch(() => null))?.value
+  if (!pend) return
+  const base = ctx.bases.get(row.baseId)
+  if (!base || row.role === 'removed') return
+  const had = (await base.view.get('rekey/' + pend.rekey.identity))?.value
+  if (had && had.rekey.at >= pend.rekey.at) {
+    // Asked. Done once the owner has moved the note to keys only the kept
+    // devices can open: the request then sits in the new base, not pending.
+    if (!had.pending) await ctx.localDb.del('rekey:pending:' + id).catch(() => {})
+    return
+  }
+  if (await base.view.get('moved')) return
+  const last = s.rekeySent.get(id)
+  if (last && Date.now() - last < REKEY_RESEND_MS) return
+  s.rekeySent.set(id, Date.now())
+  if (row.role === 'editor' && base.writable) await ctx.append(row.baseId, { type: 'rekey', rekey: pend.rekey, v: wire.WIRE_VERSION })
+  else s.join.sendRekey(row.baseId, pend.rekey)
+}
+
+// After removing one of your devices: ask the owner of every note shared
+// with you to move it, sealed to `devices` (core keys of the devices that
+// stay). proposals/2026-12-14-removed-device-shared-notes.md.
+async function requestRekeys (ctx, devices) {
+  const { base: nb } = await notesOwn().notebook(ctx)
+  const ident = await identity(ctx)
+  const keep = [...new Set([hex(ctx.identity.publicKey), ...devices])].slice(0, 16)
+  const { rekey } = w.rekeyOp({ identity: ident, devices: keep })
+  for await (const e of nb.view.createReadStream(wire.range('shared/'))) {
+    if (e.value.role !== 'editor' && e.value.role !== 'viewer') continue
+    await ctx.localDb.put('rekey:pending:' + e.key.slice('shared/'.length), { rekey })
+  }
 }
 
 async function membersOf (base) {
@@ -160,11 +218,17 @@ async function moveNote (ctx, id, keep) {
   for (const op of w.foundingOps({ baseId: g.groupId, noteId: id, identity: ident, writerKey: hex(g.base.local.key) })) await ctx.append(g.groupId, op)
   const others = keep.filter((m) => m.identity !== me)
   for (const m of others) await ctx.append(g.groupId, w.memberOp({ baseId: g.groupId, owner: ident, identity: m.identity, role: m.role }))
+  // Someone who removed a device gets their keys sealed to the devices they
+  // kept, and their request goes along for later moves.
+  const rekeys = new Map()
+  for await (const e of base.view.createReadStream(wire.range('rekey/'))) rekeys.set(e.value.rekey.identity, e.value.rekey)
+  for (const m of others) if (rekeys.has(m.identity)) await ctx.append(g.groupId, { type: 'rekey', rekey: rekeys.get(m.identity), carried: true, v: wire.WIRE_VERSION })
   await ctx.append(g.groupId, { type: 'y', data: b4a.toString(state, 'base64'), at: Date.now(), v: wire.WIRE_VERSION })
   service(ctx).join.addBase(g.groupId)
   const rec = (await ctx.localDb.get('groups:joined:' + g.groupId))?.value
   const target = { groupId: g.groupId, groupKey: rec.groupKey, bootstrap: rec.bootstrap, encryptionKey: rec.encryptionKey }
-  await ctx.append(row.baseId, w.moveOp({ baseId: row.baseId, owner: ident, target, recipients: others.map((m) => m.identity) }))
+  const recipients = others.flatMap((m) => rekeys.has(m.identity) ? rekeys.get(m.identity).devices : [m.identity])
+  await ctx.append(row.baseId, w.moveOp({ baseId: row.baseId, owner: ident, target, recipients }))
   await notes.append(ctx, { type: 'shared', note: id, baseId: g.groupId, topicKey: rec.groupKey, bootstrap: rec.bootstrap, encryptionKey: rec.encryptionKey, role: 'owner' })
   return { baseId: g.groupId }
 }
@@ -319,4 +383,4 @@ const methods = {
   }
 }
 
-module.exports = { methods, ensureShared, sharedRow, moveOwnedNotes }
+module.exports = { methods, ensureShared, sharedRow, moveOwnedNotes, requestRekeys }

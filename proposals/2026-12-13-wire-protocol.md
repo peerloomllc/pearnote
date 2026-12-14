@@ -608,9 +608,9 @@ closed on that device.
 moves too, keeping all its members. The removed device has no notebook key
 and no sealed entry, so it cannot find the new bases.
 
-**Still open.** Notes the person was invited to as an editor are not moved
-(only their owner can move them), so a removed device of an editor could
-still ask another writer to admit it there. A viewer who leaves with no
+**Still open.** Notes the person was invited to are moved by their owner on
+request since 2026-12-14 (`proposals/2026-12-14-removed-device-shared-notes.md`,
+the `rekey` op). A viewer who leaves with no
 writer online is still listed until the owner removes them.
 
 ## Amendment 2026-12-14: pictures and links in shared notes, as built

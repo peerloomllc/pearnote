@@ -370,3 +370,33 @@ test('pictures in a shared note open for the other person, also after a move', {
   assert.equal(await waitFor(async () => { await c.call('note:list'); return (await c.call('note:members', { id })).length === 2 }, 60000), true, 'C follows')
   assert.equal(await waitFor(async () => (await getsAll(c)) === 2, 60000), true, 'C opens both after the move')
 })
+
+// proposals/2026-12-14-removed-device-shared-notes.md
+
+for (const role of ['editor', 'viewer']) {
+  test('a ' + role + ' removes a device: the owner moves the note and the removed device gets nothing new', { timeout: 300000 }, async (t) => {
+    const [a, b, b2] = await people(t, 3)
+    const { id } = await a.call('note:create')
+    await a.call('note:update', { id, data: write(null, ['Rekey', 'one']) })
+    const { baseId: first } = await a.call('note:share', { id })
+    const inv = await a.call('note:invite', { id, role })
+    await b.call('note:join', { url: inv.url })
+    assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined')), true)
+    const { url } = await b.call('device:startPairing')
+    await b2.call('device:consumePairLink', { url })
+    assert.equal(await waitFor(async () => (await b2.call('note:list')).some((n) => n.id === id)), true, 'B2 has the note')
+    assert.equal(await waitFor(async () => (await b.call('device:list')).length === 2), true, 'B lists B2')
+    await b.call('device:remove', { writerKey: (await b.call('device:list')).find((d) => !d.self).writerKey })
+    // note:share answers with the note's current base: a new one once A moved it.
+    assert.equal(await waitFor(async () => {
+      await b.call('note:list')
+      await a.call('note:list')
+      return (await a.call('note:share', { id })).baseId !== first
+    }, 120000), true, 'A moved the note')
+    await edit(a, id, ['Rekey', 'one', 'after B removed B2'])
+    assert.equal(await waitFor(async () => { await b.call('note:list'); return (await titleOf(b, id) || '').includes('after B removed B2') }, 90000), true, 'B follows the move')
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+    await b2.call('note:list')
+    assert.equal((await titleOf(b2, id) || '').includes('after B removed B2'), false, 'B2 gets nothing new')
+  })
+}

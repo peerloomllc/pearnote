@@ -28,7 +28,8 @@ const P = {
   request: 'pearnote/join-request/v1',
   role: 'pearnote/role/v1',
   move: 'pearnote/move/v1',
-  left: 'pearnote/left/v1'
+  left: 'pearnote/left/v1',
+  rekey: 'pearnote/rekey/v1'
 }
 
 const hex = (buf) => b4a.toString(buf, 'hex')
@@ -108,6 +109,21 @@ function leftOp ({ baseId, identity, member }) {
   return { type: 'left', left: signValue({ purpose: P.left, baseId, identity: hex(identity.publicKey), v: member.v || 1, via: member.via || null }, identity.secretKey), v: WIRE_VERSION }
 }
 
+// A member who removed one of their devices asks the owner to move the note
+// and seal their new keys to `devices` (core keys of the devices that stay)
+// instead of to their identity, which the removed device holds too
+// (proposals/2026-12-14-removed-device-shared-notes.md). Not tied to one
+// base: the owner carries it into each new base, and only its holder could
+// sign it anyway. A newer `at` replaces an older one.
+function rekeyOp ({ identity, devices, at = Date.now() }) {
+  return { type: 'rekey', rekey: signValue({ purpose: P.rekey, identity: hex(identity.publicKey), devices, at }, identity.secretKey), v: WIRE_VERSION }
+}
+
+function validRekey (r) {
+  return !!(r && typeof r === 'object' && r.purpose === P.rekey && HEX64.test(r.identity || '') && Array.isArray(r.devices) && r.devices.length >= 1 && r.devices.length <= 16 &&
+    r.devices.every((k) => HEX64.test(k || '')) && Number.isSafeInteger(r.at) && r.at > 0 && verifyValueWithSigner(r, 'identity'))
+}
+
 // --- sealing a moved note's keys to a person (§9 removal) ---------------------
 
 function x25519 (identityHex) {
@@ -139,6 +155,8 @@ function unsealFrom (sealedB64, identity) {
 // person who stays, keyed by their identity. Never to the owner's own
 // identity: a removed device of the owner holds it too. The owner's devices
 // find the new base through the notebook's `shared/` row instead.
+// `recipients`: identities, or for someone who asked with `rekey`, their
+// device keys.
 function moveOp ({ baseId, owner, target, recipients }) {
   const sealed = {}
   for (const identity of recipients) sealed[identity] = sealTo(target, identity)
@@ -314,6 +332,21 @@ async function applyNoteOp (op, { view, base, groupId, node }) {
     return
   }
 
+  if (op.type === 'rekey') {
+    const r = op.rekey
+    if (!validRekey(r)) return
+    const actor = await actorOf(view, node)
+    if (!actor || !writes(actor.role)) return
+    const member = await get(view, 'member/' + r.identity)
+    if (!member || member.role === 'owner') return
+    const had = await get(view, 'rekey/' + r.identity)
+    if (had && had.rekey.at >= r.at) return
+    // Pending until the owner moves the note. The copy an owner device
+    // carries into the new base while moving (`carried`) is already handled.
+    await view.put('rekey/' + r.identity, { rekey: r, pending: !(op.carried === true && actor.identity === note.owner) })
+    return
+  }
+
   if (op.type === 'move') {
     const mv = op.move
     if (!signedBy(mv, 'by', P.move, baseId) || mv.by !== note.owner) return
@@ -367,6 +400,8 @@ module.exports = {
   roleOp,
   leftOp,
   moveOp,
+  rekeyOp,
+  validRekey,
   unsealFrom,
   inviteLink,
   parseInviteLink,
