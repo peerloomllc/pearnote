@@ -265,6 +265,16 @@ export default function Shell () {
             return reply(id, { granted: (await PermissionsAndroid.request(perm)) === PermissionsAndroid.RESULTS.GRANTED })
           } catch { return reply(id, { granted: false }) }
         }
+        // The About page's links (website, GitHub, email, donations).
+        case 'shell:openUrl': {
+          if (!args?.url) return replyError(id, 'url required')
+          await Linking.openURL(String(args.url)); return reply(id, { ok: true })
+        }
+        // The donation sheet asks whether a Lightning wallet is installed
+        // (lightning: is declared in plugins/with-android-queries.js).
+        case 'shell:canOpenURL': {
+          try { return reply(id, { can: !!(await Linking.canOpenURL(String(args?.url ?? ''))) }) } catch { return reply(id, { can: false }) }
+        }
         case 'shell:link:take': {
           await readInitialLink()
           const url = _pendingLink

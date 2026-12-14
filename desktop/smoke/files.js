@@ -7,12 +7,13 @@ const { nativeImage } = require('electron')
 
 module.exports = async function files (t) {
   const { js, step, waitFor, click, willOpen, out, dataDir, openNote } = t
-  const notice = (text) => `(() => { const n = document.querySelector('.pane-list .notice'); return !!n && n.textContent === ${JSON.stringify(text)} })()`
+  const notice = (text) => `(() => { const n = document.querySelector('.pane-main .notice'); return !!n && n.textContent === ${JSON.stringify(text)} })()`
 
   const md = path.join(dataDir, 'Imported.md')
   fs.writeFileSync(md, '# Imported\n\nhello from a **file**\n')
   willOpen([md])
   await click('Menu')
+  await click('Settings')
   await click('Import Markdown notes')
   await waitFor('import notice', notice('1 note imported.'))
   await waitFor('imported note listed', "[...document.querySelectorAll('.pane-list .card-title')].some((t) => t.textContent === 'Imported')")
@@ -38,6 +39,7 @@ module.exports = async function files (t) {
   step('share as markdown')
 
   await click('Menu')
+  await click('Settings')
   await click('Export all notes')
   await waitFor('export notice', notice('1 note exported.'))
   const zip = fs.readFileSync(path.join(out, 'PearNote notes.zip'))

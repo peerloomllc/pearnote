@@ -52,7 +52,8 @@ All text pairs pass 4.5:1. Tags keep their own colours as small dots.
 1. Lists are rows split by thin lines: title bold, up to two lines of text
    under it, date and tags small at the bottom. Labels such as "Pinned" sit
    above their group in small bold grey.
-2. One main action per screen. On the notes list it is New note, bottom right.
+2. One main action per screen. On the notes list it is New note: a "+" button
+   centered at the bottom (Tim, 2026-12-14).
 3. Dark mode is the same page at night: green-black, never pure black.
 4. Buttons side by side are the same width and height; stacked buttons are
    full width.

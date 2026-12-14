@@ -2,7 +2,7 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor from './Editor.jsx'
@@ -12,6 +12,7 @@ import { setOpener, titleOf } from './noteLink.js'
 import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
 import { ShareSheet, JoinSheet } from './Share.jsx'
 import { SeederSection } from './Seeder.jsx'
+import AboutScreen from './About.jsx'
 
 const when = (ms) => {
   const d = new Date(ms)
@@ -115,29 +116,67 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   )
 }
 
-function ListMenu ({ onTrash, onTags, onDevices, onComputer, onConnection, onExport, onImport, onJoin, onClose }) {
-  const [theme, setThemeChoice] = useState(loadTheme())
-  const pick = (t) => { setTheme(t); setThemeChoice(t) }
+function ListMenu ({ onTrash, onTags, onJoin, onSettings, onAbout, onClose }) {
   return (
     <Sheet title='PearNote' onClose={onClose}>
       <button className='menu-item' onClick={onTags}><Tag size={22} /> Tags</button>
       <button className='menu-item' onClick={onTrash}><Trash size={22} /> Trash</button>
       <button className='menu-item' onClick={onJoin}><Link size={22} /> Open a shared note</button>
-      <button className='menu-item' onClick={onDevices}><Devices size={22} /> Your devices</button>
-      {isDesktop() && <button className='menu-item' onClick={onComputer}><Desktop size={22} /> This computer</button>}
-      <button className='menu-item' onClick={onConnection}><Globe size={22} /> Connection</button>
-      <button className='menu-item' onClick={onExport}><Export size={22} /> Export all notes</button>
-      <button className='menu-item' onClick={onImport}><DownloadSimple size={22} /> Import Markdown notes</button>
-      <div className='btn-pair'>
-        {[['phone', 'Phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (
-          <button key={k} className={'btn' + (theme === k ? '' : ' secondary')} onClick={() => pick(k)}>{label}</button>
-        ))}
-      </div>
+      <button className='menu-item' onClick={onSettings}><Gear size={22} /> Settings</button>
+      <button className='menu-item' onClick={onAbout}><Info size={22} /> About</button>
     </Sheet>
   )
 }
 
-function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
+// Settings, in sections as in the sibling apps: devices and sync, your
+// notes (export and import) and appearance.
+function SettingsScreen ({ onBack, onDevices }) {
+  const [sheet, setSheet] = useState(null)
+  const [notice, setNotice] = useState(null)
+  const [theme, setThemeChoice] = useState(loadTheme())
+  const pick = (t) => { setTheme(t); setThemeChoice(t) }
+  const row = (icon, label, onClick) => <button className='menu-item' onClick={onClick}>{icon}<span style={{ flex: 1 }}>{label}</span><CaretRight size={20} /></button>
+  const doExport = async () => {
+    try { const n = await exportAll(); setNotice(n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { setNotice('Could not export. ' + e.message) }
+  }
+  const doImport = async () => {
+    try {
+      const picked = await call('shell:pickFiles')
+      if (!picked || picked.canceled) return
+      setNotice('Importing...')
+      const n = await importFiles(picked.files)
+      setNotice(n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : 'No Markdown or text files found.')
+    } catch (e) { setNotice('Could not import. ' + e.message) }
+  }
+  return (
+    <div className='app'>
+      <div className='bar'>
+        <button className='icon-btn' aria-label='Back' onClick={onBack}><ArrowLeft size={24} /></button>
+        <h1>Settings</h1>
+      </div>
+      <div className='scroll'>
+        {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
+        <div className='section'>Devices and sync</div>
+        {row(<Devices size={22} />, 'Your devices', onDevices)}
+        {row(<Globe size={22} />, 'Connection', () => setSheet('connection'))}
+        {isDesktop() && row(<Desktop size={22} />, 'This computer', () => setSheet('computer'))}
+        <div className='section'>Your notes</div>
+        <button className='menu-item' onClick={doExport}><Export size={22} /> Export all notes</button>
+        <button className='menu-item' onClick={doImport}><DownloadSimple size={22} /> Import Markdown notes</button>
+        <div className='section'>Appearance</div>
+        <div className='btn-pair' style={{ margin: '8px 8px 0' }}>
+          {[['phone', 'Phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (
+            <button key={k} className={'btn' + (theme === k ? '' : ' secondary')} onClick={() => pick(k)}>{label}</button>
+          ))}
+        </div>
+      </div>
+      {sheet === 'computer' && <Sheet title='This computer' onClose={() => setSheet(null)}><ThisComputer /></Sheet>}
+      {sheet === 'connection' && <Sheet title='Connection' onClose={() => setSheet(null)}><Connection /><SeederSection /></Sheet>}
+    </div>
+  )
+}
+
+function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current }) {
   const [q, setQ] = useState('')
   const [tag, setTag] = useState(null)
   const [menu, setMenu] = useState(null)
@@ -149,21 +188,6 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
   // Checked again whenever the notes reload: a restore from a seeder happens
   // while the list is open.
   useEffect(() => { call('notebook:status').then((r) => setRestored(!!(r && r.restored))).catch(() => {}) }, [notes])
-  const doExport = async () => {
-    setMenu(null)
-    try { const n = await exportAll(); setNotice(n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { setNotice('Could not export. ' + e.message) }
-  }
-  const doImport = async () => {
-    setMenu(null)
-    try {
-      const picked = await call('shell:pickFiles')
-      if (!picked || picked.canceled) return
-      setNotice('Importing...')
-      const n = await importFiles(picked.files)
-      setNotice(n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : 'No Markdown or text files found.')
-      reload()
-    } catch (e) { setNotice('Could not import. ' + e.message) }
-  }
   return (
     <div className='app'>
       <div className='bar'>
@@ -190,7 +214,7 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         {restored && <Restored onDone={() => { setRestored(false); reload() }} />}
         {error && <p className='empty'>Could not load your notes. {error}</p>}
-        {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap New note to write one.'}</p>}
+        {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap + to write one.'}</p>}
         {notes && notes.map((n, i) => (
           <Fragment key={n.id}>
             {n.pinned && i === 0 && <div className='section'>Pinned</div>}
@@ -199,12 +223,10 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
           </Fragment>
         ))}
       </div>
-      <button className='fab' onClick={onNew}><Plus size={22} weight='bold' /> New note</button>
-      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onDevices={() => { setMenu(null); onDevices() }} onComputer={() => setMenu('computer')} onConnection={() => setMenu('connection')} onExport={doExport} onImport={doImport} onJoin={() => setMenu('join')} />}
+      <button className='fab' aria-label='New note' onClick={onNew}><Plus size={26} weight='bold' /></button>
+      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
-      {menu === 'computer' && <Sheet title='This computer' onClose={() => setMenu(null)}><ThisComputer /></Sheet>}
-      {menu === 'connection' && <Sheet title='Connection' onClose={() => setMenu(null)}><Connection /><SeederSection /></Sheet>}
     </div>
   )
 }
@@ -403,11 +425,13 @@ export default function App () {
     take()
     return on('link:invite', take)
   }, [])
-  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onDevices={() => setScreen({ name: 'devices' })} />
+  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} />
   let body
   if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={toList} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
   else if (screen.name === 'trash') body = <TrashScreen onBack={toList} />
-  else if (screen.name === 'devices') body = <DevicesScreen onBack={toList} onLinked={toList} />
+  else if (screen.name === 'devices') body = <DevicesScreen onBack={() => setScreen(screen.back || { name: 'list' })} onLinked={toList} />
+  else if (screen.name === 'settings') body = <SettingsScreen onBack={toList} onDevices={() => setScreen({ name: 'devices', back: { name: 'settings' } })} />
+  else if (screen.name === 'about') body = <AboutScreen onBack={toList} />
   else body = wide ? <div className='app'><p className='empty pane-empty'>Pick a note, or start a new one.</p></div> : list
   return (
     <>
