@@ -15,6 +15,8 @@ const { createDeviceLink } = require('@peerloom/device-link/personal')
 const { defaultEncodeInvite } = require('@peerloom/core/engine')
 const { encodePairLink, parsePairLink, pairLinkExpired, PAIR_TTL_MS } = require('./pairLink')
 const notes = require('./notes').own
+const move = require('./move')
+const restore = require('./restore')
 
 const PAIR_CHANNEL = {
   protocol: 'pearnote/device-link/1',
@@ -94,16 +96,22 @@ function getDeviceLink (ctx) {
       channel: PAIR_CHANNEL,
       platform: '',
       moveLegacyBases: false,
+      // No personal records: the roster is device-link's own. Needed so
+      // removeDevice can move the personal base.
+      listRecords: async () => [],
       appPubkey: () => { try { return ctx.identity?.publicKey ? b4a.toString(ctx.identity.publicKey, 'hex') : null } catch { return null } },
       groupPlugin: makeGroupPlugin(ctx),
       onEvent: (event, data) => {
         // Event names only: some events carry keys.
         try { console.warn('[pearnote trace] dl:' + event) } catch {}
         if (event === 'linkedDevicesChanged' || event === 'paired') { try { ctx.emit('devices:changed', {}) } catch {} }
+        // A linked device now holds the other device's phrase: listen on its topic.
+        if (event === 'paired' && dl) listenForRestore(ctx, dl)
       },
     })
     await dl.start()
     if (closed) { try { await dl.stop() } catch {} throw new Error('the engine closed') }
+    listenForRestore(ctx, dl)
     return dl
   })()
   links.set(ctx.engine, p)
@@ -121,6 +129,10 @@ function getDeviceLink (ctx) {
     }
   }
   return p
+}
+
+function listenForRestore (ctx, dl) {
+  try { restore.listen(ctx, phraseFor(ctx).mnemonic, dl.identityPublicKeyHex, () => methods['device:startPairing']({}, ctx)) } catch {}
 }
 
 const pairings = new WeakMap()
@@ -185,10 +197,37 @@ const methods = {
     return { ok: true }
   },
 
+  // A new device with the recovery phrase: ask one of the person's other
+  // devices, which must allow it, then link as with a scanned code.
+  'device:restore': async ({ words } = {}, ctx) => {
+    if (await notes.hasNotes(ctx)) throw new Error('This device already has notes. Only a device with no notes can be restored.')
+    await getDeviceLink(ctx)
+    const url = await restore.ask(ctx, words)
+    return methods['device:consumePairLink']({ url }, ctx)
+  },
+
+  // The person's answer on an own device to a 'restore:request' event.
+  'restore:answer': async ({ id, allow } = {}, ctx) => restore.answer(ctx, Number(id), allow === true),
+
   // Linked devices, this one included.
   'device:list': async (_args, ctx) => {
     const dl = await getDeviceLink(ctx)
     return (await dl.listLinkedDevices()).map((d) => ({ writerKey: d.writerKey, nickname: d.nickname || '', platform: d.platform || '', self: !!d.self }))
+  },
+
+  // Remove another device: revoke it on the personal base, then move the
+  // notebook to a base only the devices that stay can open (src/move.js).
+  'device:remove': async ({ writerKey } = {}, ctx) => {
+    const dl = await getDeviceLink(ctx)
+    const all = await dl.listLinkedDevices()
+    const target = all.find((d) => d.writerKey === writerKey)
+    if (!target || target.self) throw new Error('That device is not one you can remove here.')
+    const stay = all.filter((d) => d.writerKey !== writerKey).map((d) => d.appPubkey).filter((k) => typeof k === 'string' && /^[0-9a-f]{64}$/.test(k))
+    const r = await dl.removeDevice(writerKey, { move: true })
+    if (!r.revoked && !r.hidden) throw new Error('Could not remove that device. Try again.')
+    await move.moveNotebook(ctx, notes, stay)
+    try { ctx.emit('devices:changed', {}) } catch {}
+    return { ok: true }
   },
 
   // Names this device (device-link only lets a device name itself).

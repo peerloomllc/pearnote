@@ -8,6 +8,7 @@ const Y = require('yjs')
 const b4a = require('b4a')
 const sodium = require('sodium-universal')
 const wire = require('./notebookWire')
+const move = require('./move')
 
 const NOTEBOOK = 'notebook:group'
 const TRASH_DAYS = 30
@@ -209,11 +210,12 @@ async function sweepTrash (ctx, view, now) {
 const methods = {
   'notebook:status': async (args, ctx) => {
     const { groupId } = await notebook(ctx)
-    return { groupId }
+    return { groupId, removed: await move.isRemoved(ctx) }
   },
 
   // { trash, tag, q } -> notes, pinned first, then most recently changed.
   'note:list': async ({ trash = false, tag = null, q = '' } = {}, ctx) => {
+    await move.followMove(ctx, module.exports.own).catch(() => {})
     const { base } = await notebook(ctx)
     await base.update()
     await sweepTrash(ctx, base.view, Date.now())
@@ -291,16 +293,17 @@ async function hasNotes (ctx) {
   return false
 }
 
-// A linked device opens the notebook it was handed (src/devices.js) in place
-// of its own empty one, which is dropped.
-async function useNotebook (ctx, groupId) {
+// Switch this device to another notebook: the one a linked device was handed
+// (src/devices.js), whose own empty one is dropped, or the base a move went to
+// (src/move.js), where the old one stays open so the move reaches the others.
+async function useNotebook (ctx, groupId, { keepOld = false } = {}) {
   const old = await notebookId(ctx)
   if (old === groupId) return
   await ctx.localDb.put(NOTEBOOK, { groupId })
   const s = stateFor(ctx)
   s.docs.clear()
   s.dirty.clear()
-  if (old) { try { await ctx.destroyGroup(old) } catch {} }
+  if (old && !keepOld) { try { await ctx.destroyGroup(old) } catch {} }
   try { ctx.emit('group:updated', { groupId }) } catch {}
 }
 

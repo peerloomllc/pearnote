@@ -121,3 +121,80 @@ test('a device that has notes cannot be linked', { timeout: 60000 }, async (t) =
   const url = 'pearnote://pair?topic=' + 'a'.repeat(64) + '&handshake=' + 'b'.repeat(64) + '&identity=' + 'c'.repeat(64) + '&expires=' + (Date.now() + 60000)
   await assert.rejects(b.call('device:consumePairLink', { url }), /already has notes/)
 })
+
+async function linkedPair (t, n) {
+  const testnet = await createTestnet(3)
+  const dirs = []
+  const ds = []
+  for (let i = 0; i < n; i++) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pearnote-dev-'))
+    dirs.push(dir)
+    const d = driver(dir, testnet.bootstrap)
+    await d.call('init', { dataDir: dir })
+    await d.call('device:provisionMnemonic', { mnemonic: null })
+    ds.push(d)
+  }
+  t.after(async () => {
+    for (const d of ds) await d.engine.close().catch(() => {})
+    await testnet.destroy()
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
+  })
+  return ds
+}
+
+async function link (a, b) {
+  const { url } = await a.call('device:startPairing')
+  await b.call('device:consumePairLink', { url })
+}
+
+const status = (d) => d.call('notebook:status')
+
+test('removing a device moves the notebook; the others follow, the removed one does not', { timeout: 240000 }, async (t) => {
+  const [a, b, c] = await linkedPair(t, 3)
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Shared', 'one']) })
+  await a.call('note:pin', { id, on: true })
+  await link(a, b)
+  await link(a, c)
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 3, 60000), true)
+  assert.equal(await waitFor(async () => (await c.call('note:list')).length === 1, 60000), true)
+  const before = (await status(a)).groupId
+  const cSelf = (await c.call('device:list')).find((d) => d.self).writerKey
+  // B is open on the old notebook and writes before it has followed.
+  const { state } = await b.call('note:open', { id })
+  await a.call('device:remove', { writerKey: cSelf })
+  await b.call('note:update', { id, data: write(state, ['Shared', 'one', 'from B before following']) })
+  const after = (await status(a)).groupId
+  assert.notEqual(after, before)
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await status(b)).groupId === after }, 90000), true)
+  assert.equal(await waitFor(async () => (await a.call('note:list'))[0]?.snippet.includes('from B before following'), 60000), true)
+  assert.equal((await a.call('note:list'))[0].pinned, true)
+  assert.equal(await waitFor(async () => { await c.call('note:list'); return (await status(c)).removed === true }, 60000), true)
+  assert.equal((await status(c)).groupId, before)
+})
+
+test('restoring with the phrase needs a tap on another device', { timeout: 240000 }, async (t) => {
+  const [a, d, e] = await linkedPair(t, 3)
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Kept', 'safe']) })
+  const words = (await a.call('device:phrase')).words.join(' ')
+  await a.call('note:list') // device-link up and listening
+
+  // Refused.
+  const refused = d.call('device:restore', { words }).then(() => null, (err) => err)
+  assert.equal(await waitFor(() => a.events.some((x) => x.event === 'restore:request'), 60000), true)
+  const first = a.events.find((x) => x.event === 'restore:request').data.id
+  await a.call('restore:answer', { id: first, allow: false })
+  assert.match(String((await refused)?.message), /did not allow/)
+  assert.equal((await d.call('note:list')).length, 0)
+
+  // Allowed.
+  const allowed = e.call('device:restore', { words })
+  assert.equal(await waitFor(() => a.events.filter((x) => x.event === 'restore:request').length === 2, 60000), true)
+  const second = a.events.filter((x) => x.event === 'restore:request')[1].data.id
+  await a.call('restore:answer', { id: second, allow: true })
+  await allowed
+  assert.equal(await waitFor(async () => (await e.call('note:list')).some((n) => n.title === 'Kept'), 60000), true)
+
+  await assert.rejects(d.call('device:restore', { words: 'not a real phrase at all' }), /not a PearNote recovery phrase/)
+})

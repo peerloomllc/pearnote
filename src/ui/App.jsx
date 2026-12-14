@@ -136,6 +136,7 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices }) {
   const [notice, setNotice] = useState(null)
   const { tags, reload: reloadTags } = useTags()
   const { notes, error, reload } = useNotes({ trash: false, tag, q })
+  useEffect(() => { call('notebook:status').then((r) => { if (r && r.removed) setNotice('This device was removed from your notebook. It keeps the notes it had but gets no new changes.') }).catch(() => {}) }, [])
   const doExport = async () => {
     setMenu(null)
     try { const n = await exportAll(); setNotice(n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { setNotice('Could not export. ' + e.message) }
@@ -269,8 +270,27 @@ export default function App () {
   useEffect(() => { call('shell:canBack', { can: screen.name !== 'list' }).catch(() => {}) }, [screen.name])
   useEffect(() => on('back', () => { if (screenRef.current.name !== 'list') setScreen({ name: 'list' }) }), [])
   const newNote = async () => { const { id } = await call('note:create'); setScreen({ name: 'note', id }) }
-  if (screen.name === 'note') return <NoteScreen key={screen.id} id={screen.id} onBack={() => setScreen({ name: 'list' })} />
-  if (screen.name === 'trash') return <TrashScreen onBack={() => setScreen({ name: 'list' })} />
-  if (screen.name === 'devices') return <DevicesScreen onBack={() => setScreen({ name: 'list' })} onLinked={() => setScreen({ name: 'list' })} />
-  return <NotesList onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onDevices={() => setScreen({ name: 'devices' })} />
+  // Another device with the recovery phrase asks for the notes (src/restore.js).
+  const [asks, setAsks] = useState([])
+  useEffect(() => on('restore:request', (d) => { if (d && d.id) setAsks((a) => [...a, d.id]) }), [])
+  const answer = (allow) => { const id = asks[0]; setAsks((a) => a.slice(1)); call('restore:answer', { id, allow }).catch(() => {}) }
+  let body
+  if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={() => setScreen({ name: 'list' })} />
+  else if (screen.name === 'trash') body = <TrashScreen onBack={() => setScreen({ name: 'list' })} />
+  else if (screen.name === 'devices') body = <DevicesScreen onBack={() => setScreen({ name: 'list' })} onLinked={() => setScreen({ name: 'list' })} />
+  else body = <NotesList onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onDevices={() => setScreen({ name: 'devices' })} />
+  return (
+    <>
+      {body}
+      {asks.length > 0 && (
+        <Sheet title='Allow a device?' onClose={() => answer(false)}>
+          <p style={{ textAlign: 'center' }}>A device with your 12 words wants your notes. Only allow it if it is yours and you are setting it up now.</p>
+          <div className='btn-pair'>
+            <button className='btn secondary' onClick={() => answer(false)}>Don't allow</button>
+            <button className='btn' onClick={() => answer(true)}>Allow</button>
+          </div>
+        </Sheet>
+      )}
+    </>
+  )
 }
