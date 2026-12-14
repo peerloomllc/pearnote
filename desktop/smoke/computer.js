@@ -35,7 +35,13 @@ module.exports = async function computer (t) {
   step('both off')
 
   const ANY = 'Connect anywhere'
-  await t.js("document.querySelector('.scrim').click()")
+  // Back (Alt+Left) closes the open sheet first, then leaves Settings.
+  const back = async () => { t.wc.sendInputEvent({ type: 'keyDown', keyCode: 'Left', modifiers: ['alt'] }); t.wc.sendInputEvent({ type: 'keyUp', keyCode: 'Left', modifiers: ['alt'] }); await t.sleep(200) }
+  await back()
+  await waitFor('Back closes the sheet, Settings stays', "!document.querySelector('.scrim') && document.querySelector('.pane-main h1')?.textContent === 'Settings'")
+  await back()
+  await waitFor('Back leaves Settings', "!document.querySelector('.pane-main h1')")
+  step('back closes the sheet')
   await click('Menu')
   await click('Settings')
   await click('Connection')

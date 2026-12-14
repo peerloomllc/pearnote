@@ -8,6 +8,7 @@ import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
+import { useBackClose } from './backStack.js'
 
 export function QrImage ({ text, size = 220 }) {
   const [url, setUrl] = useState(null)
@@ -66,6 +67,7 @@ export function Scanner ({ onClose, onDecode }) {
     })()
     return stop
   }, [])
+  useBackClose(onClose)
   return (
     <div role='dialog' aria-label='Scan the code' style={{ position: 'fixed', inset: 0, zIndex: 130, background: '#000' }}>
       <video ref={videoRef} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -81,10 +83,11 @@ export function Scanner ({ onClose, onDecode }) {
 }
 
 export function Sheet ({ title, onClose, children }) {
+  useBackClose(onClose)
   return (
     <div className='scrim' onClick={onClose}>
       <div className='sheet' role='dialog' aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <h2>{title}</h2>
+        {title && <h2>{title}</h2>}
         {children}
       </div>
     </div>

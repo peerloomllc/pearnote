@@ -7,7 +7,8 @@ import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor from './Editor.jsx'
 import { markdownOf, exportAll, importFiles } from './transfer.js'
-import DevicesScreen from './Devices.jsx'
+import DevicesScreen, { Sheet } from './Devices.jsx'
+import { closeTop, onBackStackChange, backStackDepth } from './backStack.js'
 import { setOpener, titleOf } from './noteLink.js'
 import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
 import { ShareSheet, JoinSheet } from './Share.jsx'
@@ -19,17 +20,6 @@ const when = (ms) => {
   const now = new Date()
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })
-}
-
-function Sheet ({ title, onClose, children }) {
-  return (
-    <div className='scrim' onClick={onClose}>
-      <div className='sheet' role='dialog' aria-label={title} onClick={(e) => e.stopPropagation()}>
-        {title && <h2>{title}</h2>}
-        {children}
-      </div>
-    </div>
-  )
 }
 
 function useNotes ({ trash, tag, q }) {
@@ -409,8 +399,14 @@ export default function App () {
   const screenRef = useRef(screen)
   screenRef.current = screen
   // The phone's Back button: the shell sends 'back' while we can go back.
-  useEffect(() => { call('shell:canBack', { can: screen.name !== 'list' }).catch(() => {}) }, [screen.name])
-  useEffect(() => on('back', () => { if (screenRef.current.name !== 'list') setScreen(screenRef.current.back || { name: 'list' }) }), [])
+  // An open pop-up counts too: Back closes it first (backStack.js).
+  const [popups, setPopups] = useState(0)
+  useEffect(() => onBackStackChange(() => setPopups(backStackDepth())), [])
+  useEffect(() => { call('shell:canBack', { can: screen.name !== 'list' || popups > 0 }).catch(() => {}) }, [screen.name, popups])
+  useEffect(() => on('back', () => {
+    if (closeTop()) return
+    if (screenRef.current.name !== 'list') setScreen(screenRef.current.back || { name: 'list' })
+  }), [])
   const newNote = async () => { const { id } = await call('note:create'); setScreen({ name: 'note', id }) }
   // Another device with the recovery phrase asks for the notes (src/restore.js).
   const [asks, setAsks] = useState([])
