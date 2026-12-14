@@ -95,7 +95,7 @@ async function openDonation (setSheet) {
   setSheet({ detected })
 }
 
-export default function AboutScreen ({ onBack }) {
+export default function AboutScreen ({ onBack, onTour }) {
   const [open, setOpen] = useState(null)
   const [sheet, setSheet] = useState(null)
   const [copied, setCopied] = useState(false)
@@ -114,6 +114,7 @@ export default function AboutScreen ({ onBack }) {
       <div className='scroll'>
         <p style={{ fontWeight: 700, textAlign: 'center', marginBottom: 4 }}>PearNote</p>
         <p className='muted' style={{ marginTop: 0 }}>Private notes on all your phones and computers. No account and no ads.</p>
+        <div className='btn-pair' style={{ marginBottom: 16 }}><button className='btn secondary' onClick={onTour}>Take the tour again</button></div>
 
         <Section id='how' title='How it works' open={open} toggle={toggle}>
           <p>PearNote keeps your notes on your own devices. There is no account and no data collection.</p>

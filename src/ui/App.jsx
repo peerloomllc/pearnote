@@ -14,6 +14,7 @@ import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
 import { ShareSheet, JoinSheet } from './Share.jsx'
 import { SeederSection } from './Seeder.jsx'
 import AboutScreen from './About.jsx'
+import FirstRun, { firstRunDone } from './Onboarding.jsx'
 import { Avatar, makeAvatar } from './Avatar.jsx'
 
 const when = (ms) => {
@@ -458,6 +459,10 @@ function useWide () {
 
 export default function App () {
   const [screen, setScreen] = useState({ name: 'list' })
+  // First run (Onboarding.jsx): 'welcome', 'tour' or 'name', or null once over.
+  // `tour` is the tour again from About.
+  const [first, setFirst] = useState(() => (firstRunDone() ? null : 'welcome'))
+  const [tour, setTour] = useState(false)
   const wide = useWide()
   const screenRef = useRef(screen)
   screenRef.current = screen
@@ -465,7 +470,7 @@ export default function App () {
   // An open pop-up counts too: Back closes it first (backStack.js).
   const [popups, setPopups] = useState(0)
   useEffect(() => onBackStackChange(() => setPopups(backStackDepth())), [])
-  useEffect(() => { call('shell:canBack', { can: screen.name !== 'list' || popups > 0 }).catch(() => {}) }, [screen.name, popups])
+  useEffect(() => { call('shell:canBack', { can: (!first && !tour && screen.name !== 'list') || popups > 0 }).catch(() => {}) }, [screen.name, popups, first, tour])
   useEffect(() => on('back', () => {
     if (closeTop()) return
     if (screenRef.current.name !== 'list') setScreen(screenRef.current.back || { name: 'list' })
@@ -496,11 +501,16 @@ export default function App () {
   else if (screen.name === 'trash') body = <TrashScreen onBack={toList} />
   else if (screen.name === 'devices') body = <DevicesScreen onBack={() => setScreen(screen.back || { name: 'list' })} onLinked={toList} />
   else if (screen.name === 'settings') body = <SettingsScreen onBack={toList} onDevices={() => setScreen({ name: 'devices', back: { name: 'settings' } })} />
-  else if (screen.name === 'about') body = <AboutScreen onBack={toList} />
+  else if (screen.name === 'about') body = <AboutScreen onBack={toList} onTour={() => setTour(true)} />
   else body = wide ? <div className='app'><p className='empty pane-empty'>Pick a note, or start a new one.</p></div> : list
+  // An invite or a device asking for the notes still shows over first run.
   return (
     <>
-      {wide ? <div className='split'><div className='pane-list'>{list}</div><div className='pane-main'>{body}</div></div> : body}
+      {first
+        ? <FirstRun step={first} setStep={setFirst} onDone={() => setFirst(null)} />
+        : tour
+          ? <FirstRun step='tour' setStep={() => setTour(false)} onDone={() => setTour(false)} replay />
+          : wide ? <div className='split'><div className='pane-list'>{list}</div><div className='pane-main'>{body}</div></div> : body}
       {invite && <JoinSheet key={invite} link={invite} onClose={() => setInvite(null)} onJoined={(nid) => { setInvite(null); setScreen({ name: 'note', id: nid }) }} />}
       {asks.length > 0 && (
         <Sheet title='Allow a device?' onClose={() => answer(false)}>
