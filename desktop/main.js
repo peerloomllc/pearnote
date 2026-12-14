@@ -309,7 +309,8 @@ function createWindow () {
     icon: paths.icon,
     backgroundColor: BG[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'],
     autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    // The desktop smoke test types with real key events, which need an offscreen window.
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, offscreen: !!(SMOKE && process.env.PEARNOTE_SMOKE_PART) }
   })
   // Web links open in the browser; nothing else navigates the window.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -327,7 +328,7 @@ function createWindow () {
   })
   win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward' && canBack) emitEvent('back') })
   win.loadFile(paths.ui)
-  if (SMOKE) require('./smoke-run').run({ app, win, worklet: () => worklet })
+  if (SMOKE) require('./smoke-run').run({ app, win, worklet: () => worklet, dataDir, getTray: () => tray })
   // With the tray on, closing the window hides it and syncing goes on.
   win.on('close', (e) => {
     if (!quitting && settings.keepOnline) { e.preventDefault(); win.hide() }

@@ -13,6 +13,15 @@ the phones. Install it once with `npm install --prefix desktop`, then
 `~/.pearnote-dev` (`PEARNOTE_DATA` to change). The recovery phrase is kept
 in Electron's folder, encrypted with the system keystore where there is one.
 
+`npm run smoke:desktop` (also the last step of `npm run verify`) drives the
+real UI in Electron with an offscreen window and real key events, in five
+parts, each its own launch with a throwaway data folder: `notes` (the list
+beside the note, search, pins, tags, trash), `links` (`[[`, Linked from),
+`files` (import, a picture, Share as Markdown, export, with the file dialogs
+answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
+recovery phrase) and `computer` (Keep syncing, Start at login). `--part
+notes,links` runs some. It skips on Linux without a display.
+
 Installers land in `desktop/dist/`. `scripts/stage-desktop.js` gathers the
 Bare runtime, the worklet bundle with the target's addons, the UI and the
 licences into `desktop/build/resources`, which electron-builder copies into
