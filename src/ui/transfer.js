@@ -120,6 +120,15 @@ export function noteState (text, name, ids) {
   return Y.encodeStateAsUpdate(prosemirrorToYDoc(pm, 'body'))
 }
 
+// A template note's saved state as the start of a new note: the same
+// content, written again so the new note shares no Yjs history with it.
+export function copyState (state) {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, fromB64(state))
+  const pm = getSchema(baseExtensions()).nodeFromJSON(yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')))
+  return Y.encodeStateAsUpdate(prosemirrorToYDoc(pm, 'body'))
+}
+
 // Picked files ([{ name, base64 }]) -> how many notes were made.
 export async function importFiles (files) {
   const texts = []

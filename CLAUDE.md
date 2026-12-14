@@ -111,7 +111,7 @@ in Electron's folder, encrypted with the system keystore where there is one.
 `npm run smoke:desktop` (also the last step of `npm run verify`) drives the
 real UI in Electron with an offscreen window and real key events, in seven
 parts, each its own launch with a throwaway data folder: `notes` (the list
-beside the note, search, pins, tags, trash), `links` (`[[`, Linked from),
+beside the note, search, pins, tags, trash, Today's note, New from template), `links` (`[[`, Linked from),
 `files` (import, a picture, Share as Markdown, export, with the file dialogs
 answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
 recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`
