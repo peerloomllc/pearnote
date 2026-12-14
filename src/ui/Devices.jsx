@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
-import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash } from '@phosphor-icons/react'
+import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash, PencilSimple } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { useBackClose } from './backStack.js'
 
@@ -94,7 +94,6 @@ export function Sheet ({ title, onClose, children }) {
   )
 }
 
-const p = { textAlign: 'center', margin: '0 0 12px', color: 'var(--color-text-secondary)', fontSize: 15 }
 
 // The device with the notes shows this. Closes by itself once another device
 // links (`count` is the number of other devices).
@@ -109,11 +108,11 @@ function ShowCode ({ onClose, count }) {
   useEffect(() => { if (count > start.current) onClose(true) }, [count])
   return (
     <Sheet title='Link another device' onClose={() => onClose(false)}>
-      <p style={p}>On the other device, open PearNote, tap Your devices, then Link this one and scan this code. It works for 10 minutes.</p>
+      <p className='muted tight'>On the other device, open PearNote, tap Your devices, then Link this one and scan this code. It works for 10 minutes.</p>
       {link && <QrImage text={link} />}
-      {!link && !error && <p style={p}>Making a code...</p>}
-      {error && <p style={{ ...p, color: 'var(--color-error)' }}>{error}</p>}
-      <p style={p}>The code hands over your notes and your recovery phrase. Only scan it with your own device.</p>
+      {!link && !error && <p className='muted tight'>Making a code...</p>}
+      {error && <p className='muted tight error'>{error}</p>}
+      <p className='muted tight'>The code hands over your notes and your recovery phrase. Only scan it with your own device.</p>
       <div className='btn-pair'><button className='btn secondary' onClick={() => onClose(false)}>Close</button></div>
     </Sheet>
   )
@@ -141,39 +140,39 @@ function LinkThis ({ onClose, onLinked }) {
   if (words !== null) {
     return (
       <Sheet title='Use your 12 words' onClose={busy ? () => {} : onClose}>
-        <p style={p}>Type your recovery phrase. One of your other devices will ask whether to allow this one: open PearNote there and tap Allow. If none is online, PearNote looks for your notes on your seeder.</p>
+        <p className='muted tight'>Type your recovery phrase. One of your other devices will ask whether to allow this one: open PearNote there and tap Allow. If none is online, PearNote looks for your notes on your seeder.</p>
         {busy
-          ? <p style={p}>Waiting for your other device or your seeder...</p>
+          ? <p className='muted tight'>Waiting for your other device or your seeder...</p>
           : (
             <>
               <textarea className='search' value={words} onChange={(e) => setWords(e.target.value)} placeholder='word word word ...' rows={4} autoCapitalize='none' autoCorrect='off' spellCheck={false} style={{ width: '100%', resize: 'none', boxSizing: 'border-box' }} />
               <div className='btn-pair'>
                 <button className='btn secondary' onClick={() => setWords(null)}>Back</button>
-                <button className='btn' disabled={words.trim().split(/\s+/).length < 12} onClick={restore}>Restore</button>
+                <button className='btn' data-haptic='success' disabled={words.trim().split(/\s+/).length < 12} onClick={restore}>Restore</button>
               </div>
             </>
             )}
-        {error && <p style={{ ...p, color: 'var(--color-error)', marginTop: 12 }}>{error}</p>}
+        {error && <p className='muted tight error' style={{ marginTop: 12 }}>{error}</p>}
       </Sheet>
     )
   }
   return (
     <Sheet title='Link this device' onClose={busy ? () => {} : onClose}>
-      <p style={p}>Use this on a new device with no notes. Your notes from the other device will appear here, and changes go both ways.</p>
+      <p className='muted tight'>Use this on a new device with no notes. Your notes from the other device will appear here, and changes go both ways.</p>
       {busy
-        ? <p style={p}>Linking. Keep PearNote open on both devices...</p>
+        ? <p className='muted tight'>Linking. Keep PearNote open on both devices...</p>
         : (
           <>
             <div className='btn-pair'><button className='btn' onClick={() => setScan(true)}><Camera size={20} /> Scan the code</button></div>
             <textarea className='search' value={text} onChange={(e) => setText(e.target.value)} placeholder='Or paste the link here' rows={3} style={{ width: '100%', marginTop: 12, resize: 'none', boxSizing: 'border-box' }} />
             <div className='btn-pair'>
               <button className='btn secondary' onClick={onClose}>Cancel</button>
-              <button className='btn' disabled={!text.trim()} onClick={() => link(text.trim())}>Link</button>
+              <button className='btn' data-haptic='success' disabled={!text.trim()} onClick={() => link(text.trim())}>Link</button>
             </div>
             <button className='menu-item' style={{ marginTop: 12, justifyContent: 'center' }} onClick={() => { setError(null); setWords('') }}><Key size={22} /> Use my 12 words instead</button>
           </>
           )}
-      {error && <p style={{ ...p, color: 'var(--color-error)', marginTop: 12 }}>{error}</p>}
+      {error && <p className='muted tight error' style={{ marginTop: 12 }}>{error}</p>}
     </Sheet>
   )
 }
@@ -188,9 +187,9 @@ function RemoveDevice ({ device, onClose, onRemoved }) {
   }
   return (
     <Sheet title='Remove this device?' onClose={busy ? () => {} : onClose}>
-      <p style={p}>It stops getting your notes. Your notebook moves to new keys that only your other devices get. Notes already on it stay there.</p>
-      {busy && <p style={p}>Removing...</p>}
-      {error && <p style={{ ...p, color: 'var(--color-error)' }}>{error}</p>}
+      <p className='muted tight'>It stops getting your notes. Your notebook moves to new keys that only your other devices get. Notes already on it stay there.</p>
+      {busy && <p className='muted tight'>Removing...</p>}
+      {error && <p className='muted tight error'>{error}</p>}
       <div className='btn-pair'>
         <button className='btn secondary' disabled={busy} onClick={onClose}>Keep</button>
         <button className='btn danger' data-haptic='warn' disabled={busy} onClick={remove}>Remove</button>
@@ -205,15 +204,15 @@ function Phrase ({ onClose }) {
   const show = () => call('device:phrase').then((r) => setWords(r.words)).catch((e) => setError(e.message))
   return (
     <Sheet title='Recovery phrase' onClose={onClose}>
-      <p style={p}>These 12 words are who you are in PearNote. Write them down and keep them somewhere safe. Anyone with them can read your notes.</p>
-      <p style={p}>If you lose this device, the words get your notes back from another linked device, which has to allow it, or from your seeder if you added one. Export your notes to keep your own copy too.</p>
+      <p className='muted tight'>These 12 words are who you are in PearNote. Write them down and keep them somewhere safe. Anyone with them can read your notes.</p>
+      <p className='muted tight'>If you lose this device, the words get your notes back from another linked device, which has to allow it, or from your seeder if you added one. Export your notes to keep your own copy too.</p>
       {words
         ? (
           <ol style={{ columns: 2, margin: '8px 0 0', padding: '0 0 0 28px', fontSize: 18, lineHeight: 1.8 }}>
             {words.map((w, i) => <li key={i}>{w}</li>)}
           </ol>
           )
-        : error ? <p style={{ ...p, color: 'var(--color-error)' }}>{error}</p> : null}
+        : error ? <p className='muted tight error'>{error}</p> : null}
       <div className='btn-pair'>
         <button className='btn secondary' onClick={onClose}>Close</button>
         {!words && <button className='btn' onClick={show}>Show the words</button>}
@@ -222,13 +221,30 @@ function Phrase ({ onClose }) {
   )
 }
 
+// Names this device after its model once, so the others see a name and not
+// "Linked device" (as in PearCare). Run at start; does nothing once named.
+export async function nameSelfOnce () {
+  const list = await call('device:list').catch(() => null)
+  const me = Array.isArray(list) ? list.find((d) => d.self) : null
+  if (!me || me.nickname) return
+  const r = await call('shell:deviceModel').catch(() => null)
+  if (r && r.model) await call('device:setNickname', { nickname: r.model }).catch(() => {})
+}
+
 export default function DevicesScreen ({ onBack, onLinked }) {
   const [list, setList] = useState(null)
   const [error, setError] = useState(null)
   const [sheet, setSheet] = useState(null)
   const [notice, setNotice] = useState(null)
+  const [renaming, setRenaming] = useState(null)
+  const rename = async () => {
+    const name = (renaming || '').trim()
+    if (name) await call('device:setNickname', { nickname: name }).catch(() => {})
+    setRenaming(null)
+    load()
+  }
   const load = useCallback(() => call('device:list').then((l) => { setList(l); setError(null) }).catch((e) => setError(e.message)), [])
-  useEffect(() => { load(); return on('devices:changed', load) }, [load])
+  useEffect(() => { load(); nameSelfOnce().then(load); return on('devices:changed', load) }, [load])
   useEffect(() => { if (sheet !== 'show') return undefined; const t = setInterval(load, 3000); return () => clearInterval(t) }, [sheet, load])
   return (
     <div className='app'>
@@ -239,11 +255,14 @@ export default function DevicesScreen ({ onBack, onLinked }) {
       <div className='scroll'>
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         {error && <p className='empty'>Could not load your devices. {error}</p>}
-        {list && list.length <= 1 && <p style={p}>Only this device has your notes. Link another phone or computer to have them on both.</p>}
+        {list && list.length <= 1 && <p className='muted tight'>Only this device has your notes. Link another phone or computer to have them on both.</p>}
         {list && list.length > 1 && list.map((d) => (
           <div key={d.writerKey} className='card' style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <DeviceMobile size={24} />
-            <div className='card-title' style={{ margin: 0, flex: 1 }}>{d.nickname || (d.self ? 'This device' : 'Linked device')}{d.self && d.nickname ? ' (this one)' : ''}</div>
+            {d.self && renaming !== null
+              ? <input className='field' autoFocus aria-label='Name this device' value={renaming} maxLength={40} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') rename() }} onBlur={rename} style={{ flex: 1 }} />
+              : <div className='card-title' style={{ margin: 0, flex: 1 }}>{d.nickname || (d.self ? 'This device' : 'Linked device')}{d.self && d.nickname ? ' (this one)' : ''}</div>}
+            {d.self && renaming === null && <button className='icon-btn' aria-label='Rename this device' onClick={() => setRenaming(d.nickname || '')}><PencilSimple size={22} /></button>}
             {!d.self && <button className='icon-btn' aria-label='Remove device' onClick={() => setSheet({ remove: d })}><Trash size={22} /></button>}
           </div>
         ))}

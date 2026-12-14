@@ -57,6 +57,18 @@ button.card:active{transform:none;background:var(--color-surface-elevated)}
 .card-title{display:flex;align-items:center;gap:6px;font-weight:700;font-size:17px;margin:0 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-snippet{color:var(--color-text-secondary);font-size:15px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card-meta{display:flex;gap:8px;align-items:center;margin-top:6px;color:var(--color-text-muted);font-size:13px}
+.muted{text-align:center;color:var(--color-text-secondary);font-size:15px}
+.muted.tight{margin:0 0 12px}
+.muted.error{color:var(--color-error)}
+button:disabled{cursor:default}
+button:disabled:active{transform:none}
+.btn:disabled{background:var(--color-surface-elevated);border-color:var(--color-border);color:var(--color-text-secondary)}
+.btn.secondary:disabled{background:transparent;border-color:var(--color-border);color:var(--color-text-muted)}
+.menu-item:disabled{opacity:.5}
+.switch{position:relative;flex-shrink:0;width:52px;height:30px;border-radius:15px;background:var(--color-border);transition:background 160ms}
+.switch::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left 160ms}
+[aria-pressed=true]>.switch{background:var(--color-primary)}
+[aria-pressed=true]>.switch::after{left:25px}
 .notice{display:block;width:calc(100% - 16px);margin:0 8px 10px;padding:12px 14px;border:0;border-radius:12px;background:var(--color-primary-tint);color:var(--color-text-primary);font:500 15px ${FONT};text-align:center}
 .empty{text-align:center;color:var(--color-text-secondary);padding:64px 24px}
 .fab{position:fixed;left:50%;margin-left:-28px;bottom:calc(var(--pear-safe-bottom) + 24px);display:flex;align-items:center;justify-content:center;width:56px;height:56px;padding:0;border:0;border-radius:16px;background:var(--color-primary);color:var(--color-text-on-primary);font:700 17px ${FONT};box-shadow:var(--shadow)}

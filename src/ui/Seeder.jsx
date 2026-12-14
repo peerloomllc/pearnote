@@ -8,7 +8,6 @@ import { Camera, Trash } from '@phosphor-icons/react'
 import { call } from './ipc.js'
 import { Scanner } from './Devices.jsx'
 
-const p = { textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 15 }
 const WARNING = 'A seeder can never read your notes. Whoever runs it can see that your notes exist and when they change, and the internet addresses of your devices when they connect. Add only a seeder you run or trust.'
 
 function errorWords (e) {
@@ -41,7 +40,7 @@ export function SeederSection () {
       <h2 style={{ marginTop: 24 }}>Seeder</h2>
       {step === null && (
         <>
-          <p style={p}>A PeerLoom Seeder is a small computer that stays on, run by you or someone you trust. It keeps a locked copy of your notes, so your devices and the people you share with get changes while your other devices are off. Off unless you add one. Get it at peerloomllc.com/seeder.</p>
+          <p className='muted'>A PeerLoom Seeder is a small computer that stays on, run by you or someone you trust. It keeps a locked copy of your notes, so your devices and the people you share with get changes while your other devices are off. Off unless you add one. Get it at peerloomllc.com/seeder.</p>
           {(list || []).map((s, i) => (
             <div className='menu-item' key={s.seederKey}>
               <span style={{ flex: 1 }}>{list.length > 1 ? 'Seeder ' + (i + 1) : 'Your seeder'}<br /><small style={{ color: 'var(--color-text-secondary)' }}>{s.paired ? 'Backs up your notes' : 'Added on another of your devices'}</small></span>
@@ -53,31 +52,31 @@ export function SeederSection () {
       )}
       {step === 'add' && (
         <>
-          <p style={p}>{WARNING}</p>
+          <p className='muted'>{WARNING}</p>
           <div className='btn-pair'><button className='btn' onClick={() => setStep('scan')}><Camera size={20} /> Scan the seeder's code</button></div>
           <textarea className='search' value={text} onChange={(e) => setText(e.target.value)} placeholder='Or paste its link here' rows={3} style={{ width: '100%', marginTop: 12, resize: 'none', boxSizing: 'border-box' }} />
           <div className='btn-pair'>
             <button className='btn secondary' onClick={() => setStep(null)}>Cancel</button>
-            <button className='btn' disabled={!text.trim()} onClick={() => pair(text)}>Add</button>
+            <button className='btn' data-haptic='success' disabled={!text.trim()} onClick={() => pair(text)}>Add</button>
           </div>
         </>
       )}
-      {step === 'busy' && <p style={p}>Talking to the seeder. This can take a minute or two.</p>}
+      {step === 'busy' && <p className='muted'>Talking to the seeder. This can take a minute or two.</p>}
       {step === 'done' && (
         <>
-          <p style={p}>Your notes now back up to it, on this device and your other devices.</p>
-          <div className='btn-pair'><button className='btn' onClick={() => setStep(null)}>Done</button></div>
+          <p className='muted'>Your notes now back up to it, on this device and your other devices.</p>
+          <div className='btn-pair'><button className='btn' data-haptic='success' onClick={() => setStep(null)}>Done</button></div>
         </>
       )}
       {step && step.error && (
         <>
-          <p style={{ ...p, color: 'var(--color-error)' }}>{step.error}</p>
+          <p className='muted error'>{step.error}</p>
           <div className='btn-pair'><button className='btn' onClick={() => setStep(null)}>OK</button></div>
         </>
       )}
       {step && step.stop && (
         <>
-          <p style={p}>Stop using this seeder? Your devices stop backing up to it, and it is asked to delete what it holds in 7 days.</p>
+          <p className='muted'>Stop using this seeder? Your devices stop backing up to it, and it is asked to delete what it holds in 7 days.</p>
           <div className='btn-pair'>
             <button className='btn secondary' onClick={() => setStep(null)}>Keep it</button>
             <button className='btn danger' data-haptic='warn' onClick={() => stop(step.stop)}>Stop using it</button>

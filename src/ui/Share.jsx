@@ -110,7 +110,7 @@ export function ShareSheet ({ id, shared, alone, onClose, onShared, onLeft }) {
         <p style={p}>Sharing gives this note keys of its own, so the people you invite can open this note and nothing else in your notebook.</p>
         <div className='btn-pair'>
           <button className='btn secondary' onClick={onClose}>Cancel</button>
-          <button className='btn' disabled={busy} onClick={share}>{busy ? 'Sharing...' : 'Share this note'}</button>
+          <button className='btn' data-haptic='success' disabled={busy} onClick={share}>{busy ? 'Sharing...' : 'Share this note'}</button>
         </div>
       </>
     )
@@ -122,7 +122,7 @@ export function ShareSheet ({ id, shared, alone, onClose, onShared, onLeft }) {
         <p style={{ ...p, fontSize: 13, wordBreak: 'break-all', userSelect: 'all', color: 'var(--color-text-secondary)' }}>{invite.webUrl}</p>
         <div className='btn-pair'>
           <button className='btn secondary' onClick={() => setInvite(null)}>Done</button>
-          <button className='btn' onClick={send}>{isDesktop() ? (copied ? 'Copied' : 'Copy link') : 'Send link'}</button>
+          <button className='btn' data-haptic='success' onClick={send}>{isDesktop() ? (copied ? 'Copied' : 'Copy link') : 'Send link'}</button>
         </div>
       </>
     )
@@ -184,7 +184,7 @@ export function JoinSheet ({ link = null, onClose, onJoined }) {
         <button className='btn secondary' onClick={waiting ? onClose : cancel}>{waiting ? 'Close' : 'Cancel'}</button>
         {waiting
           ? <button className='btn danger' data-haptic='warn' onClick={cancel}>Stop trying</button>
-          : <button className='btn' disabled={!text.trim()} onClick={() => join(text.trim())}>Open</button>}
+          : <button className='btn' data-haptic='success' disabled={!text.trim()} onClick={() => join(text.trim())}>Open</button>}
       </div>
     </Sheet>
   )
