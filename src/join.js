@@ -74,6 +74,8 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
       protocol: PROTOCOL,
       id,
       onopen: () => {
+        // A viewer's profile waiting for a writer goes out on every new channel.
+        if (profiles.has(baseId)) ch.msg.send({ t: 'profile', profile: profiles.get(baseId) })
         const j = joins.get(baseId)
         if (!j || j.done) return
         j.channels.add(ch)
@@ -98,6 +100,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     if (msg.t === 'device') return takeDevice(baseId, msg)
     if (msg.t === 'left') return takeLeft(baseId, msg)
     if (msg.t === 'rekey') return takeRekey(baseId, msg)
+    if (msg.t === 'profile') return takeProfile(baseId, msg)
     const j = joins.get(baseId)
     if (!j || j.done) return
     if (msg.t === 'welcome' && !j.welcome) {
@@ -205,6 +208,24 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     await ctx.append(baseId, { type: 'rekey', rekey: r, v: 1 })
   }
 
+  // A viewer's name and picture (proposals/2026-12-14-profiles.md): viewers
+  // cannot write, so a writer adds it for them.
+  async function takeProfile (baseId, msg) {
+    const base = ctx.bases.get(baseId)
+    if (!base || !base.writable) return
+    const p = msg.profile
+    if (!w.validProfile(p, baseId)) return
+    const key = 'profile:' + baseId + ':' + p.identity + ':' + p.n
+    if (recentlyAppended.has(key)) return
+    if (!(await get(baseId, 'member/' + p.identity))) return
+    const had = await get(baseId, 'profile/' + p.identity)
+    if (p.n !== (had ? had.n : 0) + 1) return
+    const role = await myRole(baseId)
+    if (role !== 'owner' && role !== 'editor') return
+    recentlyAppended.set(key, now())
+    await ctx.append(baseId, { type: 'profile', profile: p, v: 1 })
+  }
+
   // How many open channels it went out on (a channel opened here is not
   // open until the other side answers).
   function send (baseId, msg) {
@@ -221,6 +242,10 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
   const sendDevice = (baseId, device) => send(baseId, { t: 'device', device })
   const sendLeft = (baseId, left) => send(baseId, { t: 'left', left })
   const sendRekey = (baseId, rekey) => send(baseId, { t: 'rekey', rekey })
+  // Kept until the note shows it (doneProfile), and sent on each new channel.
+  const profiles = new Map()
+  const sendProfile = (baseId, profile) => { profiles.set(baseId, profile); return send(baseId, { t: 'profile', profile }) }
+  const doneProfile = (baseId) => profiles.delete(baseId)
 
   // --- joiner side -------------------------------------------------------------
 
@@ -344,7 +369,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     return { welcomed: !!(j && j.welcome) }
   }
 
-  return { onConnection, addBase, start, resume, pending, cancel, sendDevice, sendLeft, sendRekey }
+  return { onConnection, addBase, start, resume, pending, cancel, sendDevice, sendLeft, sendRekey, sendProfile, doneProfile }
 }
 
 module.exports = { createJoinService, PROTOCOL }

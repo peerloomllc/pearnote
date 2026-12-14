@@ -109,6 +109,10 @@ test('a second device links, gets the phrase and the notes, and can write', { ti
   }), true)
   assert.equal(await waitFor(async () => (await a.call('note:list'))[0].snippet.includes('added on B')), true)
   assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true)
+
+  // A name set on one device reaches the other (proposals/2026-12-14-profiles.md).
+  await b.call('profile:set', { name: 'Sam' })
+  assert.equal(await waitFor(async () => { await a.call('note:list'); return (await a.call('profile:get')).name === 'Sam' }), true)
 })
 
 test('a device that has notes cannot be linked', { timeout: 60000 }, async (t) => {

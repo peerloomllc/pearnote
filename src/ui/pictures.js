@@ -19,7 +19,7 @@ const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
 // SVG is never added (it can carry scripts).
 export const isPicture = (type) => /^image\//.test(type || '') && !/svg/.test(type)
 
-async function decode (blob) {
+export async function decode (blob) {
   if (typeof window.createImageBitmap === 'function') {
     try { return await window.createImageBitmap(blob) } catch {}
   }

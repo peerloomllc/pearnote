@@ -3,6 +3,16 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-14 - Profiles: a name and picture in the notebook and in each shared note
+Tier: T2 (proposals/2026-12-14-profiles.md, PR #39)
+Context: shared notes listed people as "Someone you invited"; the sibling apps have a name and picture.
+Choice: the profile is a `profile` row in the notebook (own devices, seeder); each shared note holds a
+signed `profile` op per member with a version counter, and the picture (128 x 128 JPEG, 16 KB cap)
+inside the base. Viewers hand theirs to a writer over `pearnote/join/1`, sent again on every new
+channel until the note shows it. Everyone in a shared note sees it. Tim chose the recommended answers.
+Alternatives: a per-device picture store (PearList), which loads only while that device is online.
+Consequence: after a move each member's devices add their profile again in the new base.
+
 ## 2026-12-14 - New note is a centred "+" button
 Tier: T0 (UI, PR #34)
 Context: the New note button sat bottom right with a label.

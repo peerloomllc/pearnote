@@ -46,7 +46,7 @@ function service (ctx) {
     onJoined: (baseId, welcome) => onJoined(ctx, baseId, welcome),
     log: (t) => { try { console.warn('[pearnote trace] join: ' + t) } catch {} }
   })
-  s = { join, deviceSent: new Map(), rekeySent: new Map(), leftSent: new Map() }
+  s = { join, deviceSent: new Map(), rekeySent: new Map(), leftSent: new Map(), profileSent: new Map() }
   services.set(ctx.engine, s)
   ctx.swarm.on('connection', (conn) => join.onConnection(conn))
   for (const conn of ctx.swarm.connections || []) join.onConnection(conn)
@@ -102,6 +102,7 @@ async function ensureShared (ctx, view) {
     if (row.role === 'owner') await answerRekeys(ctx, id, row).catch(() => {})
     else await askRekey(ctx, s, id, row).catch(() => {})
     row = await followRole(ctx, id, row)
+    await syncProfile(ctx, s, view, row).catch(() => {})
     if (row.role === 'viewer') continue
     const base = ctx.bases.get(row.baseId)
     // List this person's seeders on the note base (wire protocol §10).
@@ -113,6 +114,29 @@ async function ensureShared (ctx, view) {
     const ident = await identity(ctx).catch(() => null)
     if (ident) s.join.sendDevice(row.baseId, w.deviceProof({ baseId: row.baseId, identity: ident, writerKey: hex(base.local.key) }))
   }
+}
+
+// Your name and picture in a shared note (proposals/2026-12-14-profiles.md):
+// when the note's copy differs from the notebook's, sign the next one and
+// append it, or hand it to a writer when this device cannot write. Also
+// fills in a note that moved to new keys, which starts without profiles.
+async function syncProfile (ctx, s, view, row) {
+  const base = ctx.bases.get(row.baseId)
+  const mine = (await view.get('profile'))?.value
+  if (!base || !mine) return
+  const ident = await identity(ctx)
+  const me = hex(ident.publicKey)
+  if (!(await base.view.get('member/' + me))) return
+  const had = (await base.view.get('profile/' + me))?.value
+  const hash = mine.avatar ? mine.avatar.hash : null
+  if (had && had.name === mine.name && had.avatarHash === hash) { s.join.doneProfile(row.baseId); return }
+  const key = row.baseId + ':' + mine.name + ':' + hash + ':' + (had ? had.n : 0)
+  const last = s.profileSent.get(row.baseId)
+  if (last && last.key === key && Date.now() - last.at < REKEY_RESEND_MS) return
+  s.profileSent.set(row.baseId, { key, at: Date.now() })
+  const op = w.profileOp({ baseId: row.baseId, identity: ident, name: mine.name, avatar: mine.avatar, n: (had ? had.n : 0) + 1 })
+  if (base.writable) await ctx.append(row.baseId, op)
+  else s.join.sendProfile(row.baseId, op.profile)
 }
 
 // A viewer (or an editor not yet admitted) who left: their device keeps the
@@ -420,10 +444,19 @@ const methods = {
     const ident = await identity(ctx)
     const me = hex(ident.publicKey)
     const out = []
-    for await (const e of base.view.createReadStream(wire.range('member/'))) out.push({ identity: e.value.identity, role: e.value.role, you: e.value.identity === me })
+    for await (const e of base.view.createReadStream(wire.range('member/'))) {
+      const p = (await base.view.get('profile/' + e.value.identity))?.value
+      out.push({ identity: e.value.identity, role: e.value.role, you: e.value.identity === me, name: p ? p.name : '', avatarHash: p ? p.avatarHash : null })
+    }
     const order = { owner: 0, editor: 1, viewer: 2 }
     out.sort((a, b) => order[a.role] - order[b.role])
     return out
+  },
+
+  // A person's picture in a shared note, fetched by the People list.
+  'note:avatar': async ({ id, identity: who }, ctx) => {
+    const { base } = await noteBaseFor(ctx, id)
+    return (await base.view.get('avatar/' + String(who)))?.value || null
   }
 }
 

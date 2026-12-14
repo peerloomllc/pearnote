@@ -14,6 +14,7 @@ import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
 import { ShareSheet, JoinSheet } from './Share.jsx'
 import { SeederSection } from './Seeder.jsx'
 import AboutScreen from './About.jsx'
+import { Avatar, makeAvatar } from './Avatar.jsx'
 
 const when = (ms) => {
   const d = new Date(ms)
@@ -129,8 +130,52 @@ function ListMenu ({ onTrash, onTags, onJoin, onSettings, onAbout, onClose }) {
   )
 }
 
-// Settings, in sections as in the sibling apps: devices and sync, your
-// notes (export and import) and appearance.
+// Your name and picture (proposals/2026-12-14-profiles.md): your devices and
+// the people you share a note with see them.
+function ProfileSection ({ onNotice }) {
+  const [p, setP] = useState(null)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = () => call('profile:get').then((r) => { setP(r); setName(r.name) }).catch(() => {})
+  useEffect(() => { load() }, [])
+  const save = async (patch) => {
+    setBusy(true)
+    try { await call('profile:set', patch); await load() } catch (e) { onNotice(e.message) } finally { setBusy(false) }
+  }
+  const saveName = () => { if (p && name.trim() !== p.name) save({ name: name.trim() }) }
+  // Leaving Settings while still typing keeps the name too.
+  const unsaved = useRef(null)
+  unsaved.current = p && name.trim() !== p.name ? name.trim() : null
+  useEffect(() => () => { if (unsaved.current !== null) call('profile:set', { name: unsaved.current }).catch(() => {}) }, [])
+  const pickPhoto = async () => {
+    const r = await call('shell:pickPicture').catch((e) => ({ error: e.message }))
+    if (!r || r.canceled) return
+    if (r.error) return onNotice(r.error)
+    try {
+      const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0))
+      await save({ avatar: await makeAvatar(new Blob([bytes], { type: r.mime })) })
+    } catch (e) { onNotice(e.message) }
+  }
+  if (!p) return null
+  const src = p.avatar ? 'data:' + p.avatar.mime + ';base64,' + p.avatar.data : null
+  return (
+    <>
+      <div className='section'>Profile</div>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '8px 8px 4px' }}>
+        <Avatar name={name} identity={null} src={src} size={88} />
+        <input className='field' aria-label='Your name' placeholder='Your name' value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur() }} style={{ width: '100%', textAlign: 'center' }} />
+        <div className='btn-pair' style={{ width: '100%' }}>
+          <button className='btn secondary' disabled={busy} onClick={pickPhoto}>{src ? 'Change photo' : 'Add a photo'}</button>
+          {src && <button className='btn secondary' disabled={busy} onClick={() => save({ avatar: null })}>Remove photo</button>}
+        </div>
+        <p className='muted' style={{ margin: 0 }}>Your other devices and the people you share a note with see your name and photo.</p>
+      </div>
+    </>
+  )
+}
+
+// Settings, in sections as in the sibling apps: profile, devices and sync,
+// your notes (export and import) and appearance.
 function SettingsScreen ({ onBack, onDevices }) {
   const [sheet, setSheet] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -157,6 +202,7 @@ function SettingsScreen ({ onBack, onDevices }) {
       </div>
       <div className='scroll'>
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
+        <ProfileSection onNotice={setNotice} />
         <div className='section'>Devices and sync</div>
         {row(<Devices size={22} />, 'Your devices', onDevices)}
         {row(<Globe size={22} />, 'Connection', () => setSheet('connection'))}

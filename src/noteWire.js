@@ -12,7 +12,7 @@
 const b4a = require('b4a')
 const sodium = require('sodium-universal')
 const { signValue, verifyValueWithSigner } = require('@peerloom/core/records')
-const { applyNotebookOp, isId, WIRE_VERSION } = require('./notebookWire')
+const { applyNotebookOp, isId, isProfileName, validAvatar, WIRE_VERSION } = require('./notebookWire')
 
 const INVITE_ROLES = ['editor', 'viewer']
 const INVITE_HOURS = 24
@@ -29,7 +29,8 @@ const P = {
   role: 'pearnote/role/v1',
   move: 'pearnote/move/v1',
   left: 'pearnote/left/v1',
-  rekey: 'pearnote/rekey/v1'
+  rekey: 'pearnote/rekey/v1',
+  profile: 'pearnote/profile/v1'
 }
 
 const hex = (buf) => b4a.toString(buf, 'hex')
@@ -107,6 +108,18 @@ function roleOp ({ baseId, owner, identity, role, v }) {
 // writer may append it, so a viewer's leaving is recorded too.
 function leftOp ({ baseId, identity, member }) {
   return { type: 'left', left: signValue({ purpose: P.left, baseId, identity: hex(identity.publicKey), v: member.v || 1, via: member.via || null }, identity.secretKey), v: WIRE_VERSION }
+}
+
+// A member's name and picture in this note, signed by them
+// (proposals/2026-12-14-profiles.md). `n` is one more than the last one the
+// note took, so an old one cannot be added again. Any writer may append it.
+function profileOp ({ baseId, identity, name, avatar, n }) {
+  return { type: 'profile', profile: signValue({ purpose: P.profile, baseId, identity: hex(identity.publicKey), name, avatar, n }, identity.secretKey), v: WIRE_VERSION }
+}
+
+// The check apply makes, also used before a writer appends a viewer's one.
+function validProfile (p, baseId) {
+  return signedBy(p, 'identity', P.profile, baseId) && isProfileName(p.name) && validAvatar(p.avatar) && Number.isSafeInteger(p.n) && p.n > 0
 }
 
 // A member who removed one of their devices asks the owner to move the note
@@ -347,6 +360,20 @@ async function applyNoteOp (op, { view, base, groupId, node }) {
     return
   }
 
+  if (op.type === 'profile') {
+    const p = op.profile
+    if (!validProfile(p, baseId)) return
+    const actor = await actorOf(view, node)
+    if (!actor || !writes(actor.role)) return
+    if (!await get(view, 'member/' + p.identity)) return
+    const had = await get(view, 'profile/' + p.identity)
+    if (p.n !== (had ? had.n : 0) + 1) return
+    await view.put('profile/' + p.identity, { name: p.name, avatarHash: p.avatar ? p.avatar.hash : null, n: p.n })
+    if (p.avatar) await view.put('avatar/' + p.identity, p.avatar)
+    else await view.del('avatar/' + p.identity)
+    return
+  }
+
   // A member's own seeder (wire protocol §10), so the others fetch from it
   // too. Only the member who listed one can take it off.
   if (op.type === 'seeder') {
@@ -416,6 +443,8 @@ module.exports = {
   moveOp,
   rekeyOp,
   validRekey,
+  profileOp,
+  validProfile,
   unsealFrom,
   inviteLink,
   parseInviteLink,

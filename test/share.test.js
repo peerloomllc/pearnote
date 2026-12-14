@@ -456,3 +456,30 @@ for (const role of ['editor', 'viewer']) {
     assert.equal((await titleOf(b2, id) || '').includes('after B removed B2'), false, 'B2 gets nothing new')
   })
 }
+
+test('names and pictures: everyone sees everyone, a viewer\'s goes through a writer, and they come back after a move', { timeout: 300000 }, async (t) => {
+  const { ds: [a, b, c], id } = await sharedWith(t, ['viewer', 'editor'])
+  const sodium = require('sodium-universal')
+  const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)])
+  const hash = Buffer.alloc(32)
+  sodium.crypto_generichash(hash, bytes)
+  const avatar = { data: bytes.toString('base64'), mime: 'image/jpeg', hash: hash.toString('hex') }
+  await a.call('profile:set', { name: 'Ann', avatar })
+  await b.call('profile:set', { name: 'Bob' })
+  await c.call('profile:set', { name: 'Cat' })
+  const names = async (d) => { await d.call('note:list'); return (await d.call('note:members', { id })).map((m) => m.name).sort().join(',') }
+  for (const [d, who] of [[a, 'A'], [b, 'B (viewer)'], [c, 'C']]) {
+    const ok = await waitFor(async () => (await names(d)) === 'Ann,Bob,Cat', 60000)
+    assert.equal(ok, true, who + ' sees all three names, saw ' + JSON.stringify((await d.call('note:members', { id })).map((m) => [m.role, m.name])))
+  }
+  const owner = (await b.call('note:members', { id })).find((m) => m.role === 'owner')
+  assert.equal(owner.avatarHash, avatar.hash)
+  assert.deepEqual(await b.call('note:avatar', { id, identity: owner.identity }), avatar)
+
+  // Removing C moves the note to new keys: A's and B's names are added again.
+  c._id = id
+  await a.call('note:removeMember', { id, identity: await idOf(c) })
+  // B's app is open too, so it follows the move (note:list) and adds its name.
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await names(a)) === 'Ann,Bob' }, 60000), true, 'A sees both names after the move, saw ' + JSON.stringify((await a.call('note:members', { id })).map((m) => [m.role, m.name])) + ' B sees ' + JSON.stringify((await b.call('note:members', { id })).map((m) => [m.role, m.name])))
+  assert.equal(await waitFor(async () => (await names(b)) === 'Ann,Bob', 60000), true, 'B sees both names after the move')
+})

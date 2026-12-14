@@ -7,6 +7,7 @@
 // `applyNotebookOp` turns an accepted op into view writes.
 
 const b4a = require('b4a')
+const sodium = require('sodium-universal')
 
 const WIRE_VERSION = 1
 const ID = /^[0-9a-f]{32}$/
@@ -22,6 +23,25 @@ const isHex64 = (s) => typeof s === 'string' && HEX64.test(s)
 // Core's group ids are 32 random bytes as base64url.
 const isGroupId = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{43}$/.test(s)
 const MAX_SEALED = 64
+
+// A profile (proposals/2026-12-14-profiles.md): a name of up to 60
+// characters and a picture of at most 16 KB, JPEG or PNG, with its
+// BLAKE2b-256 hash.
+const MAX_PROFILE_NAME = 60
+const MAX_AVATAR = 16 * 1024
+const isProfileName = (s) => typeof s === 'string' && s.length <= MAX_PROFILE_NAME && s === s.trim()
+function validAvatar (a) {
+  if (a === null) return true
+  if (!a || typeof a !== 'object' || !['image/jpeg', 'image/png'].includes(a.mime) || !isHex64(a.hash) || typeof a.data !== 'string' || a.data.length > Math.ceil(MAX_AVATAR / 3) * 4) return false
+  const bytes = b4a.from(a.data, 'base64')
+  if (!bytes.length || bytes.length > MAX_AVATAR) return false
+  const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+  const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+  if (a.mime === 'image/jpeg' ? !jpeg : !png) return false
+  const hash = b4a.alloc(32)
+  sodium.crypto_generichash(hash, bytes)
+  return b4a.toString(hash, 'hex') === a.hash
+}
 
 // A move to a new base (amendment 2026-12-13): where it is, and its
 // encryption key sealed to each device that stays, keyed by core identity.
@@ -63,6 +83,8 @@ function notebookDecision (op, { noteExists = false, tagExists = false, moved = 
       return isHex64(op.seederKey) && typeof op.on === 'boolean' ? 'accept' : 'skip'
     case 'keyring':
       return op.off === true ? 'accept' : 'skip'
+    case 'profile':
+      return isProfileName(op.name) && validAvatar(op.avatar) && isTime(op.at) ? 'accept' : 'skip'
     default:
       return 'skip'
   }
@@ -136,6 +158,9 @@ async function applyNotebookOp (op, ctx) {
     case 'keyring':
       await view.put('keyring', { off: true })
       break
+    case 'profile':
+      await view.put('profile', { name: op.name, avatar: op.avatar, at: op.at })
+      break
   }
 }
 
@@ -144,6 +169,9 @@ module.exports = {
   notebookDecision,
   applyNotebookOp,
   isId,
+  isProfileName,
+  validAvatar,
+  MAX_PROFILE_NAME,
   noteKey,
   tagKey,
   yPrefix,
