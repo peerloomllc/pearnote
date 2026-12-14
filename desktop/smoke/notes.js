@@ -79,5 +79,12 @@ module.exports = async function notes (t) {
   await waitFor('only the template tagged', count('Meeting') + ' === 1')
   await click('All')
   step('new from template')
+
+  // Version history opens; one editing session has no earlier version yet.
+  await click('More')
+  await click('Version history')
+  await waitFor('version history', "document.querySelector('.sheet') && document.querySelector('.sheet').textContent.includes('No earlier versions yet')")
+  await click('Close')
+  step('version history')
   return true
 }
