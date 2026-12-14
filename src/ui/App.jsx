@@ -2,7 +2,7 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CalendarBlank, CopySimple, ClockCounterClockwise } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor, { toB64, fromB64, baseExtensions } from './Editor.jsx'
@@ -368,15 +368,16 @@ function Connection () {
 }
 
 // Pick a note to link to (wire protocol §5).
-function LinkPicker ({ id, onPick, onClose }) {
+// quick: the Ctrl+O switcher, typed into straight away; Enter takes the first.
+function LinkPicker ({ id, onPick, onClose, title = 'Link to a note', quick = false }) {
   const [q, setQ] = useState('')
   const { notes } = useNotes({ trash: false, tag: null, q })
   const list = (notes || []).filter((n) => n.id !== id)
   return (
-    <Sheet title='Link to a note' onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <label className='search'>
         <MagnifyingGlass size={20} />
-        <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' />
+        <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' autoFocus={quick} onKeyDown={quick ? (e) => { if (e.key === 'Enter' && list[0]) onPick(list[0].id) } : undefined} />
       </label>
       {notes && !list.length && <p className='empty' style={{ padding: 16 }}>{q ? 'No notes match.' : 'No other notes yet.'}</p>}
       {list.map((n) => <button key={n.id} className='card' onClick={() => onPick(n.id)}><div className='card-title'>{n.title || 'Untitled'}</div></button>)}
@@ -403,6 +404,10 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   const [backlinks, setBacklinks] = useState([])
   const loadBacklinks = useCallback(() => { call('note:backlinks', { id }).then(setBacklinks).catch(() => {}) }, [id])
   useEffect(() => { loadBacklinks(); return on('group:updated', loadBacklinks) }, [loadBacklinks])
+  // Notes that name this one without linking it.
+  const [mentions, setMentions] = useState([])
+  const loadMentions = useCallback(() => { call('note:mentions', { id }).then(setMentions).catch(() => {}) }, [id])
+  useEffect(() => { loadMentions(); return on('group:updated', loadMentions) }, [loadMentions])
   const open = (to) => { editorRef.current?.flush(); onOpen(to) }
   useEffect(() => { setOpener(open); return () => setOpener(null) }, [id])
 
@@ -427,20 +432,24 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       {error && <p className='empty'>Could not open this note. {error}</p>}
       {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
       {!canEdit && <p className='muted' style={{ margin: '0 16px', fontSize: 14 }}>{meta && meta.readOnly ? 'Restored from your seeder. You can read it here for now.' : meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
-      {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={backlinks.length > 0 && (
+      {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={(backlinks.length > 0 || mentions.length > 0) && (
         <div className='backlinks'>
-          <div className='section'>Linked from</div>
+          {backlinks.length > 0 && <div className='section'>Linked from</div>}
           {backlinks.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
+          {mentions.length > 0 && <div className='section'>Mentioned in</div>}
+          {mentions.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
         </div>
       )} />}
       {linkAt && <LinkPicker id={id} onClose={() => setLinkAt(null)} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
       {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} alone={meta.alone} onClose={() => setSheet(null)} onShared={loadMeta} onLeft={() => { setSheet(null); onClose() }} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
+      {sheet === 'outline' && <OutlineSheet editorRef={editorRef} onClose={() => setSheet(null)} />}
       {sheet === 'versions' && <VersionsSheet id={id} editorRef={editorRef} onClose={() => setSheet(null)} />}
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)}>
           <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
+          <button className='menu-item' onClick={() => setSheet('outline')}><TextAlignLeft size={22} /> Outline</button>
           {canEdit && <button className='menu-item' onClick={() => setSheet('versions')}><ClockCounterClockwise size={22} /> Version history</button>}
           <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose(id) }}><Trash size={22} /> Move to trash</button>
         </Sheet>
@@ -486,6 +495,24 @@ function VersionsSheet ({ id, editorRef, onClose }) {
     <Sheet title='Version history' onClose={onClose}>
       {list && !list.length && <p className='muted tight'>No earlier versions yet. A version is kept each time you stop editing for a few minutes.</p>}
       {list && list.map((v) => <button key={v.at} className='menu-item' onClick={() => look(v.at)}><ClockCounterClockwise size={22} /> {label(v.at)}</button>)}
+      <div className='btn-pair'><button className='btn secondary' onClick={onClose}>Close</button></div>
+    </Sheet>
+  )
+}
+
+// The open note's word count and its headings; tapping a heading scrolls to it.
+function OutlineSheet ({ editorRef, onClose }) {
+  const ed = editorRef.current && editorRef.current.editor
+  if (!ed) return null
+  const words = (ed.getText().match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length
+  const heads = []
+  ed.state.doc.descendants((node, pos) => { if (node.type.name === 'heading') heads.push({ pos, level: node.attrs.level, text: node.textContent }); return node.type.name !== 'heading' })
+  const go = (pos) => { const el = ed.view.nodeDOM(pos); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); onClose() }
+  return (
+    <Sheet title='Outline' onClose={onClose}>
+      <p className='muted tight'>{words === 1 ? '1 word' : words + ' words'}</p>
+      {!heads.length && <p className='muted tight'>No headings in this note.</p>}
+      {heads.map((h) => <button key={h.pos} className='menu-item' style={{ paddingLeft: 8 + (h.level - 1) * 18 }} onClick={() => go(h.pos)}>{h.text || 'Untitled'}</button>)}
       <div className='btn-pair'><button className='btn secondary' onClick={onClose}>Close</button></div>
     </Sheet>
   )
@@ -565,6 +592,20 @@ export default function App () {
   useEffect(() => on('restore:request', (d) => { if (d && d.id) setAsks((a) => [...a, d.id]) }), [])
   const answer = (allow) => { const id = asks[0]; setAsks((a) => a.slice(1)); call('restore:answer', { id, allow }).catch(() => {}) }
   const toList = () => setScreen({ name: 'list' })
+  // Ctrl+O (Cmd+O on a Mac) jumps to a note, Ctrl+N makes one.
+  const [switcher, setSwitcher] = useState(false)
+  const intro = useRef(false)
+  intro.current = !!(first || tour)
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || intro.current) return
+      const k = e.key.toLowerCase()
+      if (k === 'o') { e.preventDefault(); e.stopPropagation(); setSwitcher(true) }
+      if (k === 'n') { e.preventDefault(); e.stopPropagation(); newNote() }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
   // Name this device after its model once it is in the device list (also
   // right after linking), so the others do not show "Linked device".
   useEffect(() => { nameSelfOnce(); return on('devices:changed', nameSelfOnce) }, [])
@@ -595,6 +636,7 @@ export default function App () {
         : tour
           ? <FirstRun step='tour' setStep={() => setTour(false)} onDone={() => setTour(false)} replay />
           : wide ? <div className='split'><div className='pane-list'>{list}</div><div className='pane-main'>{body}</div></div> : body}
+      {switcher && <LinkPicker title='Go to a note' quick onClose={() => setSwitcher(false)} onPick={(to) => { setSwitcher(false); setScreen({ name: 'note', id: to }) }} />}
       {invite && <JoinSheet key={invite} link={invite} onClose={() => setInvite(null)} onJoined={(nid) => { setInvite(null); setScreen({ name: 'note', id: nid }) }} />}
       {asks.length > 0 && (
         <Sheet title='Allow a device?' onClose={() => answer(false)}>
