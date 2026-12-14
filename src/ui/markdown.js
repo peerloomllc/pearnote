@@ -13,8 +13,14 @@ function inlineText (nodes) {
   return (nodes || []).map((n) => (n.type === 'text' ? n.text : n.type === 'hardBreak' ? '\n' : inlineText(n.content))).join('')
 }
 
-// GitHub-flavoured Markdown of a TipTap JSON document.
-export function toMarkdown (json) {
+// The title of a linked note, or undefined when this device cannot open it.
+let linkTitle = () => undefined
+
+// GitHub-flavoured Markdown of a TipTap JSON document. A link to another note
+// is written [[Title]] (wire protocol §5), and dropped when titleOf does not
+// know the note.
+export function toMarkdown (json, titleOf) {
+  linkTitle = titleOf || (() => undefined)
   return mdBlocks((json && json.content) || []).join('\n\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
 }
 
@@ -33,6 +39,11 @@ function mdInline (nodes) {
   }
   for (const n of nodes || []) {
     if (n.type === 'hardBreak') { closeTo(0); out += trail + '\\\n'; trail = ''; continue }
+    if (n.type === 'noteLink') {
+      const title = linkTitle(n.attrs && n.attrs.noteId)
+      if (title) { closeTo(0); out += trail + '[[' + title + ']]'; trail = '' }
+      continue
+    }
     if (n.type !== 'text') continue
     const want = MD_MARKS.filter(([t]) => hasMark(n, t)).map(([t, d]) => ({ type: t, d, href: t === 'link' ? markAttrs(n, 'link').href : null }))
     // Keep the open marks that are still wanted, in order.

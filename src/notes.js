@@ -159,7 +159,7 @@ async function noteDoc (ctx, view, id) {
     entry.sum = null
     scheduleSave(ctx, s, id, entry)
   }
-  if (!entry.sum) entry.sum = summary(entry.doc)
+  if (!entry.sum || !entry.sum.links) entry.sum = summary(entry.doc)
   return entry
 }
 
@@ -183,9 +183,23 @@ function blocks (doc) {
   return out
 }
 
+// The notes a note links to (wire protocol §5): its noteLink nodes' ids.
+function links (doc) {
+  const out = new Set()
+  const walk = (node) => {
+    if (node instanceof Y.XmlElement && node.nodeName === 'noteLink') {
+      const id = node.getAttribute('noteId')
+      if (wire.isId(id)) out.add(id)
+    }
+    if (node instanceof Y.XmlElement || node instanceof Y.XmlFragment) for (const child of node.toArray()) walk(child)
+  }
+  walk(doc.getXmlFragment('body'))
+  return [...out]
+}
+
 function summary (doc) {
   const b = blocks(doc)
-  return { title: b[0] || '', snippet: b.slice(1).join(' ').slice(0, SNIPPET), text: b.join('\n') }
+  return { title: b[0] || '', snippet: b.slice(1).join(' ').slice(0, SNIPPET), text: b.join('\n'), links: links(doc) }
 }
 
 async function tagsOf (view, id) {
@@ -234,6 +248,21 @@ const methods = {
       out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), pinned, tags, trashedAt: trashed ? trashed.at : null })
     }
     out.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated))
+    return out
+  },
+
+  // Notes in the list that link to this one ("linked from"), computed on
+  // this device and never stored (wire protocol §5).
+  'note:backlinks': async ({ id }, ctx) => {
+    const { base } = await notebook(ctx)
+    const out = []
+    for (const e of await rows(base.view, 'note/')) {
+      const from = e.key.slice('note/'.length)
+      if (from === id || (await base.view.get('trash/' + from))) continue
+      const entry = await noteDoc(ctx, base.view, from)
+      if (entry.sum.links.includes(id)) out.push({ id: from, title: entry.sum.title, updated: Math.max(entry.updated, e.value.created) })
+    }
+    out.sort((a, b) => b.updated - a.updated)
     return out
   },
 
@@ -309,4 +338,4 @@ async function useNotebook (ctx, groupId, { keepOld = false } = {}) {
 
 module.exports = methods
 module.exports.own = { notebookId, hasNotes, useNotebook, notebook }
-module.exports._internal = { blocks, summary, TRASH_DAYS }
+module.exports._internal = { blocks, links, summary, TRASH_DAYS }

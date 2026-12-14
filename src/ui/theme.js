@@ -86,6 +86,10 @@ button.card:active{transform:none;background:var(--color-surface-elevated)}
 .note-body ul[data-type="taskList"] li>label input{width:20px;height:20px;accent-color:var(--color-primary)}
 .note-body ul[data-type="taskList"] li>div{flex:1}
 .note-body li[data-checked="true"]>div{color:var(--color-text-muted);text-decoration:line-through}
+.note-body .note-link{color:var(--color-primary);font-weight:600;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
+.note-body .note-link.missing{color:var(--color-text-muted);font-weight:400;font-style:italic;text-decoration:none}
+.note-body .note-link.ProseMirror-selectednode{background:var(--color-primary-tint);border-radius:4px}
+.backlinks{padding:0 0 24px}
 .note-body hr{border:0;border-top:1px solid var(--color-divider);margin:16px 0}
 .note-body p.is-editor-empty:first-child::before{content:attr(data-placeholder);color:var(--color-text-muted);float:left;height:0;pointer-events:none}
 `

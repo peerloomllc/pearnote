@@ -11,9 +11,10 @@ import { TaskList, TaskItem } from '@tiptap/extension-list'
 import Placeholder from '@tiptap/extension-placeholder'
 import Collaboration from '@tiptap/extension-collaboration'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
-import { ArrowCounterClockwise, ArrowClockwise, CheckSquare, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { markdownToHtml, taskify } from './markdown.js'
+import { NoteLink, setTitles } from './noteLink.js'
 
 const SAVE_DELAY_MS = 400
 
@@ -26,6 +27,7 @@ export const baseExtensions = () => [
   StarterKit.configure({ undoRedo: false, link: { openOnClick: false, autolink: true } }),
   TaskList,
   TaskItem.configure({ nested: true }),
+  NoteLink,
 ]
 
 export function noteExtensions (doc) {
@@ -36,7 +38,9 @@ export function noteExtensions (doc) {
   ]
 }
 
-export default function Editor ({ id, state, editorRef }) {
+// onLinkPicker({ from, to }) asks for a note to link to, replacing that range
+// (the typed [[, or the selection when the toolbar button is used).
+export default function Editor ({ id, state, editorRef, onLinkPicker, footer }) {
   const doc = useMemo(() => {
     const d = new Y.Doc()
     Y.applyUpdate(d, fromB64(state), 'remote')
@@ -83,7 +87,33 @@ export default function Editor ({ id, state, editorRef }) {
     },
   }, [doc])
 
-  useEffect(() => { if (editorRef) editorRef.current = { editor, flush } }, [editor])
+  // Titles for the links in this note, kept up to date.
+  useEffect(() => {
+    const load = () => call('note:list').then(setTitles).catch(() => {})
+    load()
+    return on('group:updated', load)
+  }, [])
+
+  // The keyboard closes while the list of notes is open, so it does not
+  // cover the list.
+  const askLink = (range) => { setTimeout(() => editor.commands.blur(), 0); onLinkPicker?.(range) }
+
+  // Typing [[ asks for a note to link to.
+  useEffect(() => {
+    if (!editor) return
+    const check = ({ transaction }) => {
+      if (!transaction.docChanged || transaction.doc.content.size <= transaction.before.content.size) return
+      const { from, empty } = editor.state.selection
+      if (empty && from >= 2 && editor.state.doc.textBetween(from - 2, from, '\n', '\ufffc') === '[[') askLink({ from: from - 2, to: from })
+    }
+    editor.on('update', check)
+    return () => editor.off('update', check)
+  }, [editor])
+
+  const insertLink = (range, noteId) => {
+    editor.chain().focus().insertContentAt(range, [{ type: 'noteLink', attrs: { noteId } }, { type: 'text', text: ' ' }]).run()
+  }
+  useEffect(() => { if (editorRef) editorRef.current = { editor, flush, insertLink } }, [editor])
   // A new, empty note opens ready to type.
   useEffect(() => { if (editor && editor.isEmpty) editor.commands.focus('end') }, [editor])
 
@@ -107,12 +137,13 @@ export default function Editor ({ id, state, editorRef }) {
     ['Italic', TextItalic, s.italic, run((c) => c.toggleItalic())],
     ['Code', Code, s.code, run((c) => c.toggleCode())],
     ['Quote', Quotes, s.quote, run((c) => c.toggleBlockquote())],
+    ['Link to a note', BracketsSquare, false, () => { const { from, to } = editor.state.selection; askLink({ from, to }) }],
     ['Undo', ArrowCounterClockwise, false, run((c) => c.undo())],
     ['Redo', ArrowClockwise, false, run((c) => c.redo())],
   ]
   return (
     <>
-      <div className='scroll'><EditorContent editor={editor} /></div>
+      <div className='scroll'><EditorContent editor={editor} />{footer}</div>
       <div className='toolbar' role='toolbar' aria-label='Formatting'>
         {tools.map(([label, Icon, active, onClick]) => (
           <button key={label} className={'icon-btn' + (active ? ' on' : '')} aria-label={label} aria-pressed={!!active} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>

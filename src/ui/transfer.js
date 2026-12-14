@@ -13,19 +13,21 @@ import { toMarkdown, taskify, fileName } from './markdown.js'
 import { baseExtensions, toB64, fromB64 } from './Editor.jsx'
 
 // The note's text as Markdown, from its saved state.
-export function markdownOf (state) {
+// titleOf(noteId) names the notes its links point to.
+export function markdownOf (state, titleOf) {
   const doc = new Y.Doc()
   Y.applyUpdate(doc, fromB64(state))
-  return toMarkdown(yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')))
+  return toMarkdown(yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')), titleOf)
 }
 
 export async function exportAll () {
   const notes = await call('note:list')
   const files = {}
   const taken = new Set()
+  const titles = new Map(notes.map((n) => [n.id, n.title || 'Untitled']))
   for (const n of notes) {
     const { state } = await call('note:open', { id: n.id })
-    files['PearNote/' + fileName(n.title, taken)] = strToU8(markdownOf(state))
+    files['PearNote/' + fileName(n.title, taken)] = strToU8(markdownOf(state, (id) => titles.get(id)))
   }
   const zip = zipSync(files, { level: 6 })
   await call('shell:shareFile', { name: 'PearNote notes.zip', mime: 'application/zip', base64: toB64(zip) })
@@ -34,13 +36,20 @@ export async function exportAll () {
 
 const TEXT = /\.(md|markdown|txt)$/i
 
+const fileTitle = (name) => String(name || '').replace(/^.*\//, '').replace(TEXT, '').trim()
+const firstLine = (text) => (String(text).split('\n').find((l) => l.trim()) || '').replace(/^#{1,6}\s+/, '').trim()
+// The title a file gets as a note: its file name, else its first line.
+const importTitle = (text, name) => fileTitle(name) || firstLine(text)
+
 // Markdown text as a note's first Yjs state. A file whose first line is not
 // already its title gets the file name as a heading, as Obsidian keeps a
-// note's title only in its file name.
-export function noteState (text, name) {
-  const title = String(name || '').replace(/^.*\//, '').replace(TEXT, '').trim()
-  const first = (String(text).split('\n').find((l) => l.trim()) || '').replace(/^#{1,6}\s+/, '').trim()
-  const md = title && first !== title ? '# ' + title + '\n\n' + text : text
+// note's title only in its file name. [[Title]] (or [[Title|shown text]])
+// becomes a link when ids (title -> note id) has that exact title, and stays
+// text otherwise (wire protocol §5).
+export function noteState (text, name, ids) {
+  const title = fileTitle(name)
+  let md = title && firstLine(text) !== title ? '# ' + title + '\n\n' + text : text
+  if (ids) md = md.replace(/\[\[([^\]|\n]+)(\|[^\]\n]*)?\]\]/g, (m, t) => ids.has(t.trim()) ? '<span data-note-link="' + ids.get(t.trim()) + '"></span>' : m)
   const dom = document.createElement('div')
   dom.innerHTML = marked.parse(md, { gfm: true, async: false })
   const pm = PMDOMParser.fromSchema(getSchema(baseExtensions())).parse(taskify(dom))
@@ -58,9 +67,13 @@ export async function importFiles (files) {
       }
     } else if (TEXT.test(f.name)) texts.push({ name: f.name, text: strFromU8(bytes) })
   }
+  // Every note is made first, so links between the imported files work.
+  const ids = new Map((await call('note:list')).map((n) => [n.title, n.id]))
   for (const t of texts) {
-    const { id } = await call('note:create')
-    await call('note:update', { id, data: toB64(noteState(t.text.replace(/^﻿/, ''), t.name)) })
+    t.text = t.text.replace(/^﻿/, '')
+    t.id = (await call('note:create')).id
+    ids.set(importTitle(t.text, t.name), t.id)
   }
+  for (const t of texts) await call('note:update', { id: t.id, data: toB64(noteState(t.text, t.name, ids)) })
   return texts.length
 }

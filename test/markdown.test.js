@@ -40,3 +40,12 @@ test('export file names: safe, short and unique', async () => {
   assert.equal(fileName('', taken), 'Untitled.md')
   assert.equal(fileName('x'.repeat(200), taken).length, 83)
 })
+
+test('a link to another note goes out as [[Title]], or is dropped when unknown', async () => {
+  const { toMarkdown } = await load()
+  const link = (noteId) => ({ type: 'noteLink', attrs: { noteId } })
+  const doc = { type: 'doc', content: [p(text('See '), link('aa'), text(' and '), link('bb'), text('.'))] }
+  const titles = { aa: 'Garden plan' }
+  assert.equal(toMarkdown(doc, (id) => titles[id]), 'See [[Garden plan]] and .\n')
+  assert.equal(toMarkdown(doc), 'See  and .\n')
+})
