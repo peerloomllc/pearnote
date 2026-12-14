@@ -7,7 +7,9 @@ const { execFileSync } = require('child_process')
 
 const root = path.join(__dirname, '..')
 const host = process.env.BARE_HOST || (process.platform + '-' + process.arch)
-const out = path.join(root, 'dist', 'worklet', 'worklet.bundle')
+// WORKLET_OUT: stage-desktop.js builds another target's bundle straight into
+// the installer's resources, so the dev run's bundle stays this machine's.
+const out = process.env.WORKLET_OUT || path.join(root, 'dist', 'worklet', 'worklet.bundle')
 
 fs.rmSync(path.dirname(out), { recursive: true, force: true })
 execFileSync(process.execPath, [
