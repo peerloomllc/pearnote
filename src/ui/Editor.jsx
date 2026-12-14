@@ -43,7 +43,8 @@ export function noteExtensions (doc) {
 // onLinkPicker({ from, to }) asks for a note to link to, replacing that range
 // (the typed [[, or the selection when the toolbar button is used).
 // onNotice(text) shows a short message (a picture that could not be added).
-export default function Editor ({ id, state, editorRef, onLinkPicker, onNotice, footer }) {
+// editable false: a note shared with you to read only (no toolbar, no edits).
+export default function Editor ({ id, state, editable = true, editorRef, onLinkPicker, onNotice, footer }) {
   const doc = useMemo(() => {
     const d = new Y.Doc()
     Y.applyUpdate(d, fromB64(state), 'remote')
@@ -75,6 +76,7 @@ export default function Editor ({ id, state, editorRef, onLinkPicker, onNotice, 
   }, [doc])
 
   const editor = useEditor({
+    editable,
     extensions: noteExtensions(doc),
     editorProps: {
       attributes: { class: 'note-body', 'aria-label': 'Note' },
@@ -173,13 +175,13 @@ export default function Editor ({ id, state, editorRef, onLinkPicker, onNotice, 
   return (
     <>
       <div className='scroll'><EditorContent editor={editor} />{footer}</div>
-      <div className='toolbar' role='toolbar' aria-label='Formatting'>
+      {editable && <div className='toolbar' role='toolbar' aria-label='Formatting'>
         {tools.map(([label, Icon, active, onClick]) => (
           <button key={label} className={'icon-btn' + (active ? ' on' : '')} aria-label={label} aria-pressed={!!active} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
             <Icon size={22} weight={active ? 'bold' : 'regular'} />
           </button>
         ))}
-      </div>
+      </div>}
     </>
   )
 }

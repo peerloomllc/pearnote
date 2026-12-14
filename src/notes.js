@@ -70,8 +70,8 @@ async function rows (view, prefix) {
 // y/<note>/<writer>/<seq> and a writer's seq only grows, so `marks` (the
 // highest seq applied per writer) says where each writer's new rows start.
 // One seek finds each writer; the rows before its mark are never read.
-async function newRows (view, id, marks) {
-  const prefix = wire.yPrefix(id)
+// A shared note's rows in its note base are y/<writer>/<seq>, read the same way.
+async function newRows (view, prefix, marks) {
   const out = []
   let after = null
   for (;;) {
@@ -91,7 +91,7 @@ const seqKey = (n) => String(n).padStart(12, '0')
 // Each update is tried on a scratch copy first: one that throws is skipped,
 // the same way on every device (wire protocol §2, bad updates). The new rows
 // are tried together first, and one by one only if that throws.
-function applyRows (entry, id, list) {
+function applyRows (entry, id, list, prefix, marks) {
   const updates = list.map((e) => b4a.from(e.value.data, 'base64'))
   const tryOn = (us) => {
     const scratch = new Y.Doc()
@@ -109,9 +109,9 @@ function applyRows (entry, id, list) {
   }
   for (const u of good) Y.applyUpdate(entry.doc, u, 'remote')
   for (const e of list) {
-    const [writer, seq] = e.key.slice(wire.yPrefix(id).length).split('/')
+    const [writer, seq] = e.key.slice(prefix.length).split('/')
     const n = Number(seq)
-    if (!(entry.marks[writer] >= n)) entry.marks[writer] = n
+    if (!(marks[writer] >= n)) marks[writer] = n
     if (e.value.at > entry.updated) entry.updated = e.value.at
   }
 }
@@ -131,37 +131,69 @@ function scheduleSave (ctx, s, id, entry) {
     for (const nid of ids) {
       const e = s.docs.get(nid)
       if (!e) continue
-      ctx.localDb.put(SNAP + nid, { state: b4a.toString(Y.encodeStateAsUpdate(e.doc), 'base64'), marks: e.marks, updated: e.updated, sum: e.sum }).catch(() => {})
+      ctx.localDb.put(SNAP + nid, { state: b4a.toString(Y.encodeStateAsUpdate(e.doc), 'base64'), marks: e.marks, baseMarks: e.baseMarks, updated: e.updated, sum: e.sum }).catch(() => {})
     }
   }, SAVE_DELAY_MS)
   if (typeof s.saveTimer.unref === 'function') s.saveTimer.unref()
 }
 
-// A note's Y.Doc and summary, brought up to date with its new `y/` rows.
+// A note's Y.Doc and summary, brought up to date with its new `y/` rows. A
+// shared note reads its note base and any notebook rows for it too (edits
+// made before sharing, or before this device was added to the note base):
+// merging an update twice changes nothing.
 async function noteDoc (ctx, view, id) {
   const s = stateFor(ctx)
   let entry = s.docs.get(id)
   if (!entry) {
-    entry = { doc: new Y.Doc(), marks: {}, updated: 0, sum: null }
+    entry = { doc: new Y.Doc(), marks: {}, baseMarks: {}, updated: 0, sum: null }
     const snap = (await ctx.localDb.get(SNAP + id).catch(() => null))?.value
     if (snap) {
       try {
         Y.applyUpdate(entry.doc, b4a.from(snap.state, 'base64'), 'remote')
         entry.marks = snap.marks || {}
+        entry.baseMarks = snap.baseMarks || {}
         entry.updated = snap.updated || 0
         entry.sum = snap.sum || null
-      } catch { entry = { doc: new Y.Doc(), marks: {}, updated: 0, sum: null } }
+      } catch { entry = { doc: new Y.Doc(), marks: {}, baseMarks: {}, updated: 0, sum: null } }
     }
     s.docs.set(id, entry)
   }
-  const fresh = await newRows(view, id, entry.marks)
-  if (fresh.length) {
-    applyRows(entry, id, fresh)
+  let changed = false
+  const fresh = await newRows(view, wire.yPrefix(id), entry.marks)
+  if (fresh.length) { applyRows(entry, id, fresh, wire.yPrefix(id), entry.marks); changed = true }
+  const nb = await noteBase(ctx, view, id)
+  if (nb) {
+    const more = await newRows(nb.base.view, 'y/', entry.baseMarks)
+    if (more.length) { applyRows(entry, id, more, 'y/', entry.baseMarks); changed = true }
+  }
+  if (changed) {
     entry.sum = null
     scheduleSave(ctx, s, id, entry)
   }
   if (!entry.sum || !entry.sum.links || !entry.sum.pics) entry.sum = summary(entry.doc)
   return entry
+}
+
+// A shared note's note base, when it is open on this device.
+async function noteBase (ctx, view, id) {
+  const row = (await view.get('shared/' + id))?.value
+  if (!row) return null
+  const base = ctx.bases.get(row.baseId)
+  return base ? { row, base } : null
+}
+
+// Edits this device holds in the notebook for a shared note that its note
+// base lacks (made before sharing reached it, or before it was added) are
+// written to the note base once this device can (wire protocol §9).
+async function replay (ctx, id, entry, nb) {
+  if (!nb.base.writable || nb.row.role === 'viewer') return
+  const key = JSON.stringify(entry.marks)
+  if (entry.replayed === key) return
+  const baseDoc = new Y.Doc()
+  for (const e of await rows(nb.base.view, 'y/')) { try { Y.applyUpdate(baseDoc, b4a.from(e.value.data, 'base64')) } catch {} }
+  const diff = Y.encodeStateAsUpdate(entry.doc, Y.encodeStateVector(baseDoc))
+  if (diff.length > 2) await ctx.append(nb.row.baseId, { type: 'y', data: b4a.toString(diff, 'base64'), at: Date.now(), v: wire.WIRE_VERSION })
+  entry.replayed = key
 }
 
 // The note's text as blocks (paragraphs, headings, list items), in order.
@@ -216,8 +248,10 @@ async function purge (ctx, id) {
 }
 
 // Notes trashed more than 30 days ago (by this device's clock) are purged.
+// Shared notes stay: leaving a note comes in a later step.
 async function sweepTrash (ctx, view, now) {
   for (const e of await rows(view, 'trash/')) {
+    if (await view.get('shared/' + e.key.slice('trash/'.length))) continue
     if (now - e.value.at > TRASH_DAYS * DAY) await purge(ctx, e.key.slice('trash/'.length))
   }
 }
@@ -233,6 +267,7 @@ const methods = {
     await move.followMove(ctx, module.exports.own).catch(() => {})
     const { groupId, base } = await notebook(ctx)
     await base.update()
+    await require('./share').ensureShared(ctx, base.view).catch(() => {})
     await sweepTrash(ctx, base.view, Date.now())
     const pics = []
     const query = String(q || '').trim().toLowerCase()
@@ -244,11 +279,14 @@ const methods = {
       const tags = await tagsOf(base.view, id)
       if (tag && !tags.includes(tag)) continue
       const entry = await noteDoc(ctx, base.view, id)
+      const nb = await noteBase(ctx, base.view, id)
+      if (nb) await replay(ctx, id, entry, nb).catch(() => {})
       const sum = entry.sum
       pics.push(...sum.pics)
       if (query && !sum.text.toLowerCase().includes(query)) continue
       const pinned = !!(await base.view.get('pin/' + id))?.value?.on
-      out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), pinned, tags, trashedAt: trashed ? trashed.at : null })
+      const shared = (await base.view.get('shared/' + id))?.value
+      out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), pinned, tags, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null })
     }
     out.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated))
     // Every own device keeps every picture, for offline use (wire protocol §6).
@@ -283,13 +321,20 @@ const methods = {
     const { base } = await notebook(ctx)
     if (!(await base.view.get(wire.noteKey(id)))) throw new Error('no such note')
     const entry = await noteDoc(ctx, base.view, id)
-    return { id, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64') }
+    const shared = (await base.view.get('shared/' + id))?.value
+    return { id, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64'), shared: shared ? shared.role : null, editable: !shared || shared.role !== 'viewer' }
   },
 
   // { id, data }: one Yjs update (base64) from the editor.
   'note:update': async ({ id, data }, ctx) => {
     if (!wire.isId(id) || typeof data !== 'string' || !data) throw new Error('bad update')
-    await append(ctx, { type: 'y', note: id, data, at: Date.now() })
+    const { base } = await notebook(ctx)
+    const nb = await noteBase(ctx, base.view, id)
+    if (nb && nb.row.role === 'viewer') throw new Error('You can view this note but not edit it')
+    // Until this device is added to the note base, edits wait in the
+    // notebook; replay() carries them over.
+    if (nb && nb.base.writable) await ctx.append(nb.row.baseId, { type: 'y', data, at: Date.now(), v: wire.WIRE_VERSION })
+    else await append(ctx, { type: 'y', note: id, data, at: Date.now() })
     return { ok: true }
   },
 
@@ -342,5 +387,5 @@ async function useNotebook (ctx, groupId, { keepOld = false } = {}) {
 }
 
 module.exports = methods
-module.exports.own = { notebookId, hasNotes, useNotebook, notebook }
+module.exports.own = { notebookId, hasNotes, useNotebook, notebook, append, noteDoc }
 module.exports._internal = { blocks, links, summary, TRASH_DAYS }

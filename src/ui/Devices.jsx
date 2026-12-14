@@ -9,7 +9,7 @@ import jsQR from 'jsqr'
 import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 
-function QrImage ({ text, size = 220 }) {
+export function QrImage ({ text, size = 220 }) {
   const [url, setUrl] = useState(null)
   useEffect(() => {
     let alive = true
@@ -25,7 +25,7 @@ function QrImage ({ text, size = 220 }) {
 }
 
 // Full-screen camera, read on the device with jsQR. Nothing is recorded.
-function Scanner ({ onClose, onDecode }) {
+export function Scanner ({ onClose, onDecode }) {
   const videoRef = useRef(null)
   const [error, setError] = useState(null)
   useEffect(() => {
@@ -80,7 +80,7 @@ function Scanner ({ onClose, onDecode }) {
   )
 }
 
-function Sheet ({ title, onClose, children }) {
+export function Sheet ({ title, onClose, children }) {
   return (
     <div className='scrim' onClick={onClose}>
       <div className='sheet' role='dialog' aria-label={title} onClick={(e) => e.stopPropagation()}>

@@ -2,7 +2,7 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor from './Editor.jsx'
@@ -10,6 +10,7 @@ import { markdownOf, exportAll, importFiles } from './transfer.js'
 import DevicesScreen from './Devices.jsx'
 import { setOpener, titleOf } from './noteLink.js'
 import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
+import { ShareSheet, JoinSheet } from './Share.jsx'
 
 const when = (ms) => {
   const d = new Date(ms)
@@ -54,6 +55,7 @@ function NoteCard ({ note, tags, onOpen, current }) {
       {note.snippet && <div className='card-snippet'>{note.snippet}</div>}
       <div className='card-meta'>
         <span>{when(note.updated)}</span>
+        {note.shared && <span className='row' aria-label='Shared'><Users size={16} /></span>}
         {named.map((t) => <span key={t.id} className='row'><span className='dot' style={{ background: TAG_COLOURS[t.colour] || TAG_COLOURS.grey }} /> {t.name}</span>)}
       </div>
     </button>
@@ -112,13 +114,14 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   )
 }
 
-function ListMenu ({ onTrash, onTags, onDevices, onComputer, onExport, onImport, onClose }) {
+function ListMenu ({ onTrash, onTags, onDevices, onComputer, onExport, onImport, onJoin, onClose }) {
   const [theme, setThemeChoice] = useState(loadTheme())
   const pick = (t) => { setTheme(t); setThemeChoice(t) }
   return (
     <Sheet title='PearNote' onClose={onClose}>
       <button className='menu-item' onClick={onTags}><Tag size={22} /> Tags</button>
       <button className='menu-item' onClick={onTrash}><Trash size={22} /> Trash</button>
+      <button className='menu-item' onClick={onJoin}><Link size={22} /> Open a shared note</button>
       <button className='menu-item' onClick={onDevices}><Devices size={22} /> Your devices</button>
       {isDesktop() && <button className='menu-item' onClick={onComputer}><Desktop size={22} /> This computer</button>}
       <button className='menu-item' onClick={onExport}><Export size={22} /> Export all notes</button>
@@ -190,7 +193,8 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
         ))}
       </div>
       <button className='fab' onClick={onNew}><Plus size={22} weight='bold' /> New note</button>
-      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onDevices={() => { setMenu(null); onDevices() }} onComputer={() => setMenu('computer')} onExport={doExport} onImport={doImport} />}
+      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onDevices={() => { setMenu(null); onDevices() }} onComputer={() => setMenu('computer')} onExport={doExport} onImport={doImport} onJoin={() => setMenu('join')} />}
+      {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
       {menu === 'computer' && <Sheet title='This computer' onClose={() => setMenu(null)}><ThisComputer /></Sheet>}
     </div>
@@ -218,12 +222,13 @@ function LinkPicker ({ id, onPick, onClose }) {
 // onClose leaves the note after it moves to the trash.
 function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   const [state, setState] = useState(null)
+  const [editable, setEditable] = useState(true)
   const [meta, setMeta] = useState(null)
   const [sheet, setSheet] = useState(null)
   const [error, setError] = useState(null)
   const { tags, reload: reloadTags } = useTags()
   const editorRef = useRef(null)
-  useEffect(() => { call('note:open', { id }).then((r) => setState(r.state)).catch((e) => setError(e.message)) }, [id])
+  useEffect(() => { call('note:open', { id }).then((r) => { setEditable(r.editable !== false); setState(r.state) }).catch((e) => setError(e.message)) }, [id])
   const loadMeta = useCallback(() => { call('note:list').then((all) => setMeta(all.find((n) => n.id === id) || null)).catch(() => {}) }, [id])
   useEffect(() => { loadMeta(); return on('group:updated', loadMeta) }, [loadMeta])
 
@@ -253,16 +258,19 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}
       {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
-      {state && <Editor id={id} state={state} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={backlinks.length > 0 && (
+      {!editable && <p className='muted' style={{ margin: '0 16px', textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 14 }}>Shared with you to read. You can't edit it.</p>}
+      {state && <Editor id={id} state={state} editable={editable} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={backlinks.length > 0 && (
         <div className='backlinks'>
           <div className='section'>Linked from</div>
           {backlinks.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
         </div>
       )} />}
       {linkAt && <LinkPicker id={id} onClose={() => setLinkAt(null)} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
+      {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} onClose={() => setSheet(null)} onShared={loadMeta} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)}>
+          <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared ? 'Shared with others' : 'Share with someone'}</button>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
           <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose() }}><Trash size={22} /> Move to trash</button>
         </Sheet>

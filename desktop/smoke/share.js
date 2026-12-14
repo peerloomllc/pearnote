@@ -1,0 +1,38 @@
+// Smoke test part "share": share a note, make Can edit and Can view links
+// (QR and link shown), the People list, the shared mark in the list, and
+// Open a shared note refusing a link that is not one.
+
+module.exports = async function share (t) {
+  const { js, step, waitFor, click, type, newNote } = t
+
+  await newNote('Trip plan\nday one')
+  await click('More')
+  await click('Share with someone')
+  await click('Share this note')
+  await waitFor('shared', "[...document.querySelectorAll('.sheet button')].some((b) => b.textContent === 'Can edit')", 30000)
+  await waitFor('shared mark in the list', "!!document.querySelector('.pane-list .card [aria-label=\"Shared\"]')")
+  step('share')
+
+  await click('Can edit')
+  await waitFor('invite QR', "!!document.querySelector('.sheet img[src^=\"data:image/svg+xml\"]') && document.querySelector('.sheet').textContent.includes('https://peerloomllc.com/note/join#')", 30000)
+  if (!await js("document.querySelector('.sheet').textContent.includes('can edit the note')")) throw new Error('editor link text missing')
+  await click('Done')
+  await click('Can view')
+  await waitFor('viewer link', "document.querySelector('.sheet') && document.querySelector('.sheet').textContent.includes('can read the note')", 30000)
+  await click('Done')
+  step('invite links')
+
+  await waitFor('people list', "(() => { const s = document.querySelector('.sheet'); return !!s && s.textContent.includes('People') && s.textContent.includes('You') && s.textContent.includes('Owner') })()")
+  await js("document.querySelector('.scrim').click()")
+  step('people')
+
+  await click('Menu')
+  await click('Open a shared note')
+  await js("document.querySelector('.sheet textarea').focus()")
+  await type('hello')
+  await click('Open')
+  await waitFor('bad link refused', "document.querySelector('.sheet').textContent.includes('not a PearNote invite link')")
+  await click('Cancel')
+  step('open a shared note')
+  return true
+}

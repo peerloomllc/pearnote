@@ -1,5 +1,5 @@
 // PearNote Bare worklet entry. The P2P plumbing lives in @peerloom/core; this
-// wires the notebook's apply rules (src/notebookWire.js) and the note methods
+// wires the apply rules (src/noteWire.js: note bases, else src/notebookWire.js) and the note methods
 // (src/notes.js) into the engine and starts the IPC loop. The RN shell sends
 // { id, method, args } over BareKit IPC.
 
@@ -8,10 +8,11 @@
 require('./hypercoreSnapshotPatch').applySnapshotFlushFix(require('hypercore/lib/session-state'))
 
 const { createGroupEngine } = require('@peerloom/core/engine')
-const { applyNotebookOp } = require('./notebookWire')
+const noteWire = require('./noteWire')
 const notes = require('./notes')
 const devices = require('./devices')
 const pictures = require('./pictures')
+const share = require('./share')
 
 // Bare aborts the whole worklet on an unhandled rejection or uncaught
 // exception. Log it and keep going (PearList, 2026-07-30).
@@ -36,8 +37,10 @@ try {
 const engine = createGroupEngine({
   mark,
   appId: 'pearnote',
-  applyOps: applyNotebookOp,
-  methods: { ...notes, ...devices.methods, ...pictures.methods },
+  applyOps: noteWire.applyOps,
+  mintAddWriter: noteWire.mintAddWriter,
+  authorizeWriter: noteWire.authorizeWriter,
+  methods: { ...notes, ...devices.methods, ...pictures.methods, ...share.methods },
 })
 
 engine.start()
