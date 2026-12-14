@@ -6,7 +6,8 @@ node_modules/
 .DS_Store
 *.log
 dist/
-build/
+/build/
+desktop/build/resources/
 .expo/
 /android/
 /ios/

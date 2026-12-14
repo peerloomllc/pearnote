@@ -6,14 +6,107 @@
   "license": "MIT",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
   },
   "devDependencies": {
-    "electron": "^44.5.1"
+    "electron": "^44.5.1",
+    "electron-builder": "^26.15.3"
   },
   "author": {
     "name": "PeerLoom LLC",
     "email": "support@peerloomllc.com"
   },
-  "homepage": "https://github.com/peerloomllc/pearnote"
+  "homepage": "https://github.com/peerloomllc/pearnote",
+  "build": {
+    "appId": "com.peerloomllc.pearnote",
+    "productName": "PearNote",
+    "copyright": "Copyright 2026 PeerLoom LLC",
+    "afterPack": "build/afterPack.js",
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "worklet.js",
+      "paths.js",
+      "smoke-run.js",
+      "package.json",
+      "build/icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "build/resources",
+        "to": "."
+      }
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "artifactName": "PearNote-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": true,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "PearNote connects directly to your own devices on your network to keep your notes in sync.",
+        "NSCameraUsageDescription": "PearNote uses the camera to scan the code that links your devices."
+      }
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "pearnote-desktop"
+        }
+      },
+      "icon": "build/icon.png",
+      "artifactName": "pearnote-${version}-linux-${arch}.${ext}",
+      "synopsis": "Private notes on all your devices",
+      "description": "Private notes on all your phones and computers, synced device to device. No account, no server."
+    },
+    "deb": {
+      "packageName": "pearnote",
+      "afterInstall": "build/deb-postinst.sh",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2",
+        "libgbm1",
+        "libatomic1"
+      ]
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "artifactName": "PearNote-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true
+    }
+  }
 }

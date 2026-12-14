@@ -13,8 +13,11 @@ const { resolvePaths } = require('./paths')
 // there too, so it runs beside an installed PearNote.
 if (process.env.PEARNOTE_DATA) app.setPath('userData', path.join(process.env.PEARNOTE_DATA, 'electron'))
 
+// The packaged check (desktop/smoke-run.js): hidden window, own data folder.
+const SMOKE = !!process.env.PEARNOTE_SMOKE
+
 // One running copy per data folder: the worklet holds a lock on its store.
-if (!app.requestSingleInstanceLock()) app.exit(0)
+if (!SMOKE && !app.requestSingleInstanceLock()) app.exit(0)
 
 const paths = resolvePaths({ packaged: app.isPackaged, resourcesPath: process.resourcesPath })
 const dataDir = process.env.PEARNOTE_DATA || path.join(app.getPath('userData'), 'data')
@@ -153,6 +156,7 @@ function createWindow () {
     minWidth: 360,
     minHeight: 480,
     title: 'PearNote',
+    show: !SMOKE,
     icon: paths.icon,
     backgroundColor: BG[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'],
     autoHideMenuBar: true,
@@ -174,6 +178,7 @@ function createWindow () {
   })
   win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward' && canBack) emitEvent('back') })
   win.loadFile(paths.ui)
+  if (SMOKE) require('./smoke-run').run({ app, win, worklet: () => worklet })
   win.on('closed', () => { win = null })
 }
 

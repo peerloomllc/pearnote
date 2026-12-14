@@ -5,14 +5,14 @@
 // browser preview.
 
 import { build } from 'esbuild'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 // app.json is the release version of record (it drives the store builds); the
 // About footer is stamped from it here so the two can't drift.
 const { expo: { version } } = JSON.parse(readFileSync('app.json', 'utf8'))
 if (!version) throw new Error('app.json has no expo.version to stamp into the UI')
 
-await build({
+const result = await build({
   entryPoints: ['src/ui/main.jsx'],
   bundle: true,
   format: 'iife',
@@ -23,7 +23,12 @@ await build({
   },
   outfile: 'assets/app-ui.bundle',
   legalComments: 'none',
+  minify: process.argv.includes('--minify'),
+  metafile: true,
 })
+// What went into the UI, for the desktop app's third-party notices.
+mkdirSync('dist', { recursive: true })
+writeFileSync('dist/ui-meta.json', JSON.stringify(result.metafile))
 
 const js = readFileSync('assets/app-ui.bundle', 'utf8').replace(/<\/script>/g, '<\\/script>')
 const html = `<!DOCTYPE html>
