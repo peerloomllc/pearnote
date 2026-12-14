@@ -28,6 +28,10 @@ iOS (`app/index.tsx`, `app/+native-intent.tsx`, the website's app link
 files); the website page forwards to `pearnote://join` otherwise, which an
 installed desktop app takes (`desktop/main.js`; a dev run takes one on the
 command line).
+`scripts/ios-dev-install.sh` builds for the iPhone SE plugged into the Mac
+Mini, signed with the App Store Connect key (`ASC_KEY_ID`, `ASC_ISSUER_ID`) so
+the App ID keeps Associated Domains; `scripts/ios-sim.sh` builds for the
+Simulator.
 
 ## Seeder and relay
 
