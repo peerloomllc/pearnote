@@ -25,6 +25,7 @@ async function stateFor (ctx, doc, fromId, toId) {
   return Y.encodeStateAsUpdate(scratch)
 }
 const devices = () => require('./devices')
+const seeders = () => require('./seeders')
 
 // The person's identity key pair (the recovery phrase's), from device-link.
 async function identity (ctx) {
@@ -87,6 +88,8 @@ async function ensureShared (ctx, view) {
     row = await followRole(ctx, id, row)
     if (row.role === 'viewer') continue
     const base = ctx.bases.get(row.baseId)
+    // List this person's seeders on the note base (wire protocol §10).
+    if (base) await seeders().listOnBase(ctx, row.baseId, base, await seeders().ownSeeders(ctx), true).catch(() => {})
     if (!base || base.writable) continue
     const last = s.deviceSent.get(row.baseId)
     if (last && Date.now() - last < DEVICE_RESEND_MS) continue
@@ -116,6 +119,7 @@ async function followMove (ctx, id, row) {
     ? w.unsealFrom(moved.sealed[me], ident)
     : (moved.sealed && moved.sealed[dev] ? w.unsealFrom(moved.sealed[dev], ctx.identity) : null)
   const notes = notesOwn()
+  seeders().dropBase(ctx, row.bootstrap).catch(() => {})
   if (!target) {
     const next = { ...row, role: 'removed' }
     await notes.append(ctx, { type: 'shared', note: id, ...next })
@@ -230,6 +234,7 @@ async function moveNote (ctx, id, keep) {
   const recipients = others.flatMap((m) => rekeys.has(m.identity) ? rekeys.get(m.identity).devices : [m.identity])
   await ctx.append(row.baseId, w.moveOp({ baseId: row.baseId, owner: ident, target, recipients }))
   await notes.append(ctx, { type: 'shared', note: id, baseId: g.groupId, topicKey: rec.groupKey, bootstrap: rec.bootstrap, encryptionKey: rec.encryptionKey, role: 'owner' })
+  seeders().dropBase(ctx, row.bootstrap).catch(() => {})
   return { baseId: g.groupId }
 }
 
@@ -363,6 +368,7 @@ const methods = {
       }
     }
     await notes.purge(ctx, id)
+    seeders().dropBase(ctx, row.bootstrap).catch(() => {})
     if (base) {
       await ctx.localDb.del('groups:joined:' + row.baseId).catch(() => {})
       try { await ctx.destroyGroup(row.baseId) } catch {}
@@ -383,4 +389,4 @@ const methods = {
   }
 }
 
-module.exports = { methods, ensureShared, sharedRow, moveOwnedNotes, requestRekeys }
+module.exports = { methods, ensureShared, sharedRow, moveOwnedNotes, requestRekeys, identity }

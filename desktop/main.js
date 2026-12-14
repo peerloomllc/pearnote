@@ -184,7 +184,9 @@ async function startWorklet () {
 
 // The same limits as the phone shell.
 const SLOW = new Set(['init', 'notebook:status', 'device:startPairing', 'device:consumePairLink', 'device:remove', 'restore:answer'])
-const timeoutFor = (method) => method === 'device:restore' ? 240000 : SLOW.has(method) ? 120000 : 20000
+// Pairing with a seeder waits up to its 5-minute pairing window (core's
+// PAIR_WINDOW_MS), as in PearCare.
+const timeoutFor = (method) => method === 'seeder:pair' ? 330000 : method === 'device:restore' ? 240000 : SLOW.has(method) ? 120000 : 20000
 
 const safeName = (name) => String(name || 'PearNote').replace(/[\\/:*?"<>|]/g, ' ')
 const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }

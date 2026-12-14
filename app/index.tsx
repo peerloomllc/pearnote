@@ -69,10 +69,13 @@ const IPC_TIMEOUT_SLOW_MS = 120_000
 const SLOW_METHODS = new Set(['init', 'notebook:status', 'device:startPairing', 'device:consumePairLink', 'device:remove', 'restore:answer'])
 // Restoring waits for the person to tap Allow on another device, then links.
 const IPC_TIMEOUT_RESTORE_MS = 240_000
+// Pairing with a seeder waits up to its 5-minute pairing window (core's
+// PAIR_WINDOW_MS), as in PearCare.
+const IPC_TIMEOUT_PAIR_MS = 330_000
 function callRaw (method: string, args: any = {}): Promise<any> {
   return new Promise((resolve) => {
     const id = _nextId++
-    const ms = method === 'device:restore' ? IPC_TIMEOUT_RESTORE_MS : SLOW_METHODS.has(method) ? IPC_TIMEOUT_SLOW_MS : IPC_TIMEOUT_MS
+    const ms = method === 'seeder:pair' ? IPC_TIMEOUT_PAIR_MS : method === 'device:restore' ? IPC_TIMEOUT_RESTORE_MS : SLOW_METHODS.has(method) ? IPC_TIMEOUT_SLOW_MS : IPC_TIMEOUT_MS
     const timer = setTimeout(() => {
       if (!_pending.delete(id)) return
       resolve({ id, error: `the engine did not answer ${method} within ${Math.round(ms / 1000)}s` })

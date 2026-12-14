@@ -347,6 +347,17 @@ async function applyNoteOp (op, { view, base, groupId, node }) {
     return
   }
 
+  // A member's own seeder (wire protocol §10), so the others fetch from it
+  // too. Only the member who listed one can take it off.
+  if (op.type === 'seeder') {
+    if (!HEX64.test(op.seederKey || '') || typeof op.on !== 'boolean') return
+    const actor = await actorOf(view, node)
+    if (!actor || !writes(actor.role)) return
+    const had = await get(view, 'seeder/' + op.seederKey)
+    if (op.on) { if (!had) await view.put('seeder/' + op.seederKey, { addedBy: actor.identity }) } else if (had && had.addedBy === actor.identity) await view.del('seeder/' + op.seederKey)
+    return
+  }
+
   if (op.type === 'move') {
     const mv = op.move
     if (!signedBy(mv, 'by', P.move, baseId) || mv.by !== note.owner) return
@@ -387,7 +398,10 @@ async function mintAddWriter (writerKey, { base }) {
 }
 async function authorizeWriter (op, { view }) { return !(await isNoteBase(view)) }
 
+const seederOp = (seederKey, on) => ({ type: 'seeder', seederKey, on, v: WIRE_VERSION })
+
 module.exports = {
+  seederOp,
   P,
   INVITE_HOURS,
   inviteKeyPair,

@@ -27,6 +27,16 @@ sharing and moving store them again there. A tapped
 iOS (`app/index.tsx`, `app/+native-intent.tsx`, the website's app link
 files); the website page forwards to `pearnote://join` otherwise.
 
+## Seeder and relay
+
+Menu > Connection. **Connect anywhere** sends the locked data through the
+PeerLoom relay when two devices cannot reach each other directly; on by
+default. **Seeder** pairs a PeerLoom Seeder by its code or link. It then keeps
+a locked copy of the notebook, every shared note and their pictures, for all
+the person's devices (`src/seeders.js`; wire protocol §10 and its "seeder and
+relay, as built" amendment). `test/seeder.test.js` runs the real seeder from
+`../peerloom-seeder` when it is checked out there.
+
 ## Desktop
 
 The desktop app is Electron (`desktop/`), running the same worklet and UI as
