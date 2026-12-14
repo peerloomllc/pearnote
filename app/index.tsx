@@ -3,7 +3,7 @@
 // PearCare's shell to what slice 1 needs: no reminders, links or phrase yet.
 
 import { useEffect, useRef, useState } from 'react'
-import { View, Platform, StatusBar, BackHandler, Share, Appearance, KeyboardAvoidingView } from 'react-native'
+import { View, Platform, StatusBar, BackHandler, Share, Appearance, KeyboardAvoidingView, PermissionsAndroid } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Worklet } from 'react-native-bare-kit'
@@ -13,6 +13,28 @@ import * as FileSystem from 'expo-file-system/legacy'
 import * as Haptics from 'expo-haptics'
 import * as Sharing from 'expo-sharing'
 import * as DocumentPicker from 'expo-document-picker'
+import * as SecureStore from 'expo-secure-store'
+
+// The recovery phrase lives in the OS keystore, as in PearCare: handed to the
+// worklet at boot, and written here when the worklet makes or receives one.
+// A read that fails is reported as unreadable, so the worklet does not mint a
+// replacement identity.
+const MNEMONIC_STORE_KEY = 'pearnote.deviceLink.mnemonic'
+async function loadStoredMnemonic (): Promise<{ readable: boolean, mnemonic: string | null }> {
+  try {
+    return { readable: true, mnemonic: await SecureStore.getItemAsync(MNEMONIC_STORE_KEY) }
+  } catch (e: any) {
+    console.warn('[pearnote] recovery phrase not readable: ' + (e?.message ?? String(e)))
+    return { readable: false, mnemonic: null }
+  }
+}
+async function storeMnemonic (mnemonic: string) {
+  try {
+    await SecureStore.setItemAsync(MNEMONIC_STORE_KEY, mnemonic, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY })
+  } catch (e: any) {
+    console.warn('[pearnote] recovery phrase not stored: ' + (e?.message ?? String(e)))
+  }
+}
 
 const BG = { light: '#f7f6f1', dark: '#151813' } as const
 type Theme = keyof typeof BG
@@ -43,7 +65,7 @@ function sendToWorklet (msg: any) {
 // of a screen that never loads.
 const IPC_TIMEOUT_MS = 20_000
 const IPC_TIMEOUT_SLOW_MS = 120_000
-const SLOW_METHODS = new Set(['init', 'notebook:status'])
+const SLOW_METHODS = new Set(['init', 'notebook:status', 'device:startPairing', 'device:consumePairLink'])
 function callRaw (method: string, args: any = {}): Promise<any> {
   return new Promise((resolve) => {
     const id = _nextId++
@@ -86,13 +108,22 @@ async function startWorkletOnce (): Promise<string | null> {
       if (!line) continue
       try {
         const msg = JSON.parse(line)
-        if (msg.id != null && _pending.has(msg.id)) { _pending.get(msg.id)!(msg); _pending.delete(msg.id) } else if (msg.event) emitEvent(msg.event, msg.data)
+        if (msg.id != null && _pending.has(msg.id)) { _pending.get(msg.id)!(msg); _pending.delete(msg.id) }
+        // Never forwarded to the WebView.
+        else if (msg.event === 'deviceLink:mnemonic') { if (typeof msg.data?.mnemonic === 'string') storeMnemonic(msg.data.mnemonic) }
+        else if (msg.event) emitEvent(msg.event, msg.data)
       } catch {}
     }
   })
 
   const dataDir = FileSystem.documentDirectory!.replace(/^file:\/\//, '').replace(/\/$/, '')
   const initRes = await callRaw('init', { dataDir })
+  try {
+    const stored = await loadStoredMnemonic()
+    await callRaw('device:provisionMnemonic', { mnemonic: stored.mnemonic, storeReadable: stored.readable })
+  } catch (e: any) {
+    console.warn('[pearnote] recovery phrase not provisioned: ' + (e?.message ?? String(e)))
+  }
   return initRes?.error ? `dataDir=${dataDir}\n${String(initRes.error)}` : null
 }
 
@@ -177,6 +208,16 @@ export default function Shell () {
           } catch {}
           return reply(id, { ok: true })
         }
+        // The QR scanner uses the WebView's camera. Android needs the app's
+        // CAMERA permission first; on iOS the WebView asks itself.
+        case 'shell:camera:allow': {
+          if (Platform.OS !== 'android') return reply(id, { granted: true })
+          try {
+            const perm = PermissionsAndroid.PERMISSIONS.CAMERA
+            if (await PermissionsAndroid.check(perm)) return reply(id, { granted: true })
+            return reply(id, { granted: (await PermissionsAndroid.request(perm)) === PermissionsAndroid.RESULTS.GRANTED })
+          } catch { return reply(id, { granted: false }) }
+        }
         case 'shell:canBack':
           canBackRef.current = !!args?.can
           return reply(id, { ok: true })
@@ -233,6 +274,8 @@ export default function Shell () {
         domStorageEnabled
         webviewDebuggingEnabled={__DEV__}
         hideKeyboardAccessoryView
+        allowsInlineMediaPlayback
+        mediaCapturePermissionGrantType='grant'
         automaticallyAdjustContentInsets={false}
         contentInsetAdjustmentBehavior='never'
       />

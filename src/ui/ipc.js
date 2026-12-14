@@ -21,7 +21,7 @@ if (typeof window !== 'undefined') {
 
 const CALL_TIMEOUT_MS = 30_000
 // These wait on a system screen (the file picker, the share sheet).
-const UNBOUNDED = new Set(['shell:pickFiles', 'shell:shareFile', 'shell:share'])
+const UNBOUNDED = new Set(['shell:pickFiles', 'shell:shareFile', 'shell:share', 'device:consumePairLink'])
 
 export function call (method, args) {
   if (typeof window === 'undefined' || !window.ReactNativeWebView) return Promise.reject(new Error('not running inside the app'))

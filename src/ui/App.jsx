@@ -2,11 +2,12 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor from './Editor.jsx'
 import { markdownOf, exportAll, importFiles } from './transfer.js'
+import DevicesScreen from './Devices.jsx'
 
 const when = (ms) => {
   const d = new Date(ms)
@@ -109,13 +110,14 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   )
 }
 
-function ListMenu ({ onTrash, onTags, onExport, onImport, onClose }) {
+function ListMenu ({ onTrash, onTags, onDevices, onExport, onImport, onClose }) {
   const [theme, setThemeChoice] = useState(loadTheme())
   const pick = (t) => { setTheme(t); setThemeChoice(t) }
   return (
     <Sheet title='PearNote' onClose={onClose}>
       <button className='menu-item' onClick={onTags}><Tag size={22} /> Tags</button>
       <button className='menu-item' onClick={onTrash}><Trash size={22} /> Trash</button>
+      <button className='menu-item' onClick={onDevices}><Devices size={22} /> Your devices</button>
       <button className='menu-item' onClick={onExport}><Export size={22} /> Export all notes</button>
       <button className='menu-item' onClick={onImport}><DownloadSimple size={22} /> Import Markdown notes</button>
       <div className='btn-pair'>
@@ -127,7 +129,7 @@ function ListMenu ({ onTrash, onTags, onExport, onImport, onClose }) {
   )
 }
 
-function NotesList ({ onOpen, onNew, onTrash }) {
+function NotesList ({ onOpen, onNew, onTrash, onDevices }) {
   const [q, setQ] = useState('')
   const [tag, setTag] = useState(null)
   const [menu, setMenu] = useState(null)
@@ -177,7 +179,7 @@ function NotesList ({ onOpen, onNew, onTrash }) {
         {notes && notes.map((n) => <NoteCard key={n.id} note={n} tags={tags} onOpen={() => onOpen(n.id)} />)}
       </div>
       <button className='fab' onClick={onNew}><Plus size={22} weight='bold' /> New note</button>
-      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onExport={doExport} onImport={doImport} />}
+      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onDevices={() => { setMenu(null); onDevices() }} onExport={doExport} onImport={doImport} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
     </div>
   )
@@ -269,5 +271,6 @@ export default function App () {
   const newNote = async () => { const { id } = await call('note:create'); setScreen({ name: 'note', id }) }
   if (screen.name === 'note') return <NoteScreen key={screen.id} id={screen.id} onBack={() => setScreen({ name: 'list' })} />
   if (screen.name === 'trash') return <TrashScreen onBack={() => setScreen({ name: 'list' })} />
-  return <NotesList onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} />
+  if (screen.name === 'devices') return <DevicesScreen onBack={() => setScreen({ name: 'list' })} onLinked={() => setScreen({ name: 'list' })} />
+  return <NotesList onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onDevices={() => setScreen({ name: 'devices' })} />
 }

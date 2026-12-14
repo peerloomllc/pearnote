@@ -41,7 +41,7 @@ ssh "$MAC_MINI" "bash -lc '
   PATH=\"\$XCODE_PATH\" xcodebuild -workspace PearNote.xcworkspace -scheme PearNote \
     -configuration Release -sdk iphonesimulator \
     -destination \"platform=iOS Simulator,name=$SIM_NAME\" \
-    -derivedDataPath /tmp/PearNote-sim CODE_SIGNING_ALLOWED=NO build 2>&1 \
+    -derivedDataPath /tmp/PearNote-sim CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build 2>&1 \
     | grep -E \"^error:|BUILD FAILED|BUILD SUCCEEDED\" || true
   APP=/tmp/PearNote-sim/Build/Products/Release-iphonesimulator/PearNote.app
   test -d \$APP
