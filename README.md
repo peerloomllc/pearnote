@@ -1,100 +1,100 @@
-# PearNote
+# 🍐📝 PearNote
 
-Private notes on all your phones and computers. No account, no server, no
-ads and no tracking. Share a note only if you want to.
+**Private notes for Android, iOS and desktop.**
 
-Planning stage. See `PLAN.md`.
+PearNote is a notes app for quick writing: many small notes, fast search, checklists and tags. Your notes stay on your own phones and computers and go straight between them. There is no account, no server and no ads. Share a single note with someone only if you want to.
 
-## Sharing one note
+Part of the [PeerLoom](https://peerloomllc.com) suite of account-free, peer-to-peer apps.
 
-A note's More menu has Share with someone (wire protocol §9, amendment
-"sharing one note, as built"). Sharing moves the note into a note base of its
-own (`src/noteWire.js` for its rules, `src/share.js` for the methods); the
-notebook keeps a `shared/` row with its keys, so all your devices get it.
-Invites are single-use links for 24 hours, Can edit or Can view; the other
-person pastes or scans one in Open a shared note, and `src/join.js` runs the
-`pearnote/join/1` handshake that hands over the key. Your other devices add
-themselves to the note base when they next come online; until then their
-edits wait in the notebook and are copied over. In the Share sheet the owner
-taps a person to make them Can view or Can edit, or to remove them, and can
-Stop sharing; anyone else can Leave this note (amendment "people on a shared
-note, as built"). Removing someone or stopping moves the note to new keys the
-removed people do not get; they keep a read-only copy. Removing one of your
-devices moves every note you shared the same way. A shared note's pictures
-live under its own base (wire protocol §6), so everyone in it can open them;
-sharing and moving store them again there. A tapped
-`https://peerloomllc.com/note/join#...` link opens the app on Android and
-iOS (`app/index.tsx`, `app/+native-intent.tsx`, the website's app link
-files); the website page forwards to `pearnote://join` otherwise, which an
-installed desktop app takes (`desktop/main.js`; a dev run takes one on the
-command line).
-`scripts/ios-dev-install.sh` builds for the iPhone SE plugged into the Mac
-Mini, signed with the App Store Connect key (`ASC_KEY_ID`, `ASC_ISSUER_ID`) so
-the App ID keeps Associated Domains; `scripts/ios-sim.sh` builds for the
-Simulator.
+---
 
-## Seeder and relay
+## Download
 
-Menu > Connection. **Connect anywhere** sends the locked data through the
-PeerLoom relay when two devices cannot reach each other directly; on by
-default. **Seeder** pairs a PeerLoom Seeder by its code or link. It then keeps
-a locked copy of the notebook, every shared note and their pictures, for all
-the person's devices (`src/seeders.js`; wire protocol §10 and its "seeder and
-relay, as built" amendment). Each device with a seeder also keeps the
-notebook's keys there, sealed with the 12 words, so "Use my 12 words" brings
-the notes back with no other device online (`src/keyring.js`,
-`src/restoring.js`, `proposals/2026-12-14-restore-from-seeder.md`). Removing a
-device turns that off. `test/seeder.test.js` runs the real seeder from
-`../peerloom-seeder` when it is checked out there.
+Coming soon for Android, iOS, Windows, macOS and Linux. Releases will appear on [GitHub Releases](../../releases).
 
-## Desktop
+---
 
-The desktop app is Electron (`desktop/`), running the same worklet and UI as
-the phones. Install it once with `npm install --prefix desktop`, then
-`npm run desktop` builds the UI and worklet and opens it, with data in
-`~/.pearnote-dev` (`PEARNOTE_DATA` to change). The recovery phrase is kept
-in Electron's folder, encrypted with the system keystore where there is one.
+## Features
 
-`npm run smoke:desktop` (also the last step of `npm run verify`) drives the
-real UI in Electron with an offscreen window and real key events, in six
-parts, each its own launch with a throwaway data folder: `notes` (the list
-beside the note, search, pins, tags, trash), `links` (`[[`, Linked from),
-`files` (import, a picture, Share as Markdown, export, with the file dialogs
-answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
-recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere) and `share`
-(sharing a note, both invite links, People, a bad link refused). `--part
-notes,links` runs some. It skips on Linux without a display.
+- **Write fast** - a new note in one tap; the first line is the title
+- **Formatting** - headings, bold, italic, lists, checklists, links, code and quotes, with Markdown typing shortcuts and pasted Markdown
+- **Find anything** - search every note as you type, pin notes to the top and sort them with coloured tags
+- **Pictures** - add pictures to a note
+- **Links between notes** - type `[[` to link another note, and each note shows the notes that link to it
+- **All your devices** - link your other phones and computers and your notes stay in step
+- **Recovery phrase** - 12 words bring your notes back on a new device
+- **Share one note** - send a single-use link so someone can read or edit one note. You can change what they can do, remove them or stop sharing any time
+- **Trash** - deleted notes wait 30 days before they are gone
+- **Your notes are yours** - export every note as Markdown files, and import Markdown notes from other apps such as Obsidian, Joplin or Bear
+- **Desktop extras** - keep syncing from the tray when the window is closed, start with the computer and open invite links straight from the browser
+- **Light and dark** - follows your phone or computer, or pick one
+- **No accounts** - your identity is a key pair made on your device, not an email or phone number
 
-Installers land in `desktop/dist/`. `scripts/stage-desktop.js` gathers the
-Bare runtime, the worklet bundle with the target's addons, the UI and the
-licences into `desktop/build/resources`, which electron-builder copies into
-the app. Each build runs `scripts/smoke-packaged.js` against the packaged app
-(hidden window, throwaway data: makes a note and checks the worklet has it).
+---
 
-- `npm run dist:linux`: AppImage and deb, built here.
-- `npm run dist:windows`: NSIS installer, built here with Wine. Unsigned and
-  not started here.
-On desktop, the menu's This computer has Keep syncing when the window is
-closed (a tray icon; closing the window hides it) and Start when the computer
-starts (`desktop/login.js`: XDG autostart on Linux, a LaunchAgent on macOS,
-login items on Windows; starts hidden with `--hidden`). Update checks
-(`desktop/updates.js`, on `@peerloom/host`'s code copied into
-`desktop/vendor/peerloom-host` by `node scripts/vendor-peerloom-host.js`) read
-the latest GitHub release a minute after start, then hourly, and show a bar
-over the notes list. They need the repo's releases to be public. Test them
-with `PEARNOTE_UPDATE_LATEST_URL` pointing at a release JSON;
-`PEARNOTE_NO_UPDATE_CHECK=1` turns them off.
+## How It Works
 
-On Windows, an installed copy can keep its data in a folder you choose (This
-computer > Data folder; `desktop/data-folder.js` and `desktop/moving.js`, from
-PearOffice): the pointer is `%APPDATA%\pearnote-desktop\data-location.json`
-and the move runs at the next start, copying and checking every file before
-the old folder goes. `PEARNOTE_DATA_FOLDER_ANY=1` turns it on elsewhere for
-testing. `npm run dist:windows` also makes `PearNote-<v>-win-portable.zip`
-(`scripts/zip-portable.js`): a `portable` file beside PearNote.exe makes it
-keep everything in `PearNote Data` beside it, with the recovery phrase as
-plain text there, since another computer's keystore could not read it.
+PearNote uses **peer-to-peer technology** built on [Hypercore Protocol](https://hypercore-protocol.org) to sync directly between your own devices and the people you share a note with.
 
-- `npm run dist:mac` (Apple silicon) and `npm run dist:mac:intel`: dmg and zip,
-  built, signed and notarized on the Mac Mini over SSH
-  (`scripts/build-desktop-mac.sh`), checked there.
+### No servers
+PearNote has no central server. Your notes are not stored with PeerLoom or anyone else.
+
+### Separate stores for separate people
+- Your **notebook** syncs only between your own devices.
+- Each **shared note** moves into a store of its own, so the people you share it with get that one note and nothing else.
+- When you remove someone from a note, or remove one of your devices, PearNote moves the note to new keys, so the removed device gets nothing new.
+
+### How sync works
+When devices are online at the same time, on the same Wi-Fi or anywhere on the internet, they find each other through a distributed hash table (DHT), much like BitTorrent, and sync directly. If two devices cannot reach each other directly, a PeerLoom relay passes on the encrypted data. The relay cannot read it. You can turn this off with "Connect anywhere" in Settings > Connection.
+
+### Optional PeerLoom Seeder
+If you run a [PeerLoom Seeder](https://github.com/peerloomllc/peerloom-seeder) on a computer you trust, it keeps an encrypted copy so your notes reach your other devices while one is off, and your 12 words can bring them back even when no other device is online. It is off unless you set it up.
+
+### Encrypted and signed
+All sync traffic is encrypted, and every change is signed by the device that made it, so nobody can forge changes to your notes.
+
+### Invites
+You share a note by a one-time link or QR code. Invites last 24 hours and work once.
+
+---
+
+## Privacy
+
+- No accounts or sign-up
+- No analytics, tracking or telemetry
+- No ads and no third-party SDKs
+- All sync traffic is encrypted end to end
+- Your notes stay on your own devices and the devices of people you share a note with
+
+---
+
+## Permissions
+
+- **Camera** - only to scan a QR code when you link a device or open a shared note. Nothing is recorded or sent.
+- **Network** - only for peer-to-peer connections to your own devices and the people you share with, plus the relay when devices cannot connect directly.
+
+---
+
+## Known Limitations
+
+- **Devices sync when they are online at the same time**, unless a PeerLoom Seeder is running. You can always read and write your notes offline.
+- **iOS pauses apps in the background**, so on an iPhone sync happens while PearNote is open.
+- **No web version** - there is no server to show one.
+
+---
+
+## Feedback & Bug Reports
+
+Please open an [issue](../../issues) on GitHub. Include your platform (Android, iOS, Windows, macOS or Linux), its version and what happened. For anything sensitive, email [peerloomllc@proton.me](mailto:peerloomllc@proton.me?subject=[PearNote]).
+
+---
+
+## For developers
+
+Building, testing and how the code is laid out: see [CLAUDE.md](CLAUDE.md). Design rules are in [DESIGN.md](DESIGN.md), the data format in [proposals/](proposals) and past decisions in [DECISIONS.md](DECISIONS.md).
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 PeerLoom LLC
