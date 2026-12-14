@@ -21,7 +21,7 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "monochromeImage": "./assets/images/monochrome-icon.png",
-        "backgroundColor": "#4f7a28"
+        "backgroundColor": "#3f6b1f"
       },
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
@@ -55,7 +55,7 @@
         {
           "image": "./assets/images/adaptive-icon.png",
           "imageWidth": 180,
-          "backgroundColor": "#4f7a28",
+          "backgroundColor": "#3f6b1f",
           "resizeMode": "contain"
         }
       ],
