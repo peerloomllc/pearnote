@@ -496,3 +496,63 @@ The restoring device consumes the link and is linked as in §7. A stolen
 device that asks is refused unless someone taps Allow on a device they hold.
 With no own device online, the phrase restores only the identity; the seeder
 keyring (§8.2) is still the other way back and waits for slice 5.
+
+## Amendment 2026-12-13: sharing one note, as built
+
+Found while planning slice 5: parts of §1, §4 and §9 cannot be built as
+written, and PearOffice already runs a working version of the same model
+(`pearoffice/src/worklet/membership.js`, `join.js`). Sharing follows
+PearOffice's shapes. This replaces the parts of §1, §4 and §9 below.
+
+**Identity.** Every `identity` in a note base is the person's device-link
+identity (the phrase key), the same on all their devices. Signed ops carry a
+signed object with a `purpose` (`pearnote/<op>/v1`) and the `baseId`, so a
+signature from one base cannot be replayed in another.
+
+**Keys and topic (§1).** `baseId` is core's group id and `topicKey` is core's
+group key. The topic is core's `blake2b(groupKey)`, not
+`blake2b("pearnote/topic/v1" + topicKey)`. This holds for the notebook too,
+which already works this way.
+
+**Note base ops (§4).** Added: `noteBase { noteId, owner }`, the founding op
+(only the first counts), and `admit { device }`, by which a writer adds the
+writer key of another device of a member (the device's proof is signed by the
+member's identity). `invite` publishes `invitePub`, a public key derived from
+the invite secret, in place of `secretHash`; the secret never goes over the
+wire.
+
+**Handshake (§9).** On `pearnote/join/1`, after meeting a member on the topic:
+
+- joiner: `request { inviteId, identity, name, proof }` (`proof` signed with
+  the invite secret)
+- member: checks the invite is the owner's, unused, unexpired and matches the
+  proof, then `welcome { bootstrap, encryptionKey, noteId, role }`, or
+  `reject { reason }`
+- joiner opens the base, then sends `claim { claim, device }` until a writer
+  appends `inviteUse { claim, device }`, which spends the invite and adds the
+  joiner's device.
+
+`hello` carried a `writerKey` the joiner cannot have before it opens the
+base, so it is replaced by this. Invites last 24 hours; a join that finds
+nobody stops after 25 hours.
+
+**Own devices (§9 step 1).** The sharing device writes its own `device` row.
+The person's other devices are added when they next come online: each sees
+the `shared/` row, sends its device proof, and any writer appends `admit`.
+Until then they read the note but their edits wait.
+
+**Offline edits.** Reading a shared note merges the note base with any
+notebook updates for that note, and any own device writes the difference
+into the note base once it can. The result is the same as replaying.
+
+**Joiner's notebook.** The joiner appends both `note { note, created }` and
+`shared { ..., role }`, so pins, tags and trash work as for any note.
+
+**Limits.** A note over the notebook's 4 MB update limit cannot be shared
+yet. `https://peerloomllc.com/note/join` links do not open the app until app
+links are set up; people paste or scan them.
+
+**Known gap.** A device proof is signed by the phrase identity, so a removed
+or stolen own device could still get itself admitted to a note base it knows.
+Removing a device must therefore also move every note base the person owns
+to new keys (§9 removal), done in step 2 of slice 5.
