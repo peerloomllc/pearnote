@@ -2,7 +2,6 @@
 // settings and the update bar. Phones never show them.
 
 import { useEffect, useState } from 'react'
-import { Check } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 
 export const isDesktop = () => typeof window !== 'undefined' && window.__pearPlatform === 'desktop'
@@ -16,22 +15,21 @@ export function ThisComputer () {
     <>
       <button className='menu-item' aria-pressed={s.keepOnline} onClick={() => set({ keepOnline: !s.keepOnline })}>
         <span style={{ flex: 1 }}>Keep syncing when the window is closed</span>
-        {s.keepOnline && <Check size={20} />}
+        <span className='switch' aria-hidden='true' />
       </button>
       {!s.portable && (
-        <button className='menu-item' aria-pressed={s.startAtLogin} disabled={!s.keepOnline} style={s.keepOnline ? null : { opacity: 0.5 }} onClick={() => set({ startAtLogin: !s.startAtLogin })}>
+        <button className='menu-item' aria-pressed={s.startAtLogin} disabled={!s.keepOnline} onClick={() => set({ startAtLogin: !s.startAtLogin })}>
           <span style={{ flex: 1 }}>Start when the computer starts</span>
-          {s.startAtLogin && <Check size={20} />}
+          <span className='switch' aria-hidden='true' />
         </button>
       )}
-      <p style={muted}>PearNote then stays in the tray, so your other devices can get your latest notes from this computer.</p>
-      {s.portable && <p style={muted}>This is a portable copy. It keeps everything in the PearNote Data folder beside it.</p>}
+      <p className='muted'>PearNote then stays in the tray, so your other devices can get your latest notes from this computer.</p>
+      {s.portable && <p className='muted'>This is a portable copy. It keeps everything in the PearNote Data folder beside it.</p>}
       <DataFolder />
     </>
   )
 }
 
-const muted = { textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 15 }
 const mb = (bytes) => bytes < 1048576 ? 'under 1 MB' : Math.round(bytes / 1048576) + ' MB'
 
 // Where an installed Windows copy keeps its data, and moving it to a folder
@@ -61,14 +59,14 @@ function DataFolder () {
   return (
     <div className='data-folder'>
       <div className='section'>Data folder</div>
-      <p style={muted}>Your notes and settings are in<br /><span className='path'>{info.path}</span></p>
-      {info.moveError && <p style={muted}>The last move did not work, so nothing changed: {info.moveError}</p>}
-      {info.moved && !info.moveError && <p style={muted}>Moved here. The old folder was removed.</p>}
-      {problem && <p style={{ ...muted, color: 'var(--color-error)' }}>{problem}</p>}
+      <p className='muted'>Your notes and settings are in<br /><span className='path'>{info.path}</span></p>
+      {info.moveError && <p className='muted'>The last move did not work, so nothing changed: {info.moveError}</p>}
+      {info.moved && !info.moveError && <p className='muted'>Moved here. The old folder was removed.</p>}
+      {problem && <p className='muted error'>{problem}</p>}
       {picked
         ? (
           <>
-            <p style={muted}>PearNote will copy {mb(info.size)} to <span className='path'>{picked.path}</span>, check it, remove the old folder and restart.</p>
+            <p className='muted'>PearNote will copy {mb(info.size)} to <span className='path'>{picked.path}</span>, check it, remove the old folder and restart.</p>
             <div className='btn-pair'>
               <button className='btn secondary' onClick={() => setPicked(null)} disabled={moving}>Cancel</button>
               <button className='btn' onClick={move} disabled={moving}>{moving ? 'Restarting...' : 'Move and restart'}</button>

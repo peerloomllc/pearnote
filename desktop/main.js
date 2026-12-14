@@ -264,6 +264,8 @@ async function shellCall (method, args) {
       return { ok: true }
     case 'shell:camera:allow': return { granted: true }
     case 'shell:canBack': canBack = !!args?.can; return { ok: true }
+    // This computer's name until the person renames it (Your devices).
+    case 'shell:deviceModel': return { model: { darwin: 'Mac', win32: 'Windows computer' }[process.platform] || 'Linux computer' }
     // Share as Markdown: save the note as a .md file.
     case 'shell:share': {
       const r = await dialog.showSaveDialog(win, { defaultPath: safeName(args?.title || 'Note') + '.md', filters: [{ name: 'Markdown', extensions: ['md'] }] })

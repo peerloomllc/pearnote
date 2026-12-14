@@ -14,7 +14,6 @@ import {
 // Stamped from app.json's expo.version by scripts/build-ui.mjs.
 const APP_VERSION = process.env.APP_VERSION
 const REPO_URL = 'https://github.com/peerloomllc/pearnote'
-const muted = { color: 'var(--color-text-secondary)', fontSize: 15, textAlign: 'center' }
 
 const openUrl = (url) => { call('shell:openUrl', { url }).catch(() => {}) }
 
@@ -46,7 +45,7 @@ function CopyField ({ value, hint }) {
     <div style={{ margin: '8px 0 16px' }}>
       <div style={{ wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 15, border: '1px solid var(--color-border)', borderRadius: 12, padding: 12, background: 'var(--color-surface-elevated)', userSelect: 'text', WebkitUserSelect: 'text' }}>{value}</div>
       <div className='btn-pair'><button className='btn secondary' data-haptic='success' onClick={copy}>{copied ? <Check size={20} weight='bold' /> : <Copy size={20} />}{copied ? 'Copied' : 'Copy'}</button></div>
-      {hint && <p style={muted}>{hint}</p>}
+      {hint && <p className='muted'>{hint}</p>}
     </div>
   )
 }
@@ -60,13 +59,13 @@ function DonationSheet ({ detected, onClose }) {
       {detected && (
         <>
           <div className='btn-pair'><button className='btn' onClick={() => { openUrl('lightning:' + LIGHTNING_ADDRESS); onClose() }}>Open in your Lightning wallet</button></div>
-          <p style={muted}>Or use another way:</p>
+          <p className='muted'>Or use another way:</p>
         </>
       )}
       <div className='section'>Lightning address</div>
       <CopyField value={LIGHTNING_ADDRESS} hint='Paste into any Lightning, ecash or web wallet.' />
       <div className='btn-pair'><button className='btn secondary' onClick={() => { openUrl(STRIKE_TIP_URL); onClose() }}>Show a QR code or pay in a browser</button></div>
-      <p style={muted}>Scan it from another device, or pay on a computer.</p>
+      <p className='muted'>Scan it from another device, or pay on a computer.</p>
       {BTC_ONCHAIN_ADDRESS && (
         <>
           <div className='section'>On-chain Bitcoin</div>
@@ -82,7 +81,7 @@ function DonationSheet ({ detected, onClose }) {
               <ArrowSquareOut size={20} />
             </button>
           ))}
-          <p style={muted}>After installing one, come back here and tap Bitcoin again.</p>
+          <p className='muted'>After installing one, come back here and tap Bitcoin again.</p>
         </>
       )}
       <div className='btn-pair'><button className='btn secondary' onClick={onClose}>Close</button></div>
@@ -114,7 +113,7 @@ export default function AboutScreen ({ onBack }) {
       </div>
       <div className='scroll'>
         <p style={{ fontWeight: 700, textAlign: 'center', marginBottom: 4 }}>PearNote</p>
-        <p style={{ ...muted, marginTop: 0 }}>Private notes on all your phones and computers. No account and no ads.</p>
+        <p className='muted' style={{ marginTop: 0 }}>Private notes on all your phones and computers. No account and no ads.</p>
 
         <Section id='how' title='How it works' open={open} toggle={toggle}>
           <p>PearNote keeps your notes on your own devices. There is no account and no data collection.</p>
@@ -155,7 +154,7 @@ export default function AboutScreen ({ onBack }) {
           </div>
         </Section>
 
-        <p style={{ ...muted, fontSize: 13, marginTop: 24 }}>Version {APP_VERSION}<br />© PeerLoom LLC</p>
+        <p className='muted' style={{ fontSize: 13, marginTop: 24 }}>Version {APP_VERSION}<br />© PeerLoom LLC</p>
       </div>
       {sheet && <DonationSheet detected={sheet.detected} onClose={() => setSheet(null)} />}
     </div>

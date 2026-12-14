@@ -7,7 +7,7 @@ import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor from './Editor.jsx'
 import { markdownOf, exportAll, importFiles } from './transfer.js'
-import DevicesScreen, { Sheet } from './Devices.jsx'
+import DevicesScreen, { Sheet, nameSelfOnce } from './Devices.jsx'
 import { closeTop, onBackStackChange, backStackDepth } from './backStack.js'
 import { setOpener, titleOf } from './noteLink.js'
 import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
@@ -89,19 +89,30 @@ function TagPicker ({ note, tags, reloadTags, onClose }) {
 function ManageTags ({ tags, reloadTags, onClose }) {
   const [editing, setEditing] = useState(null)
   const [name, setName] = useState('')
+  const [deleting, setDeleting] = useState(null)
   const save = async () => { if (name.trim()) await call('tag:rename', { id: editing, name: name.trim() }); setEditing(null); reloadTags() }
   return (
     <Sheet title='Tags' onClose={onClose}>
       {!tags.length && <p className='empty' style={{ padding: 16 }}>No tags yet. Add one from a note's tag button.</p>}
-      {tags.map((t) => (
+      {tags.map((t) => deleting === t.id
+        ? (
+          <div key={t.id} style={{ padding: '8px 0' }}>
+            <p className='muted' style={{ margin: '0 0 8px' }}>Delete the tag {t.name}? It comes off every note. The notes stay.</p>
+            <div className='btn-pair'>
+              <button className='btn secondary' onClick={() => setDeleting(null)}>Cancel</button>
+              <button className='btn danger' data-haptic='warn' onClick={async () => { await call('tag:delete', { id: t.id }); setDeleting(null); reloadTags() }}>Delete</button>
+            </div>
+          </div>
+          )
+        : (
         <div key={t.id} className='tag-row'>
           <span className='dot' style={{ background: TAG_COLOURS[t.colour] || TAG_COLOURS.grey }} />
           {editing === t.id
             ? <input className='field name' autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save() }} onBlur={save} />
             : <button className='menu-item name' onClick={() => { setEditing(t.id); setName(t.name) }}>{t.name}</button>}
-          <button className='icon-btn' aria-label={'Delete ' + t.name} data-haptic='warn' onClick={async () => { await call('tag:delete', { id: t.id }); reloadTags() }}><Trash size={20} /></button>
+          <button className='icon-btn' aria-label={'Delete ' + t.name} onClick={() => setDeleting(t.id)}><Trash size={20} /></button>
         </div>
-      ))}
+          ))}
     </Sheet>
   )
 }
@@ -166,7 +177,7 @@ function SettingsScreen ({ onBack, onDevices }) {
   )
 }
 
-function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current }) {
+function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, trashed, onTrashedDone }) {
   const [q, setQ] = useState('')
   const [tag, setTag] = useState(null)
   const [menu, setMenu] = useState(null)
@@ -202,6 +213,12 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current }) {
         )}
         <UpdateBar />
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
+        {trashed && (
+          <div className='notice' style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ flex: 1, textAlign: 'left' }}>Moved to the trash.</span>
+            <button className='btn secondary' style={{ flex: 'none', minHeight: 40, padding: '0 16px' }} data-haptic='success' onClick={async () => { await call('note:restore', { id: trashed }); onTrashedDone(); reload() }}><ArrowCounterClockwise size={18} /> Undo</button>
+          </div>
+        )}
         {restored && <Restored onDone={() => { setRestored(false); reload() }} />}
         {error && <p className='empty'>Could not load your notes. {error}</p>}
         {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap + to write one.'}</p>}
@@ -256,9 +273,9 @@ function Connection () {
     <>
       <button className='menu-item' aria-pressed={!!on} disabled={on === null} onClick={flip}>
         <span style={{ flex: 1 }}>Connect anywhere</span>
-        {on && <Check size={20} />}
+        <span className='switch' aria-hidden='true' />
       </button>
-      <p style={{ textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 15 }}>Your devices normally connect straight to each other. Some networks block that, and then your notes do not sync. With this on, PearNote sends the locked data through a PeerLoom relay instead. The relay cannot read your notes and keeps nothing. It only sees that two devices are talking and how much data passed. With this off, your devices only connect directly.</p>
+      <p className='muted'>Your devices normally connect straight to each other. Some networks block that, and then your notes do not sync. With this on, PearNote sends the locked data through a PeerLoom relay instead. The relay cannot read your notes and keeps nothing. It only sees that two devices are talking and how much data passed. With this off, your devices only connect directly.</p>
     </>
   )
 }
@@ -322,7 +339,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}
       {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
-      {!canEdit && <p className='muted' style={{ margin: '0 16px', textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 14 }}>{meta && meta.readOnly ? 'Restored from your seeder. You can read it here for now.' : meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
+      {!canEdit && <p className='muted' style={{ margin: '0 16px', fontSize: 14 }}>{meta && meta.readOnly ? 'Restored from your seeder. You can read it here for now.' : meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
       {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={backlinks.length > 0 && (
         <div className='backlinks'>
           <div className='section'>Linked from</div>
@@ -336,7 +353,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
         <Sheet onClose={() => setSheet(null)}>
           <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
-          <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose() }}><Trash size={22} /> Move to trash</button>
+          <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose(id) }}><Trash size={22} /> Move to trash</button>
         </Sheet>
       )}
     </div>
@@ -353,14 +370,14 @@ function TrashScreen ({ onBack }) {
         <h1>Trash</h1>
       </div>
       <div className='scroll'>
-        <p className='muted' style={{ margin: '0 4px 12px', color: 'var(--color-text-secondary)', fontSize: 15 }}>Notes here are deleted for good after 30 days.</p>
+        <p className='muted' style={{ margin: '0 4px 12px', textAlign: 'left' }}>Notes here are deleted for good after 30 days.</p>
         {notes && !notes.length && <p className='empty'>The trash is empty.</p>}
         {notes && notes.map((n) => (
           <div key={n.id} className='card'>
             <div className='card-title'>{n.title || 'Untitled'}</div>
             {n.snippet && <div className='card-snippet'>{n.snippet}</div>}
             <div className='btn-pair'>
-              <button className='btn secondary' onClick={() => call('note:restore', { id: n.id }).then(reload)}><ArrowCounterClockwise size={18} /> Restore</button>
+              <button className='btn secondary' data-haptic='success' onClick={() => call('note:restore', { id: n.id }).then(reload)}><ArrowCounterClockwise size={18} /> Restore</button>
               <button className='btn danger' data-haptic='warn' onClick={() => setConfirm(n)}><Trash size={18} /> Delete</button>
             </div>
           </div>
@@ -413,6 +430,12 @@ export default function App () {
   useEffect(() => on('restore:request', (d) => { if (d && d.id) setAsks((a) => [...a, d.id]) }), [])
   const answer = (allow) => { const id = asks[0]; setAsks((a) => a.slice(1)); call('restore:answer', { id, allow }).catch(() => {}) }
   const toList = () => setScreen({ name: 'list' })
+  // Name this device after its model once it is in the device list (also
+  // right after linking), so the others do not show "Linked device".
+  useEffect(() => { nameSelfOnce(); return on('devices:changed', nameSelfOnce) }, [])
+  // The note just moved to the trash, for the list's Undo (gone after 8 s).
+  const [trashed, setTrashed] = useState(null)
+  useEffect(() => { if (!trashed) return; const t = setTimeout(() => setTrashed(null), 8000); return () => clearTimeout(t) }, [trashed])
   // An invite link opened from outside the app (a tapped
   // peerloomllc.com/note/join link): the phone shell keeps it until we take it.
   const [invite, setInvite] = useState(null)
@@ -421,9 +444,9 @@ export default function App () {
     take()
     return on('link:invite', take)
   }, [])
-  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} />
+  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} trashed={trashed} onTrashedDone={() => setTrashed(null)} />
   let body
-  if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={toList} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
+  if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={(trashedId) => { if (typeof trashedId === 'string') setTrashed(trashedId); toList() }} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
   else if (screen.name === 'trash') body = <TrashScreen onBack={toList} />
   else if (screen.name === 'devices') body = <DevicesScreen onBack={() => setScreen(screen.back || { name: 'list' })} onLinked={toList} />
   else if (screen.name === 'settings') body = <SettingsScreen onBack={toList} onDevices={() => setScreen({ name: 'devices', back: { name: 'settings' } })} />
@@ -438,7 +461,7 @@ export default function App () {
           <p style={{ textAlign: 'center' }}>A device with your 12 words wants your notes. Only allow it if it is yours and you are setting it up now.</p>
           <div className='btn-pair'>
             <button className='btn secondary' onClick={() => answer(false)}>Don't allow</button>
-            <button className='btn' onClick={() => answer(true)}>Allow</button>
+            <button className='btn' data-haptic='success' onClick={() => answer(true)}>Allow</button>
           </div>
         </Sheet>
       )}
