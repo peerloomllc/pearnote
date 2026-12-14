@@ -61,6 +61,19 @@ let updates = null
 // An AppImage installs nothing: give it a menu entry and icon.
 if (!MOVING) try { installMenuEntry({ appImage: process.env.APPIMAGE, image: nativeImage.createFromPath(paths.icon) }) } catch (err) { console.error('[pearnote] menu entry', err.message) }
 
+// pearnote://join#... invite links open the app (the website forwards its
+// https links there). Registered only by an installed copy; a dev run still
+// takes a link on the command line. The page takes it with shell:link:take,
+// as on the phones.
+if (app.isPackaged && !PORTABLE && !SMOKE) app.setAsDefaultProtocolClient('pearnote')
+const linkIn = (argv) => (argv || []).find((a) => typeof a === 'string' && /^pearnote:\/\/join#/i.test(a)) || null
+let pendingLink = SMOKE ? null : linkIn(process.argv)
+function sendLink (url) {
+  if (!url) return
+  pendingLink = url
+  if (win && !win.isDestroyed() && !win.webContents.isLoading()) emitEvent('link:invite', { url })
+}
+
 // Desktop-only settings, kept next to the data (not in the notebook).
 // keepOnline: closing the window hides it to the tray and notes keep syncing.
 // startAtLogin: start hidden in the tray when the computer starts (needs
@@ -194,6 +207,7 @@ const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
 async function shellCall (method, args) {
   switch (method) {
     case 'shell:haptic': return { ok: true }
+    case 'shell:link:take': { const url = pendingLink; pendingLink = null; return { url } }
     case 'shell:desktopSettings': return { ...settings, startAtLogin: settings.startAtLogin && loginItem.isEnabled(), portable: !!PORTABLE }
     // Data folder (desktop/data-folder.js): where it is, picking a new one, moving.
     case 'shell:dataFolder': {
@@ -338,13 +352,16 @@ function createWindow () {
   win.on('closed', () => { win = null })
 }
 
-app.on('second-instance', () => {
+app.on('second-instance', (_e, argv) => {
   if (MOVING) return
   if (!win) return
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
+  sendLink(linkIn(argv))
 })
+
+app.on('open-url', (e, url) => { e.preventDefault(); sendLink(linkIn([url])) }) // macOS
 
 app.whenReady().then(async () => {
   if (MOVING) return // desktop/moving.js

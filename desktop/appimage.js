@@ -26,6 +26,7 @@ function menuEntry (appImage) {
     'Icon=' + NAME,
     'StartupWMClass=' + NAME,
     'Categories=Office;',
+    'MimeType=x-scheme-handler/pearnote;',
     ''
   ].join('\n')
 }

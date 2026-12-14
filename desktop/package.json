@@ -23,6 +23,14 @@
     "productName": "PearNote",
     "copyright": "Copyright 2026 PeerLoom LLC",
     "afterPack": "build/afterPack.js",
+    "protocols": [
+      {
+        "name": "PearNote invite",
+        "schemes": [
+          "pearnote"
+        ]
+      }
+    ],
     "toolsets": {
       "appimage": "1.0.3"
     },
