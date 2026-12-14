@@ -11,6 +11,9 @@ const { resolvePaths } = require('./paths')
 const { createLoginItem } = require('./login')
 const { startUpdates } = require('./updates')
 const { installMenuEntry } = require('./appimage')
+const { portableRoot, usePortableRoot } = require('./portable')
+const dataFolder = require('./data-folder')
+const moving = require('./moving')
 
 // A copy given its own data folder (npm run desktop) keeps Electron's files
 // there too, so it runs beside an installed PearNote.
@@ -19,11 +22,33 @@ if (process.env.PEARNOTE_DATA) app.setPath('userData', path.join(process.env.PEA
 // The packaged check (desktop/smoke-run.js): hidden window, own data folder.
 const SMOKE = !!process.env.PEARNOTE_SMOKE
 
-// One running copy per data folder: the worklet holds a lock on its store.
-if (!SMOKE && !app.requestSingleInstanceLock()) app.exit(0)
+// A portable copy (desktop/portable.js) keeps everything beside its exe.
+const PORTABLE = !SMOKE && !process.env.PEARNOTE_DATA ? portableRoot({ app }) : null
+if (PORTABLE) usePortableRoot(app, PORTABLE)
+
+// An installed copy on Windows can keep its data in a folder you choose
+// (desktop/data-folder.js). A waiting move runs in a start of its own
+// (desktop/moving.js), before anything opens the old folder, with Electron's
+// files kept in a temporary folder; that start then starts PearNote again.
+// PEARNOTE_DATA_FOLDER_ANY=1 turns it on elsewhere, for testing.
+const DATA_FOLDER_ON = !SMOKE && !process.env.PEARNOTE_DATA && !PORTABLE &&
+  ((process.platform === 'win32' && app.isPackaged) || process.env.PEARNOTE_DATA_FOLDER_ANY === '1')
+const DEFAULT_ROOT = app.getPath('userData')
+const POINTER = DATA_FOLDER_ON ? dataFolder.pointerPath(app.getPath('appData')) : null
+const DATA_ROOT = DATA_FOLDER_ON ? dataFolder.resolveDataRoot({ pointerFile: POINTER, defaultRoot: DEFAULT_ROOT }) : { root: DEFAULT_ROOT }
+const MOVING = DATA_ROOT.pending ? DATA_ROOT : null
+if (MOVING) dataFolder.useDataRoot(app, path.join(require('node:os').tmpdir(), 'pearnote-moving'))
+else if (DATA_FOLDER_ON && !DATA_ROOT.missing && !dataFolder.same(DATA_ROOT.root, DEFAULT_ROOT)) dataFolder.useDataRoot(app, DATA_ROOT.root)
+// How the move the start before this one ran went (This computer shows it).
+if (DATA_FOLDER_ON && !MOVING) Object.assign(DATA_ROOT, moving.moveResult(process.argv) || {})
+
+// One running copy per data folder: the worklet holds a lock on its store. A
+// start that moves holds the move lock instead.
+if (!SMOKE && !MOVING && !app.requestSingleInstanceLock()) app.exit(0)
 
 const paths = resolvePaths({ packaged: app.isPackaged, resourcesPath: process.resourcesPath })
-const dataDir = process.env.PEARNOTE_DATA || path.join(app.getPath('userData'), 'data')
+const dataDir = process.env.PEARNOTE_DATA || (PORTABLE ? path.join(PORTABLE, 'data') : path.join(app.getPath('userData'), 'data'))
+if (MOVING) moving.run({ app, BrowserWindow, move: MOVING.pending, unlock: MOVING.unlock, pointerFile: POINTER, defaultRoot: DEFAULT_ROOT, icon: paths.icon, finishMove: dataFolder.finishMove })
 const BG = { light: '#f7f6f1', dark: '#151813' }
 
 let win = null
@@ -34,7 +59,7 @@ let tray = null
 let updates = null
 
 // An AppImage installs nothing: give it a menu entry and icon.
-try { installMenuEntry({ appImage: process.env.APPIMAGE, image: nativeImage.createFromPath(paths.icon) }) } catch (err) { console.error('[pearnote] menu entry', err.message) }
+if (!MOVING) try { installMenuEntry({ appImage: process.env.APPIMAGE, image: nativeImage.createFromPath(paths.icon) }) } catch (err) { console.error('[pearnote] menu entry', err.message) }
 
 // Desktop-only settings, kept next to the data (not in the notebook).
 // keepOnline: closing the window hides it to the tray and notes keep syncing.
@@ -50,7 +75,7 @@ let settings = readSettings()
 // Make the system's login entry match the setting. Runs on every start too,
 // so a reinstalled or moved app points the entry at itself again.
 function syncLoginItem () {
-  if (!settings.keepOnline) settings.startAtLogin = false
+  if (!settings.keepOnline || PORTABLE) settings.startAtLogin = false
   try {
     if (settings.startAtLogin) loginItem.setEnabled(true)
     else if (loginItem.isEnabled()) loginItem.setEnabled(false)
@@ -93,7 +118,7 @@ function setTrayMenu () {
   const u = updates && updates.state().update
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open PearNote', click: showWindow },
-    ...(u && u.available ? [{ label: 'Update to ' + u.latest, click: () => { updates.apply(); showWindow() } }] : []),
+    ...(u && u.available ? [{ label: (PORTABLE ? 'Download ' : 'Update to ') + u.latest, click: () => { if (PORTABLE) { if (u.htmlUrl) shell.openExternal(u.htmlUrl) } else updates.apply(); showWindow() } }] : []),
     { type: 'separator' },
     { label: 'Quit PearNote', click: () => app.quit() }
   ]))
@@ -125,7 +150,9 @@ function loadPhrase () {
 }
 function storePhrase (mnemonic) {
   try {
-    const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(mnemonic) : Buffer.from('plain:' + mnemonic)
+    // A portable copy runs on other computers, whose keystore could not read
+    // it, so it keeps the phrase as plain text beside the notes.
+    const data = !PORTABLE && safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(mnemonic) : Buffer.from('plain:' + mnemonic)
     fs.mkdirSync(path.dirname(phraseFile()), { recursive: true })
     fs.writeFileSync(phraseFile(), data, { mode: 0o600 })
   } catch (err) {
@@ -165,7 +192,43 @@ const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
 async function shellCall (method, args) {
   switch (method) {
     case 'shell:haptic': return { ok: true }
-    case 'shell:desktopSettings': return { ...settings, startAtLogin: settings.startAtLogin && loginItem.isEnabled() }
+    case 'shell:desktopSettings': return { ...settings, startAtLogin: settings.startAtLogin && loginItem.isEnabled(), portable: !!PORTABLE }
+    // Data folder (desktop/data-folder.js): where it is, picking a new one, moving.
+    case 'shell:dataFolder': {
+      if (!DATA_FOLDER_ON) return { available: false }
+      const here = app.getPath('userData')
+      return { available: true, path: here, isDefault: dataFolder.same(here, DEFAULT_ROOT), defaultPath: DEFAULT_ROOT, size: dataFolder.sizeOf(here, [POINTER]), moved: !!DATA_ROOT.moved, moveError: DATA_ROOT.moveError || null }
+    }
+    case 'shell:dataFolderPick': {
+      if (!DATA_FOLDER_ON) return { error: 'Not available here.' }
+      const here = app.getPath('userData')
+      const r = await dialog.showOpenDialog(win, { title: 'Choose a folder for PearNote\'s data', properties: ['openDirectory', 'createDirectory', 'promptToCreate'] })
+      if (r.canceled || !r.filePaths[0]) return { canceled: true }
+      const to = r.filePaths[0]
+      const rel = path.relative(here, to)
+      if (dataFolder.same(to, here) || (rel && !rel.startsWith('..') && !path.isAbsolute(rel))) return { error: 'Choose a folder outside the one PearNote uses now.' }
+      if (!dataFolder.usable(to)) return { error: 'Choose an empty folder. ' + to + ' already has files in it.' }
+      const size = dataFolder.sizeOf(here, [POINTER])
+      try {
+        let probe = to
+        while (!fs.existsSync(probe)) probe = path.dirname(probe)
+        const st = fs.statfsSync(probe)
+        if (st.bavail * st.bsize < size * 1.1) return { error: 'That drive does not have room. PearNote needs ' + Math.ceil(size * 1.1 / 1048576) + ' MB.' }
+      } catch {}
+      return { path: to, size }
+    }
+    case 'shell:dataFolderMove': {
+      if (!DATA_FOLDER_ON) return { error: 'Not available here.' }
+      const here = app.getPath('userData')
+      const to = args && args.toDefault ? DEFAULT_ROOT : String((args && args.path) || '')
+      if (!to || dataFolder.same(to, here)) return { error: 'Nothing to move.' }
+      if (!dataFolder.usable(to)) return { error: 'Choose an empty folder.' }
+      dataFolder.writePointer(POINTER, { path: to, moveFrom: here })
+      log('data folder: moving to', to, 'on restart')
+      // Close the stores properly, then start again to move.
+      setTimeout(() => { app.relaunch(); app.quit() }, 300)
+      return { ok: true }
+    }
     case 'shell:setDesktopSettings': {
       const patch = {}
       for (const k of Object.keys(DEFAULTS)) if (args && typeof args[k] === 'boolean') patch[k] = args[k]
@@ -273,6 +336,7 @@ function createWindow () {
 }
 
 app.on('second-instance', () => {
+  if (MOVING) return
   if (!win) return
   if (win.isMinimized()) win.restore()
   win.show()
@@ -280,6 +344,35 @@ app.on('second-instance', () => {
 })
 
 app.whenReady().then(async () => {
+  if (MOVING) return // desktop/moving.js
+  // The chosen data folder is not there (a drive unplugged): never start
+  // fresh, which would make a new identity. Ask instead.
+  if (DATA_ROOT.missing) {
+    const pick = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: 'PearNote',
+      message: 'PearNote cannot find its data folder',
+      detail: DATA_ROOT.missing + '\n\nIf it is on a drive that is not plugged in, plug it in and try again.',
+      buttons: ['Try again', 'Use the default folder', 'Quit'],
+      defaultId: 0,
+      cancelId: 2
+    })
+    if (pick === 1) {
+      const sure = dialog.showMessageBoxSync({
+        type: 'warning',
+        title: 'PearNote',
+        message: 'Use the default folder instead?',
+        detail: 'PearNote will start with what is in ' + DEFAULT_ROOT + ', which is not the same as your notes in ' + DATA_ROOT.missing + '. Nothing in that folder is changed.',
+        buttons: ['Use the default folder', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1
+      })
+      if (sure === 0) dataFolder.clearPointer(POINTER)
+    }
+    if (pick !== 2) app.relaunch()
+    app.exit(0)
+    return
+  }
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }]) : null)
   // The page waits for the engine: its first calls need init to have run.
   try {
@@ -291,14 +384,14 @@ app.whenReady().then(async () => {
   syncLoginItem()
   createWindow()
   if (settings.keepOnline) createTray()
-  updates = startUpdates({ app, log, onChange: () => { setTrayMenu(); emitEvent('app:updateChanged', {}) } })
+  updates = startUpdates({ app, log, portable: !!PORTABLE, onChange: () => { setTrayMenu(); emitEvent('app:updateChanged', {}) } })
   app.on('activate', () => { if (!win) createWindow(); else showWindow() }) // macOS: the dock icon
 })
 
-app.on('window-all-closed', () => app.quit())
+app.on('window-all-closed', () => { if (!MOVING) app.quit() })
 
 app.on('before-quit', async (e) => {
-  if (quitting) return
+  if (quitting || MOVING) return
   quitting = true
   if (!worklet) return
   e.preventDefault()

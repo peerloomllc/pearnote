@@ -18,12 +18,70 @@ export function ThisComputer () {
         <span style={{ flex: 1 }}>Keep syncing when the window is closed</span>
         {s.keepOnline && <Check size={20} />}
       </button>
-      <button className='menu-item' aria-pressed={s.startAtLogin} disabled={!s.keepOnline} style={s.keepOnline ? null : { opacity: 0.5 }} onClick={() => set({ startAtLogin: !s.startAtLogin })}>
-        <span style={{ flex: 1 }}>Start when the computer starts</span>
-        {s.startAtLogin && <Check size={20} />}
-      </button>
-      <p style={{ textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 15 }}>PearNote then stays in the tray, so your other devices can get your latest notes from this computer.</p>
+      {!s.portable && (
+        <button className='menu-item' aria-pressed={s.startAtLogin} disabled={!s.keepOnline} style={s.keepOnline ? null : { opacity: 0.5 }} onClick={() => set({ startAtLogin: !s.startAtLogin })}>
+          <span style={{ flex: 1 }}>Start when the computer starts</span>
+          {s.startAtLogin && <Check size={20} />}
+        </button>
+      )}
+      <p style={muted}>PearNote then stays in the tray, so your other devices can get your latest notes from this computer.</p>
+      {s.portable && <p style={muted}>This is a portable copy. It keeps everything in the PearNote Data folder beside it.</p>}
+      <DataFolder />
     </>
+  )
+}
+
+const muted = { textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 15 }
+const mb = (bytes) => bytes < 1048576 ? 'under 1 MB' : Math.round(bytes / 1048576) + ' MB'
+
+// Where an installed Windows copy keeps its data, and moving it to a folder
+// you pick, on a restart (desktop/data-folder.js, from PearOffice).
+function DataFolder () {
+  const [info, setInfo] = useState(null)
+  const [picked, setPicked] = useState(null) // { path, size } or { toDefault: true, path }
+  const [problem, setProblem] = useState(null)
+  const [moving, setMoving] = useState(false)
+  useEffect(() => { call('shell:dataFolder').then(setInfo).catch(() => {}) }, [])
+  if (!info || !info.available) return null
+  const pick = async () => {
+    setProblem(null)
+    try {
+      const r = await call('shell:dataFolderPick')
+      if (r.error) setProblem(r.error)
+      else if (!r.canceled) setPicked(r)
+    } catch (e) { setProblem(e.message) }
+  }
+  const move = async () => {
+    setMoving(true)
+    try {
+      const r = await call('shell:dataFolderMove', picked.toDefault ? { toDefault: true } : { path: picked.path })
+      if (r.error) { setProblem(r.error); setMoving(false) }
+    } catch (e) { setProblem(e.message); setMoving(false) }
+  }
+  return (
+    <div className='data-folder'>
+      <div className='section'>Data folder</div>
+      <p style={muted}>Your notes and settings are in<br /><span className='path'>{info.path}</span></p>
+      {info.moveError && <p style={muted}>The last move did not work, so nothing changed: {info.moveError}</p>}
+      {info.moved && !info.moveError && <p style={muted}>Moved here. The old folder was removed.</p>}
+      {problem && <p style={{ ...muted, color: 'var(--color-error)' }}>{problem}</p>}
+      {picked
+        ? (
+          <>
+            <p style={muted}>PearNote will copy {mb(info.size)} to <span className='path'>{picked.path}</span>, check it, remove the old folder and restart.</p>
+            <div className='btn-pair'>
+              <button className='btn secondary' onClick={() => setPicked(null)} disabled={moving}>Cancel</button>
+              <button className='btn' onClick={move} disabled={moving}>{moving ? 'Restarting...' : 'Move and restart'}</button>
+            </div>
+          </>
+          )
+        : (
+          <div className='btn-pair'>
+            {!info.isDefault && <button className='btn secondary' onClick={() => setPicked({ toDefault: true, path: info.defaultPath })}>Use the default folder</button>}
+            <button className='btn' onClick={pick}>Change folder</button>
+          </div>
+          )}
+    </div>
   )
 }
 
