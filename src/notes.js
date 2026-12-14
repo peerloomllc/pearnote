@@ -35,6 +35,13 @@ async function notebookId (ctx) {
   return row && row.groupId ? row.groupId : null
 }
 
+// When this device's notebook became current (0 on notebooks from before
+// this was kept), for the keyring (src/keyring.js).
+async function notebookSince (ctx) {
+  const row = (await ctx.localDb.get(NOTEBOOK).catch(() => null))?.value
+  return row && Number.isSafeInteger(row.since) ? row.since : 0
+}
+
 // The notebook's base, made on first use. Concurrent first calls share one.
 async function notebook (ctx) {
   const s = stateFor(ctx)
@@ -47,7 +54,7 @@ async function notebook (ctx) {
   if (!s.creating) {
     s.creating = (async () => {
       const g = await ctx.createGroup({ name: 'notebook' })
-      await ctx.localDb.put(NOTEBOOK, { groupId: g.groupId })
+      await ctx.localDb.put(NOTEBOOK, { groupId: g.groupId, since: Date.now() })
       return { groupId: g.groupId, base: g.base }
     })().finally(() => { s.creating = null })
   }
@@ -270,8 +277,10 @@ async function sweepTrash (ctx, view, now) {
 
 const methods = {
   'notebook:status': async (args, ctx) => {
-    const { groupId } = await notebook(ctx)
-    return { groupId, removed: await move.isRemoved(ctx) }
+    const { groupId, base } = await notebook(ctx)
+    // Restored from a seeder and not let in yet (src/restoring.js).
+    const restored = !base.writable && !!(await ctx.localDb.get('restore:readonly').catch(() => null))?.value
+    return { groupId, removed: await move.isRemoved(ctx), restored }
   },
 
   // { trash, tag, q } -> notes, pinned first, then most recently changed.
@@ -282,6 +291,7 @@ const methods = {
     await require('./share').ensureShared(ctx, base.view).catch(() => {})
     await sweepTrash(ctx, base.view, Date.now())
     const pics = []
+    const readOnly = !base.writable && !!(await ctx.localDb.get('restore:readonly').catch(() => null))?.value
     const query = String(q || '').trim().toLowerCase()
     const out = []
     for (const e of await rows(base.view, 'note/')) {
@@ -306,7 +316,7 @@ const methods = {
         for await (const m of nb.base.view.createReadStream({ ...wire.range('member/'), limit: 2 })) if (m) n++
         alone = n < 2
       }
-      out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), pinned, tags, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone })
+      out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), pinned, tags, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone, ...(readOnly ? { readOnly } : {}) })
     }
     out.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated))
     // Every own device keeps every picture, for offline use (wire protocol §6).
@@ -342,7 +352,10 @@ const methods = {
     if (!(await base.view.get(wire.noteKey(id)))) throw new Error('no such note')
     const entry = await noteDoc(ctx, base.view, id)
     const shared = (await base.view.get('shared/' + id))?.value
-    return { id, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64'), shared: shared ? shared.role : null, editable: !shared || (shared.role !== 'viewer' && shared.role !== 'removed') }
+    // A notebook restored from a seeder is read-only until this device is let
+    // in or copies it (src/restoring.js).
+    const restored = !base.writable && !!(await ctx.localDb.get('restore:readonly').catch(() => null))?.value
+    return { id, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64'), shared: shared ? shared.role : null, editable: !restored && (!shared || (shared.role !== 'viewer' && shared.role !== 'removed')) }
   },
 
   // { id, data }: one Yjs update (base64) from the editor.
@@ -400,10 +413,10 @@ async function hasNotes (ctx) {
 // Switch this device to another notebook: the one a linked device was handed
 // (src/devices.js), whose own empty one is dropped, or the base a move went to
 // (src/move.js), where the old one stays open so the move reaches the others.
-async function useNotebook (ctx, groupId, { keepOld = false } = {}) {
+async function useNotebook (ctx, groupId, { keepOld = false, since = Date.now() } = {}) {
   const old = await notebookId(ctx)
   if (old === groupId) return
-  await ctx.localDb.put(NOTEBOOK, { groupId })
+  await ctx.localDb.put(NOTEBOOK, { groupId, since })
   const s = stateFor(ctx)
   s.docs.clear()
   s.dirty.clear()
@@ -412,5 +425,5 @@ async function useNotebook (ctx, groupId, { keepOld = false } = {}) {
 }
 
 module.exports = methods
-module.exports.own = { notebookId, hasNotes, useNotebook, notebook, append, noteDoc, purge }
+module.exports.own = { notebookId, notebookSince, hasNotes, useNotebook, notebook, append, noteDoc, purge }
 module.exports._internal = { blocks, links, summary, TRASH_DAYS }

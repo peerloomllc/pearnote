@@ -66,7 +66,7 @@ function sendToWorklet (msg: any) {
 // of a screen that never loads.
 const IPC_TIMEOUT_MS = 20_000
 const IPC_TIMEOUT_SLOW_MS = 120_000
-const SLOW_METHODS = new Set(['init', 'notebook:status', 'device:startPairing', 'device:consumePairLink', 'device:remove', 'restore:answer'])
+const SLOW_METHODS = new Set(['init', 'notebook:status', 'device:startPairing', 'device:consumePairLink', 'device:remove', 'restore:answer', 'restore:editHere'])
 // Restoring waits for the person to tap Allow on another device, then links.
 const IPC_TIMEOUT_RESTORE_MS = 240_000
 // Pairing with a seeder waits up to its 5-minute pairing window (core's

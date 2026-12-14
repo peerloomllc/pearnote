@@ -144,7 +144,11 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
   const [notice, setNotice] = useState(null)
   const { tags, reload: reloadTags } = useTags()
   const { notes, error, reload } = useNotes({ trash: false, tag, q })
+  const [restored, setRestored] = useState(false)
   useEffect(() => { call('notebook:status').then((r) => { if (r && r.removed) setNotice('This device was removed from your notebook. It keeps the notes it had but gets no new changes.') }).catch(() => {}) }, [])
+  // Checked again whenever the notes reload: a restore from a seeder happens
+  // while the list is open.
+  useEffect(() => { call('notebook:status').then((r) => setRestored(!!(r && r.restored))).catch(() => {}) }, [notes])
   const doExport = async () => {
     setMenu(null)
     try { const n = await exportAll(); setNotice(n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { setNotice('Could not export. ' + e.message) }
@@ -184,6 +188,7 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
         )}
         <UpdateBar />
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
+        {restored && <Restored onDone={() => { setRestored(false); reload() }} />}
         {error && <p className='empty'>Could not load your notes. {error}</p>}
         {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap New note to write one.'}</p>}
         {notes && notes.map((n, i) => (
@@ -200,6 +205,28 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
       {menu === 'computer' && <Sheet title='This computer' onClose={() => setMenu(null)}><ThisComputer /></Sheet>}
       {menu === 'connection' && <Sheet title='Connection' onClose={() => setMenu(null)}><Connection /><SeederSection /></Sheet>}
+    </div>
+  )
+}
+
+// Notes restored from a seeder are read-only until another of your devices is
+// online (core lets any device with the notebook's keys write once a writer
+// is there), or you copy them here (src/restoring.js).
+function Restored ({ onDone }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const edit = async () => {
+    setBusy(true)
+    setError(null)
+    try { await call('restore:editHere'); onDone() } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <div className='notice' style={{ cursor: 'default' }}>
+      <p style={{ margin: '0 0 8px' }}>Restored from your seeder. You can edit here as soon as PearNote is open on another of your devices. If you lost them, tap Edit here to copy your notes onto this device.</p>
+      {error && <p style={{ margin: '0 0 8px', color: 'var(--color-error)' }}>{error}</p>}
+      <div className='btn-pair'>
+        <button className='btn' disabled={busy} onClick={edit}>{busy ? 'Copying...' : 'Edit here'}</button>
+      </div>
     </div>
   )
 }
@@ -265,7 +292,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
 
   const back = () => { editorRef.current?.flush(); onBack() }
   // The owner can change your role while the note is open.
-  const canEdit = meta ? meta.shared !== 'viewer' && meta.shared !== 'removed' : editable
+  const canEdit = meta ? meta.shared !== 'viewer' && meta.shared !== 'removed' && !meta.readOnly : editable
   const share = async () => {
     setSheet(null)
     editorRef.current?.flush()
@@ -283,7 +310,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}
       {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
-      {!canEdit && <p className='muted' style={{ margin: '0 16px', textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 14 }}>{meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
+      {!canEdit && <p className='muted' style={{ margin: '0 16px', textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 14 }}>{meta && meta.readOnly ? 'Restored from your seeder. You can read it here for now.' : meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
       {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={backlinks.length > 0 && (
         <div className='backlinks'>
           <div className='section'>Linked from</div>

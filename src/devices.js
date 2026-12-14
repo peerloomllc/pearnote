@@ -17,6 +17,7 @@ const { encodePairLink, parsePairLink, pairLinkExpired, PAIR_TTL_MS } = require(
 const notes = require('./notes').own
 const move = require('./move')
 const restore = require('./restore')
+const restoring = require('./restoring')
 
 const PAIR_CHANNEL = {
   protocol: 'pearnote/device-link/1',
@@ -138,6 +139,23 @@ function getDeviceLink (ctx) {
   return p
 }
 
+// Make `words` this device's identity (a restore from a seeder,
+// src/restoring.js): device-link starts again with them. Its personal base
+// stays this device's own; device-link's identity is only used when linking.
+async function useIdentity (ctx, words) {
+  const { normaliseMnemonic } = require('@peerloom/device-link/identity')
+  const mnemonic = normaliseMnemonic(String(words || ''))
+  const p = links.get(ctx.engine)
+  links.delete(ctx.engine)
+  if (p) { try { const dl = await p; await dl.stop() } catch {} }
+  const st = phraseFor(ctx)
+  st.mnemonic = mnemonic
+  st.unreadable = false
+  st.provisioned = true
+  try { ctx.emit('deviceLink:mnemonic', { mnemonic }) } catch {}
+  await getDeviceLink(ctx)
+}
+
 function listenForRestore (ctx, dl) {
   try { restore.listen(ctx, phraseFor(ctx).mnemonic, dl.identityPublicKeyHex, () => methods['device:startPairing']({}, ctx)) } catch {}
 }
@@ -206,12 +224,30 @@ const methods = {
 
   // A new device with the recovery phrase: ask one of the person's other
   // devices, which must allow it, then link as with a scanned code.
+  // At the same time, look for the notes on a seeder (src/restoring.js):
+  // whichever answers first. From a seeder they are read-only until another
+  // own device is online or the person taps Edit here.
   'device:restore': async ({ words } = {}, ctx) => {
     if (await notes.hasNotes(ctx)) throw new Error('This device already has notes. Only a device with no notes can be restored.')
     await getDeviceLink(ctx)
-    const url = await restore.ask(ctx, words)
-    return methods['device:consumePairLink']({ url }, ctx)
+    let done = false
+    let stopAsk = null
+    const stopped = new Promise((resolve) => { stopAsk = resolve })
+    const asking = restore.ask(ctx, words, { stopped }).then((url) => { done = true; return { url } })
+    const seeding = restoring.fromSeeder(ctx, words, { stopped: () => done }).then((r) => {
+      if (!r) return new Promise(() => {})
+      done = true
+      stopAsk()
+      return { seeder: true }
+    }, () => new Promise(() => {}))
+    const first = await Promise.race([asking, seeding])
+    if (first.seeder) return { ok: true, fromSeeder: true }
+    return methods['device:consumePairLink']({ url: first.url }, ctx)
   },
+
+  // Restored from a seeder and lost the other devices: copy the notes into a
+  // notebook this device can write.
+  'restore:editHere': async (_args, ctx) => restoring.editHere(ctx),
 
   // The person's answer on an own device to a 'restore:request' event.
   'restore:answer': async ({ id, allow } = {}, ctx) => restore.answer(ctx, Number(id), allow === true),
@@ -234,6 +270,10 @@ const methods = {
     const r = await dl.removeDevice(writerKey, { move: true })
     if (!r.revoked && !r.hidden) throw new Error('Could not remove that device. Try again.')
     await move.moveNotebook(ctx, notes, stay)
+    // The removed device holds the 12 words: wipe the keyring on the
+    // seeders and keep it off (proposals/2026-12-14-restore-from-seeder.md).
+    await notes.append(ctx, { type: 'keyring', off: true })
+    require('./seeders').pokeKeyring(ctx.engine)
     // Notes you shared move too: the removed device holds your 12 words and
     // could otherwise add itself back to them.
     await require('./share').moveOwnedNotes(ctx)
@@ -251,4 +291,4 @@ const methods = {
   },
 }
 
-module.exports = { methods, getDeviceLink }
+module.exports = { methods, getDeviceLink, phraseFor, useIdentity }

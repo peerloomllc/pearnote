@@ -60,6 +60,8 @@ function notebookDecision (op, { noteExists = false, tagExists = false, moved = 
       return isId(op.note) && noteExists && isGroupId(op.baseId) && isHex64(op.topicKey) && isHex64(op.bootstrap) && isHex64(op.encryptionKey) && ['owner', 'editor', 'viewer', 'removed'].includes(op.role) ? 'accept' : 'skip'
     case 'seeder':
       return isHex64(op.seederKey) && typeof op.on === 'boolean' ? 'accept' : 'skip'
+    case 'keyring':
+      return op.off === true ? 'accept' : 'skip'
     default:
       return 'skip'
   }
@@ -129,6 +131,9 @@ async function applyNotebookOp (op, ctx) {
     case 'seeder':
       if (op.on) await view.put('seeder/' + op.seederKey, { on: true })
       else await view.del('seeder/' + op.seederKey)
+      break
+    case 'keyring':
+      await view.put('keyring', { off: true })
       break
   }
 }

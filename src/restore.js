@@ -129,7 +129,9 @@ async function answer (ctx, id, allow) {
 
 // The restoring device: ask own devices on ownTopic. Resolves with a pair
 // link once one of them allows it.
-async function ask (ctx, words) {
+// `stopped`: a promise that ends the asking early (the notes were found on a
+// seeder instead, src/restoring.js).
+async function ask (ctx, words, { stopped = null } = {}) {
   const mnemonic = normaliseMnemonic(String(words || ''))
   if (!validateMnemonic(mnemonic)) throw new Error('Those words are not a PearNote recovery phrase. Check each word and the order.')
   const id = await deriveIdentity(mnemonic)
@@ -151,6 +153,7 @@ async function ask (ctx, words) {
       err ? reject(err) : resolve(url)
     }
     const timer = setTimeout(() => finish(new Error('None of your other devices answered. Open PearNote on one of them, then try again.')), ASK_TIMEOUT_MS)
+    if (stopped) stopped.then(() => finish(new Error('stopped')))
     const handler = (conn) => {
       openChannel(conn, topic, (msg, send) => {
         if (msg.t !== 'open') trace('got', { t: msg.t })
