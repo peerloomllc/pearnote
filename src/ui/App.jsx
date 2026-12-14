@@ -55,7 +55,7 @@ function NoteCard ({ note, tags, onOpen, current }) {
       {note.snippet && <div className='card-snippet'>{note.snippet}</div>}
       <div className='card-meta'>
         <span>{when(note.updated)}</span>
-        {note.shared && <span className='row' aria-label='Shared'><Users size={16} /></span>}
+        {note.shared && !note.alone && <span className='row' aria-label='Shared'><Users size={16} /></span>}
         {named.map((t) => <span key={t.id} className='row'><span className='dot' style={{ background: TAG_COLOURS[t.colour] || TAG_COLOURS.grey }} /> {t.name}</span>)}
       </div>
     </button>
@@ -241,6 +241,8 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   useEffect(() => { setOpener(open); return () => setOpener(null) }, [id])
 
   const back = () => { editorRef.current?.flush(); onBack() }
+  // The owner can change your role while the note is open.
+  const canEdit = meta ? meta.shared !== 'viewer' && meta.shared !== 'removed' : editable
   const share = async () => {
     setSheet(null)
     editorRef.current?.flush()
@@ -258,19 +260,19 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}
       {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
-      {!editable && <p className='muted' style={{ margin: '0 16px', textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 14 }}>Shared with you to read. You can't edit it.</p>}
-      {state && <Editor id={id} state={state} editable={editable} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={backlinks.length > 0 && (
+      {!canEdit && <p className='muted' style={{ margin: '0 16px', textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 14 }}>{meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
+      {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={backlinks.length > 0 && (
         <div className='backlinks'>
           <div className='section'>Linked from</div>
           {backlinks.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
         </div>
       )} />}
       {linkAt && <LinkPicker id={id} onClose={() => setLinkAt(null)} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
-      {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} onClose={() => setSheet(null)} onShared={loadMeta} />}
+      {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} alone={meta.alone} onClose={() => setSheet(null)} onShared={loadMeta} onLeft={() => { setSheet(null); onClose() }} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)}>
-          <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared ? 'Shared with others' : 'Share with someone'}</button>
+          <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
           <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose() }}><Trash size={22} /> Move to trash</button>
         </Sheet>

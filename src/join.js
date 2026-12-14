@@ -11,7 +11,8 @@
 //   writer             appends  inviteUse { claim, device }
 //
 // The same channel carries `device`: one of a member's own devices asking to
-// be admitted (it saw the note's shared/ row in the notebook).
+// be admitted (it saw the note's shared/ row in the notebook), and `left`:
+// a member leaving, which any writer appends (a viewer cannot append).
 
 const Protomux = require('protomux')
 const c = require('compact-encoding')
@@ -94,6 +95,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     if (msg.t === 'request') return answerRequest(ch, baseId, msg)
     if (msg.t === 'claim') return takeClaim(baseId, msg)
     if (msg.t === 'device') return takeDevice(baseId, msg)
+    if (msg.t === 'left') return takeLeft(baseId, msg)
     const j = joins.get(baseId)
     if (!j || j.done) return
     if (msg.t === 'welcome' && !j.welcome) {
@@ -168,15 +170,37 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     await ctx.append(baseId, w.admitOp({ device: d }))
   }
 
-  function sendDevice (baseId, device) {
+  // A member leaving, signed by them.
+  async function takeLeft (baseId, msg) {
+    const base = ctx.bases.get(baseId)
+    if (!base || !base.writable) return
+    const l = msg.left
+    if (!l || l.purpose !== w.P.left || l.baseId !== baseId || !verifyValueWithSigner(l, 'identity')) return
+    const key = 'left:' + l.identity
+    const last = recentlyAppended.get(key)
+    if (last && now() - last < 30000) return
+    if (!(await get(baseId, 'member/' + l.identity))) return
+    const role = await myRole(baseId)
+    if (role !== 'owner' && role !== 'editor') return
+    recentlyAppended.set(key, now())
+    await ctx.append(baseId, { type: 'left', left: l, v: 1 })
+  }
+
+  // How many open channels it went out on (a channel opened here is not
+  // open until the other side answers).
+  function send (baseId, msg) {
     const id = b4a.from(baseId)
+    let n = 0
     for (const mux of muxes) {
       let ch = null
       for (const x of mux) if (x.protocol === PROTOCOL && b4a.equals(x.id, id)) ch = x
       if (!ch) ch = openChannel(mux, baseId)
-      if (ch && ch.opened && ch.msg) ch.msg.send({ t: 'device', device })
+      if (ch && ch.opened && ch.msg) { ch.msg.send(msg); n++ }
     }
+    return n
   }
+  const sendDevice = (baseId, device) => send(baseId, { t: 'device', device })
+  const sendLeft = (baseId, left) => send(baseId, { t: 'left', left })
 
   // --- joiner side -------------------------------------------------------------
 
@@ -300,7 +324,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     return { welcomed: !!(j && j.welcome) }
   }
 
-  return { onConnection, addBase, start, resume, pending, cancel, sendDevice }
+  return { onConnection, addBase, start, resume, pending, cancel, sendDevice, sendLeft }
 }
 
 module.exports = { createJoinService, PROTOCOL }

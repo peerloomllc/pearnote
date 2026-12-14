@@ -25,7 +25,10 @@ const P = {
   device: 'pearnote/device/v1',
   invite: 'pearnote/invite/v1',
   join: 'pearnote/join/v1',
-  request: 'pearnote/join-request/v1'
+  request: 'pearnote/join-request/v1',
+  role: 'pearnote/role/v1',
+  move: 'pearnote/move/v1',
+  left: 'pearnote/left/v1'
 }
 
 const hex = (buf) => b4a.toString(buf, 'hex')
@@ -86,6 +89,62 @@ function claimFor ({ baseId, inviteId, seed, identity, writerKey }) {
 
 const admitOp = ({ device }) => ({ type: 'admit', device, v: WIRE_VERSION })
 
+function memberOp ({ baseId, owner, identity, role }) {
+  const by = hex(owner.publicKey)
+  return { type: 'member', member: signValue({ purpose: P.member, baseId, identity, role, v: 1, by }, owner.secretKey), v: WIRE_VERSION }
+}
+
+// `v` names the version of the member row it replaces (one more than it), so
+// an old signed change cannot be appended again to undo a newer one.
+function roleOp ({ baseId, owner, identity, role, v }) {
+  const by = hex(owner.publicKey)
+  return { type: 'role', role: signValue({ purpose: P.role, baseId, identity, role, v, by }, owner.secretKey), v: WIRE_VERSION }
+}
+
+// A member leaving, signed by them. `v` and `via` name the member row it
+// ends, so it cannot be appended again after they are invited back. Any
+// writer may append it, so a viewer's leaving is recorded too.
+function leftOp ({ baseId, identity, member }) {
+  return { type: 'left', left: signValue({ purpose: P.left, baseId, identity: hex(identity.publicKey), v: member.v || 1, via: member.via || null }, identity.secretKey), v: WIRE_VERSION }
+}
+
+// --- sealing a moved note's keys to a person (§9 removal) ---------------------
+
+function x25519 (identityHex) {
+  const pk = b4a.alloc(32)
+  sodium.crypto_sign_ed25519_pk_to_curve25519(pk, b4a.from(identityHex, 'hex'))
+  return pk
+}
+
+function sealTo (obj, identityHex) {
+  const m = b4a.from(JSON.stringify(obj))
+  const c = b4a.alloc(m.length + sodium.crypto_box_SEALBYTES)
+  sodium.crypto_box_seal(c, m, x25519(identityHex))
+  return b4a.toString(c, 'base64')
+}
+
+function unsealFrom (sealedB64, identity) {
+  try {
+    const c = b4a.from(sealedB64, 'base64')
+    if (c.length <= sodium.crypto_box_SEALBYTES) return null
+    const sk = b4a.alloc(32)
+    sodium.crypto_sign_ed25519_sk_to_curve25519(sk, identity.secretKey)
+    const m = b4a.alloc(c.length - sodium.crypto_box_SEALBYTES)
+    if (!sodium.crypto_box_seal_open(m, c, x25519(hex(identity.publicKey)), sk)) return null
+    return JSON.parse(b4a.toString(m))
+  } catch { return null }
+}
+
+// The owner moves the note to a new base: the new keys sealed to each other
+// person who stays, keyed by their identity. Never to the owner's own
+// identity: a removed device of the owner holds it too. The owner's devices
+// find the new base through the notebook's `shared/` row instead.
+function moveOp ({ baseId, owner, target, recipients }) {
+  const sealed = {}
+  for (const identity of recipients) sealed[identity] = sealTo(target, identity)
+  return { type: 'move', move: signValue({ purpose: P.move, baseId, sealed, by: hex(owner.publicKey) }, owner.secretKey), v: WIRE_VERSION }
+}
+
 // --- links ---------------------------------------------------------------------
 
 // The fields ride in the #fragment, so a browser that opens the https form
@@ -128,6 +187,20 @@ function signedBy (obj, signerField, purpose, baseId) {
 
 const writes = (role) => role === 'owner' || role === 'editor'
 
+async function devicesOf (view, identity) {
+  const out = []
+  for await (const { value } of view.createReadStream({ gt: 'device/', lt: 'device/~' })) {
+    if (value && value.identity === identity) out.push(value.writerKey)
+  }
+  return out
+}
+
+async function dropWriter (base, writerKey) {
+  const key = b4a.from(writerKey, 'hex')
+  if (typeof base.removeable === 'function' && !base.removeable(key)) return
+  try { await base.removeWriter(key) } catch {}
+}
+
 async function applyNoteOp (op, { view, base, groupId, node }) {
   const baseId = groupId
   if (!op || typeof op !== 'object' || op.v !== WIRE_VERSION) return
@@ -143,6 +216,8 @@ async function applyNoteOp (op, { view, base, groupId, node }) {
 
   const note = await get(view, 'note')
   if (!note) return
+  // A moved note is frozen: nothing after the move counts.
+  if (await get(view, 'moved')) return
 
   if (op.type === 'device') {
     // The founder registers itself before its member row exists. Everyone
@@ -209,6 +284,48 @@ async function applyNoteOp (op, { view, base, groupId, node }) {
     return
   }
 
+  if (op.type === 'role') {
+    const r = op.role
+    if (!signedBy(r, 'by', P.role, baseId) || r.by !== note.owner || !INVITE_ROLES.includes(r.role)) return
+    const actor = await actorOf(view, node)
+    if (!actor || actor.identity !== note.owner) return
+    const member = await get(view, 'member/' + r.identity)
+    if (!member || member.role === 'owner' || r.v !== (member.v || 1) + 1) return
+    await view.put('member/' + r.identity, { ...member, role: r.role, v: r.v })
+    for (const writerKey of await devicesOf(view, r.identity)) {
+      if (r.role === 'editor') await base.addWriter(b4a.from(writerKey, 'hex'), { indexer: true })
+      else await dropWriter(base, writerKey)
+    }
+    return
+  }
+
+  if (op.type === 'left') {
+    const l = op.left
+    if (!signedBy(l, 'identity', P.left, baseId)) return
+    const actor = await actorOf(view, node)
+    if (!actor || !writes(actor.role)) return
+    const member = await get(view, 'member/' + l.identity)
+    if (!member || member.role === 'owner' || l.v !== (member.v || 1) || (l.via || null) !== (member.via || null)) return
+    await view.del('member/' + l.identity)
+    for (const writerKey of await devicesOf(view, l.identity)) {
+      await view.del('device/' + writerKey)
+      if (writes(member.role)) await dropWriter(base, writerKey)
+    }
+    return
+  }
+
+  if (op.type === 'move') {
+    const mv = op.move
+    if (!signedBy(mv, 'by', P.move, baseId) || mv.by !== note.owner) return
+    const actor = await actorOf(view, node)
+    if (!actor || actor.identity !== note.owner) return
+    if (!mv.sealed || typeof mv.sealed !== 'object') return
+    const keys = Object.keys(mv.sealed)
+    if (keys.length > 64 || !keys.every((k) => HEX64.test(k) && typeof mv.sealed[k] === 'string' && mv.sealed[k].length <= 1000)) return
+    await view.put('moved', { sealed: mv.sealed, by: mv.by })
+    return
+  }
+
   if (op.type === 'y') {
     if (typeof op.data !== 'string' || !op.data || op.data.length > MAX_Y || (op.at !== undefined && !(Number.isSafeInteger(op.at) && op.at > 0))) return
     const actor = await actorOf(view, node)
@@ -246,6 +363,11 @@ module.exports = {
   inviteOp,
   claimFor,
   admitOp,
+  memberOp,
+  roleOp,
+  leftOp,
+  moveOp,
+  unsealFrom,
   inviteLink,
   parseInviteLink,
   applyNoteOp,

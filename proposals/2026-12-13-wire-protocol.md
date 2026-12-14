@@ -556,3 +556,59 @@ links are set up; people paste or scan them.
 or stolen own device could still get itself admitted to a note base it knows.
 Removing a device must therefore also move every note base the person owns
 to new keys (§9 removal), done in step 2 of slice 5.
+
+## Amendment 2026-12-13: people on a shared note, as built
+
+Slice 5 step 2. This replaces the parts of §9 (changing a role, removing
+someone, leaving, stop sharing) and closes the known gap above for notes the
+person owns.
+
+**Note base ops.** Each is signed and carries `purpose` and `baseId`:
+
+- `role { role: { identity, role, v, by } }`: owner only, appended by an
+  owner device. `v` is one more than the member row's, so an old change
+  cannot be appended again. Editor adds the person's devices as writers,
+  viewer removes them.
+- `left { left: { identity, v, via } }`: signed by the person leaving, any
+  owner or editor device may append it, so a viewer (who cannot write)
+  sends it on `pearnote/join/1` as `{ t: 'left', left }`. `v` and `via`
+  must match the member row, so it cannot be replayed after they are
+  invited back. Removes the member row and their devices. The owner
+  cannot leave.
+- `move { move: { sealed, by } }`: owner only. `sealed` maps each other
+  person who stays (by identity) to `crypto_box_seal({ groupId, groupKey,
+  encryptionKey, bootstrap })`. Never to the owner's own identity: a
+  removed device of the owner holds it too. Once `moved` is in the view,
+  apply skips every later op in that base.
+
+**Removing someone and stop sharing.** The owner's device founds a new note
+base (founding ops, a `member` row for each person who stays, one `y` with
+the note's full state), appends `move` to the old one, and writes a new
+`shared/` row with the new keys to its notebook. The owner's other devices
+follow that row and are admitted with `admit` as before. Stop sharing is the
+same move with nobody else kept.
+
+**Following.** A device that sees `moved` in a note owned by someone else
+opens its entry and rewrites its `shared/` row to the new base, keeping its
+role. No entry: the row's role becomes `removed` (a new allowed value), the
+note stays readable from the frozen old base and cannot be edited. Each
+device keeps its own edits in its local copy of the note, so an edit that
+reaches the old base as it moves is carried to the new one when the device
+can write there (the same replay as in "sharing one note, as built").
+
+**Role in the notebook.** A device that sees its member row's role differ
+from its `shared/` row's rewrites the row, so all the person's devices show
+the note as editable or read-only.
+
+**Leaving.** The device appends (or sends) `left`, then `purge`s the note
+from its notebook. `purge` now also deletes `shared/<note>`. The note base is
+closed on that device.
+
+**Removing a device.** After the notebook moves, every note the person owns
+moves too, keeping all its members. The removed device has no notebook key
+and no sealed entry, so it cannot find the new bases.
+
+**Still open.** Notes the person was invited to as an editor are not moved
+(only their owner can move them), so a removed device of an editor could
+still ask another writer to admit it there. A viewer who leaves with no
+writer online is still listed until the owner removes them.

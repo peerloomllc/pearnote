@@ -55,26 +55,135 @@ async function onJoined (ctx, baseId, welcome) {
 }
 
 // Every shared note's base open on this device, and this device admitted to
-// it (it sends its device proof until a writer adds it). Run from note:list.
+// it (it sends its device proof until a writer adds it). A note that moved
+// to new keys is followed. Run from note:list.
 async function ensureShared (ctx, view) {
   const s = service(ctx)
-  for await (const e of view.createReadStream(wire.range('shared/'))) {
-    const row = e.value
+  const list = []
+  for await (const e of view.createReadStream(wire.range('shared/'))) list.push({ id: e.key.slice('shared/'.length), row: e.value })
+  for (let { id, row } of list) {
+    if (row.role === 'removed') continue
+    const moved = await followMove(ctx, id, row).catch(() => null)
+    if (moved) row = moved
+    if (row.role === 'removed') continue
     if (!ctx.bases.get(row.baseId)) {
       try {
         await ctx.joinGroup({ inviteKey: defaultEncodeInvite({ groupId: row.baseId, groupKey: row.topicKey, encryptionKey: row.encryptionKey, bootstrap: row.bootstrap, name: 'note' }) })
       } catch { continue }
     }
     s.join.addBase(row.baseId)
+    row = await followRole(ctx, id, row)
     if (row.role === 'viewer') continue
     const base = ctx.bases.get(row.baseId)
     if (!base || base.writable) continue
     const last = s.deviceSent.get(row.baseId)
     if (last && Date.now() - last < DEVICE_RESEND_MS) continue
     s.deviceSent.set(row.baseId, Date.now())
-    const id = await identity(ctx).catch(() => null)
-    if (id) s.join.sendDevice(row.baseId, w.deviceProof({ baseId: row.baseId, identity: id, writerKey: hex(base.local.key) }))
+    const ident = await identity(ctx).catch(() => null)
+    if (ident) s.join.sendDevice(row.baseId, w.deviceProof({ baseId: row.baseId, identity: ident, writerKey: hex(base.local.key) }))
   }
+}
+
+// Someone else's note moved to new keys (the owner removed a person or
+// stopped sharing): open this person's sealed entry and point the notebook
+// at the new base, or mark the note removed when there is none. The owner's
+// own devices are never in `sealed`; they get the new row from the device
+// that moved it. Returns the new row, or null when nothing moved.
+async function followMove (ctx, id, row) {
+  const base = ctx.bases.get(row.baseId)
+  if (!base) return null
+  const moved = (await base.view.get('moved'))?.value
+  if (!moved) return null
+  const ident = await identity(ctx)
+  const me = hex(ident.publicKey)
+  const note = (await base.view.get('note'))?.value
+  if (!note || note.owner === me) return null
+  const entry = moved.sealed && moved.sealed[me]
+  const target = entry ? w.unsealFrom(entry, ident) : null
+  const notes = notesOwn()
+  if (!target) {
+    const next = { ...row, role: 'removed' }
+    await notes.append(ctx, { type: 'shared', note: id, ...next })
+    return next
+  }
+  const next = { baseId: target.groupId, topicKey: target.groupKey, bootstrap: target.bootstrap, encryptionKey: target.encryptionKey, role: row.role }
+  await notes.append(ctx, { type: 'shared', note: id, ...next })
+  return next
+}
+
+// The owner changed this person's role: the notebook row follows, so all
+// their devices show the note as editable or read-only.
+async function followRole (ctx, id, row) {
+  if (row.role === 'owner') return row
+  const base = ctx.bases.get(row.baseId)
+  if (!base) return row
+  const ident = await identity(ctx).catch(() => null)
+  const member = ident ? (await base.view.get('member/' + hex(ident.publicKey)))?.value : null
+  if (!member || member.role === row.role || !['editor', 'viewer'].includes(member.role)) return row
+  const next = { ...row, role: member.role }
+  await notesOwn().append(ctx, { type: 'shared', note: id, ...next })
+  return next
+}
+
+async function membersOf (base) {
+  const out = []
+  for await (const e of base.view.createReadStream(wire.range('member/'))) out.push(e.value)
+  return out
+}
+
+// The owner moves a note to a new base whose keys only `keep` (member rows)
+// get: the others' sealed in `move`, the owner's own devices through the
+// notebook's new `shared/` row (wire protocol §9, removing someone).
+async function moveNote (ctx, id, keep) {
+  const notes = notesOwn()
+  const { base: nb } = await notes.notebook(ctx)
+  const { row, base } = await noteBaseFor(ctx, id)
+  const ident = await identity(ctx)
+  const me = hex(ident.publicKey)
+  const note = (await base.view.get('note'))?.value
+  if (!note || note.owner !== me) throw new Error('Only the person who shared this note can do that')
+  if (await base.view.get('moved')) throw new Error('This note is moving. Try again in a moment.')
+  if (!base.writable) throw new Error('This device is still being added to the note. Try again in a moment.')
+  const state = Y.encodeStateAsUpdate((await notes.noteDoc(ctx, nb.view, id)).doc)
+  const g = await ctx.createGroup({ name: 'note' })
+  for (const op of w.foundingOps({ baseId: g.groupId, noteId: id, identity: ident, writerKey: hex(g.base.local.key) })) await ctx.append(g.groupId, op)
+  const others = keep.filter((m) => m.identity !== me)
+  for (const m of others) await ctx.append(g.groupId, w.memberOp({ baseId: g.groupId, owner: ident, identity: m.identity, role: m.role }))
+  await ctx.append(g.groupId, { type: 'y', data: b4a.toString(state, 'base64'), at: Date.now(), v: wire.WIRE_VERSION })
+  service(ctx).join.addBase(g.groupId)
+  const rec = (await ctx.localDb.get('groups:joined:' + g.groupId))?.value
+  const target = { groupId: g.groupId, groupKey: rec.groupKey, bootstrap: rec.bootstrap, encryptionKey: rec.encryptionKey }
+  await ctx.append(row.baseId, w.moveOp({ baseId: row.baseId, owner: ident, target, recipients: others.map((m) => m.identity) }))
+  await notes.append(ctx, { type: 'shared', note: id, baseId: g.groupId, topicKey: rec.groupKey, bootstrap: rec.bootstrap, encryptionKey: rec.encryptionKey, role: 'owner' })
+  return { baseId: g.groupId }
+}
+
+// After removing one of your devices: every note you shared moves to new
+// keys, so the removed device (which holds your 12 words) cannot add itself
+// back. Run once the notebook has moved, so the new rows go to the new one.
+async function moveOwnedNotes (ctx) {
+  const { base: nb } = await notesOwn().notebook(ctx)
+  const ids = []
+  for await (const e of nb.view.createReadStream(wire.range('shared/'))) if (e.value.role === 'owner') ids.push(e.key.slice('shared/'.length))
+  let failed = 0
+  for (const id of ids) {
+    try {
+      const { base } = await noteBaseFor(ctx, id)
+      await moveNote(ctx, id, await membersOf(base))
+    } catch (e) {
+      failed++
+      try { console.warn('[pearnote] could not move a shared note: ' + (e && e.message)) } catch {}
+    }
+  }
+  return { moved: ids.length - failed, failed }
+}
+
+async function ownerBase (ctx, id) {
+  const { row, base } = await noteBaseFor(ctx, id)
+  const ident = await identity(ctx)
+  const note = (await base.view.get('note'))?.value
+  if (!note || note.owner !== hex(ident.publicKey)) throw new Error('Only the person who shared this note can do that')
+  return { row, base, ident }
 }
 
 async function noteBaseFor (ctx, id) {
@@ -124,6 +233,66 @@ const methods = {
   'note:joins': async (args, ctx) => service(ctx).join.pending(),
   'note:cancelJoin': async ({ baseId }, ctx) => service(ctx).join.cancel(baseId),
 
+  // Owner: make someone an editor or a viewer.
+  'note:setRole': async ({ id, identity: who, role }, ctx) => {
+    const { row, base, ident } = await ownerBase(ctx, id)
+    if (!['editor', 'viewer'].includes(role)) throw new Error('role must be editor or viewer')
+    if (!base.writable) throw new Error('This device is still being added to the note. Try again in a moment.')
+    const member = (await base.view.get('member/' + who))?.value
+    if (!member || member.role === 'owner') throw new Error('That person is not in this note')
+    if (member.role === role) return { ok: true }
+    await ctx.append(row.baseId, w.roleOp({ baseId: row.baseId, owner: ident, identity: who, role, v: (member.v || 1) + 1 }))
+    return { ok: true }
+  },
+
+  // Owner: take someone out. The note moves to new keys they do not get.
+  'note:removeMember': async ({ id, identity: who }, ctx) => {
+    const { base, ident } = await ownerBase(ctx, id)
+    const members = await membersOf(base)
+    if (who === hex(ident.publicKey) || !members.some((m) => m.identity === who)) throw new Error('That person is not in this note')
+    return moveNote(ctx, id, members.filter((m) => m.identity !== who))
+  },
+
+  // Owner: take everyone else out. The note stays in its own base with only
+  // your devices in it.
+  'note:stopSharing': async ({ id }, ctx) => {
+    const { base, ident } = await ownerBase(ctx, id)
+    const me = hex(ident.publicKey)
+    return moveNote(ctx, id, (await membersOf(base)).filter((m) => m.identity === me))
+  },
+
+  // Someone else's note: leave it and take it off all your devices. An
+  // owner cannot leave; they stop sharing instead.
+  'note:leave': async ({ id }, ctx) => {
+    const notes = notesOwn()
+    const { base: nb } = await notes.notebook(ctx)
+    const row = await sharedRow(nb.view, id)
+    if (!row) throw new Error('This note is not shared')
+    if (row.role === 'owner') throw new Error('You shared this note. Stop sharing it instead.')
+    const base = ctx.bases.get(row.baseId)
+    if (base && row.role !== 'removed') {
+      const ident = await identity(ctx)
+      const member = (await base.view.get('member/' + hex(ident.publicKey)))?.value
+      if (member) {
+        const op = w.leftOp({ baseId: row.baseId, identity: ident, member })
+        // An editor's device appends it; a viewer's asks a writer online now.
+        if (base.writable && row.role === 'editor') await ctx.append(row.baseId, op)
+        else {
+          // Tried for a few seconds; with nobody online the owner still
+          // lists them until they remove them.
+          for (let i = 0; i < 15 && !service(ctx).join.sendLeft(row.baseId, op.left); i++) await new Promise((resolve) => setTimeout(resolve, 200))
+          await new Promise((resolve) => setTimeout(resolve, 300))
+        }
+      }
+    }
+    await notes.purge(ctx, id)
+    if (base) {
+      await ctx.localDb.del('groups:joined:' + row.baseId).catch(() => {})
+      try { await ctx.destroyGroup(row.baseId) } catch {}
+    }
+    return { ok: true }
+  },
+
   // The people in a shared note, the owner first.
   'note:members': async ({ id }, ctx) => {
     const { base } = await noteBaseFor(ctx, id)
@@ -137,4 +306,4 @@ const methods = {
   }
 }
 
-module.exports = { methods, ensureShared, sharedRow }
+module.exports = { methods, ensureShared, sharedRow, moveOwnedNotes }
