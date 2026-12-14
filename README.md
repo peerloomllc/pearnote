@@ -22,6 +22,17 @@ the app. Each build runs `scripts/smoke-packaged.js` against the packaged app
 - `npm run dist:linux`: AppImage and deb, built here.
 - `npm run dist:windows`: NSIS installer, built here with Wine. Unsigned and
   not started here.
+On desktop, the menu's This computer has Keep syncing when the window is
+closed (a tray icon; closing the window hides it) and Start when the computer
+starts (`desktop/login.js`: XDG autostart on Linux, a LaunchAgent on macOS,
+login items on Windows; starts hidden with `--hidden`). Update checks
+(`desktop/updates.js`, on `@peerloom/host`'s code copied into
+`desktop/vendor/peerloom-host` by `node scripts/vendor-peerloom-host.js`) read
+the latest GitHub release a minute after start, then hourly, and show a bar
+over the notes list. They need the repo's releases to be public. Test them
+with `PEARNOTE_UPDATE_LATEST_URL` pointing at a release JSON;
+`PEARNOTE_NO_UPDATE_CHECK=1` turns them off.
+
 - `npm run dist:mac` (Apple silicon) and `npm run dist:mac:intel`: dmg and zip,
   built, signed and notarized on the Mac Mini over SSH
   (`scripts/build-desktop-mac.sh`), checked there.

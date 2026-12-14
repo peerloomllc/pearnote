@@ -35,7 +35,11 @@
       "preload.js",
       "worklet.js",
       "paths.js",
+      "login.js",
+      "updates.js",
+      "appimage.js",
       "smoke-run.js",
+      "vendor/**",
       "package.json",
       "build/icon.png"
     ],

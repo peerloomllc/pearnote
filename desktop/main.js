@@ -3,11 +3,14 @@
 // answers its calls the way the phone shell (app/index.tsx) does: shell:*
 // here, everything else to the worklet.
 
-const { app, BrowserWindow, Menu, ipcMain, shell, dialog, nativeTheme, safeStorage, clipboard } = require('electron')
+const { app, BrowserWindow, Menu, Tray, ipcMain, shell, dialog, nativeTheme, nativeImage, safeStorage, clipboard } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { Worklet } = require('./worklet')
 const { resolvePaths } = require('./paths')
+const { createLoginItem } = require('./login')
+const { startUpdates } = require('./updates')
+const { installMenuEntry } = require('./appimage')
 
 // A copy given its own data folder (npm run desktop) keeps Electron's files
 // there too, so it runs beside an installed PearNote.
@@ -27,6 +30,74 @@ let win = null
 let worklet = null
 let quitting = false
 let canBack = false
+let tray = null
+let updates = null
+
+// An AppImage installs nothing: give it a menu entry and icon.
+try { installMenuEntry({ appImage: process.env.APPIMAGE, image: nativeImage.createFromPath(paths.icon) }) } catch (err) { console.error('[pearnote] menu entry', err.message) }
+
+// Desktop-only settings, kept next to the data (not in the notebook).
+// keepOnline: closing the window hides it to the tray and notes keep syncing.
+// startAtLogin: start hidden in the tray when the computer starts (needs
+// keepOnline).
+const loginItem = createLoginItem({ app, autostartDir: SMOKE ? path.join(dataDir, 'autostart') : null, fake: SMOKE })
+const settingsFile = path.join(dataDir, 'desktop-settings.json')
+const DEFAULTS = { keepOnline: false, startAtLogin: false }
+function readSettings () {
+  try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) } } catch { return { ...DEFAULTS } }
+}
+let settings = readSettings()
+// Make the system's login entry match the setting. Runs on every start too,
+// so a reinstalled or moved app points the entry at itself again.
+function syncLoginItem () {
+  if (!settings.keepOnline) settings.startAtLogin = false
+  try {
+    if (settings.startAtLogin) loginItem.setEnabled(true)
+    else if (loginItem.isEnabled()) loginItem.setEnabled(false)
+  } catch (err) {
+    log('login item failed:', err.message)
+    settings.startAtLogin = loginItem.isEnabled()
+  }
+}
+function writeSettings (patch) {
+  settings = { ...settings, ...patch }
+  syncLoginItem()
+  fs.mkdirSync(path.dirname(settingsFile), { recursive: true })
+  fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2))
+  if (settings.keepOnline) createTray()
+  else if (tray) { tray.destroy(); tray = null }
+}
+
+function showWindow () {
+  if (!win || win.isDestroyed()) return
+  win.show()
+  win.focus()
+}
+
+function createTray () {
+  if (tray && !tray.isDestroyed()) return
+  try {
+    tray = new Tray(nativeImage.createFromPath(paths.icon).resize({ width: 22, height: 22, quality: 'best' }))
+  } catch (err) {
+    log('tray failed:', err.message)
+    return
+  }
+  tray.setToolTip('PearNote is keeping your notes in sync')
+  setTrayMenu()
+  tray.on('click', showWindow)
+}
+
+// "Update to 0.2.0" appears when a newer release is out.
+function setTrayMenu () {
+  if (!tray || tray.isDestroyed()) return
+  const u = updates && updates.state().update
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open PearNote', click: showWindow },
+    ...(u && u.available ? [{ label: 'Update to ' + u.latest, click: () => { updates.apply(); showWindow() } }] : []),
+    { type: 'separator' },
+    { label: 'Quit PearNote', click: () => app.quit() }
+  ]))
+}
 
 function log (...args) {
   if (!app.isPackaged || process.env.PEARNOTE_DEBUG) console.log('[pearnote]', ...args)
@@ -94,6 +165,20 @@ const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
 async function shellCall (method, args) {
   switch (method) {
     case 'shell:haptic': return { ok: true }
+    case 'shell:desktopSettings': return { ...settings, startAtLogin: settings.startAtLogin && loginItem.isEnabled() }
+    case 'shell:setDesktopSettings': {
+      const patch = {}
+      for (const k of Object.keys(DEFAULTS)) if (args && typeof args[k] === 'boolean') patch[k] = args[k]
+      writeSettings(patch)
+      return settings
+    }
+    case 'shell:update': return updates ? updates.state() : { update: null, apply: { status: 'idle' } }
+    case 'shell:updateApply':
+      if (!updates) throw new Error('Update checks are off')
+      return updates.apply()
+    case 'shell:openUrl':
+      if (/^https:\/\//i.test(String(args?.url))) shell.openExternal(String(args.url))
+      return { ok: true }
     case 'shell:camera:allow': return { granted: true }
     case 'shell:canBack': canBack = !!args?.can; return { ok: true }
     // Share as Markdown: save the note as a .md file.
@@ -156,7 +241,8 @@ function createWindow () {
     minWidth: 360,
     minHeight: 480,
     title: 'PearNote',
-    show: !SMOKE,
+    // Started at login with the tray on: stay hidden until opened.
+    show: !SMOKE && !(settings.keepOnline && loginItem.launchedAtLogin()),
     icon: paths.icon,
     backgroundColor: BG[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'],
     autoHideMenuBar: true,
@@ -179,12 +265,17 @@ function createWindow () {
   win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward' && canBack) emitEvent('back') })
   win.loadFile(paths.ui)
   if (SMOKE) require('./smoke-run').run({ app, win, worklet: () => worklet })
+  // With the tray on, closing the window hides it and syncing goes on.
+  win.on('close', (e) => {
+    if (!quitting && settings.keepOnline) { e.preventDefault(); win.hide() }
+  })
   win.on('closed', () => { win = null })
 }
 
 app.on('second-instance', () => {
   if (!win) return
   if (win.isMinimized()) win.restore()
+  win.show()
   win.focus()
 })
 
@@ -197,16 +288,20 @@ app.whenReady().then(async () => {
     log('worklet failed to start:', err.message)
     dialog.showErrorBox('PearNote could not start', err.message)
   }
+  syncLoginItem()
   createWindow()
-  app.on('activate', () => { if (!win) createWindow() }) // macOS: the dock icon
+  if (settings.keepOnline) createTray()
+  updates = startUpdates({ app, log, onChange: () => { setTrayMenu(); emitEvent('app:updateChanged', {}) } })
+  app.on('activate', () => { if (!win) createWindow(); else showWindow() }) // macOS: the dock icon
 })
 
 app.on('window-all-closed', () => app.quit())
 
 app.on('before-quit', async (e) => {
-  if (quitting || !worklet) return
-  e.preventDefault()
+  if (quitting) return
   quitting = true
+  if (!worklet) return
+  e.preventDefault()
   await worklet.stop().catch(() => {})
   app.quit()
 })

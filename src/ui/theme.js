@@ -68,6 +68,7 @@ button.card:active{transform:none;background:var(--color-surface-elevated)}
 .sheet{width:100%;max-width:640px;max-height:85vh;overflow-y:auto;background:var(--color-surface-card);border-radius:20px 20px 0 0;padding:20px calc(var(--pear-safe-right) + 20px) calc(var(--pear-safe-bottom) + 20px) calc(var(--pear-safe-left) + 20px)}
 .sheet h2{font-size:20px;margin:0 0 12px;text-align:center}
 .menu-item{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:0 8px;border:0;background:transparent;color:var(--color-text-primary);font:500 17px ${FONT};text-align:left}
+.link-button{border:0;padding:0;background:transparent;color:var(--color-primary);font:inherit;font-weight:700;text-decoration:underline}
 .menu-item.danger{color:var(--color-error)}
 .field{width:100%;height:48px;border:1px solid var(--color-border);border-radius:12px;padding:0 14px;background:var(--color-surface-input);color:var(--color-text-primary);font:inherit}
 .tag-row{display:flex;align-items:center;gap:12px;min-height:52px}
