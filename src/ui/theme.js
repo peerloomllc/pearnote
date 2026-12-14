@@ -44,6 +44,14 @@ button:active{transform:scale(0.97)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:5px;flex:none}
 .card-meta .row{display:inline-flex;align-items:center;gap:5px}
 .card{display:block;width:100%;text-align:left;margin:0;padding:14px 8px;border:0;border-bottom:1px solid var(--color-divider);border-radius:0;background:transparent;color:inherit}
+.split{display:flex;height:100vh;height:100dvh}
+.split .app{height:100%}
+.pane-list{position:relative;width:340px;flex:none;border-right:1px solid var(--color-divider)}
+.pane-list .fab{position:absolute}
+.pane-list .card[aria-current]{background:var(--color-surface-elevated)}
+.pane-main{flex:1;min-width:0}
+.pane-main .scroll>*{max-width:760px;margin-left:auto;margin-right:auto}
+.pane-empty{margin:auto}
 button.card:active{transform:none;background:var(--color-surface-elevated)}
 .section{margin:10px 8px 0;color:var(--color-text-secondary);font-size:13px;font-weight:700}
 .card-title{display:flex;align-items:center;gap:6px;font-weight:700;font-size:17px;margin:0 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

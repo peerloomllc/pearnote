@@ -45,10 +45,10 @@ function useTags () {
   return { tags, reload: load }
 }
 
-function NoteCard ({ note, tags, onOpen }) {
+function NoteCard ({ note, tags, onOpen, current }) {
   const named = note.tags.map((t) => tags.find((x) => x.id === t)).filter(Boolean)
   return (
-    <button className='card' onClick={onOpen}>
+    <button className='card' aria-current={current || undefined} onClick={onOpen}>
       <div className='card-title'>{note.title || 'Untitled'}</div>
       {note.snippet && <div className='card-snippet'>{note.snippet}</div>}
       <div className='card-meta'>
@@ -130,7 +130,7 @@ function ListMenu ({ onTrash, onTags, onDevices, onExport, onImport, onClose }) 
   )
 }
 
-function NotesList ({ onOpen, onNew, onTrash, onDevices }) {
+function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
   const [q, setQ] = useState('')
   const [tag, setTag] = useState(null)
   const [menu, setMenu] = useState(null)
@@ -182,7 +182,7 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices }) {
           <Fragment key={n.id}>
             {n.pinned && i === 0 && <div className='section'>Pinned</div>}
             {!n.pinned && i > 0 && notes[i - 1].pinned && <div className='section'>Other notes</div>}
-            <NoteCard note={n} tags={tags} onOpen={() => onOpen(n.id)} />
+            <NoteCard note={n} tags={tags} current={n.id === current} onOpen={() => onOpen(n.id)} />
           </Fragment>
         ))}
       </div>
@@ -210,7 +210,9 @@ function LinkPicker ({ id, onPick, onClose }) {
   )
 }
 
-function NoteScreen ({ id, onBack, onOpen }) {
+// onBack is left out when there is nowhere to go back to (the wide layout);
+// onClose leaves the note after it moves to the trash.
+function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   const [state, setState] = useState(null)
   const [meta, setMeta] = useState(null)
   const [sheet, setSheet] = useState(null)
@@ -239,7 +241,7 @@ function NoteScreen ({ id, onBack, onOpen }) {
   return (
     <div className='app'>
       <div className='bar'>
-        <button className='icon-btn' aria-label='Back' onClick={back}><ArrowLeft size={24} /></button>
+        {onBack && <button className='icon-btn' aria-label='Back' onClick={back}><ArrowLeft size={24} /></button>}
         <h1 />
         {meta && <button className={'icon-btn' + (meta.pinned ? ' on' : '')} aria-label={meta.pinned ? 'Unpin' : 'Pin'} aria-pressed={meta.pinned} onClick={() => call('note:pin', { id, on: !meta.pinned }).then(loadMeta)}><PushPin size={22} weight={meta.pinned ? 'fill' : 'regular'} /></button>}
         {meta && <button className='icon-btn' aria-label='Tags' onClick={() => setSheet('tags')}><Tag size={22} /></button>}
@@ -258,7 +260,7 @@ function NoteScreen ({ id, onBack, onOpen }) {
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)}>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
-          <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onBack() }}><Trash size={22} /> Move to trash</button>
+          <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose() }}><Trash size={22} /> Move to trash</button>
         </Sheet>
       )}
     </div>
@@ -301,8 +303,23 @@ function TrashScreen ({ onBack }) {
   )
 }
 
+// Wide windows (the desktop app, tablets) show the list beside the open note.
+function useWide () {
+  const query = '(min-width: 900px)'
+  const [wide, setWide] = useState(() => window.matchMedia?.(query).matches || false)
+  useEffect(() => {
+    const m = window.matchMedia?.(query)
+    if (!m) return
+    const fit = () => setWide(m.matches)
+    m.addEventListener('change', fit)
+    return () => m.removeEventListener('change', fit)
+  }, [])
+  return wide
+}
+
 export default function App () {
   const [screen, setScreen] = useState({ name: 'list' })
+  const wide = useWide()
   const screenRef = useRef(screen)
   screenRef.current = screen
   // The phone's Back button: the shell sends 'back' while we can go back.
@@ -313,14 +330,16 @@ export default function App () {
   const [asks, setAsks] = useState([])
   useEffect(() => on('restore:request', (d) => { if (d && d.id) setAsks((a) => [...a, d.id]) }), [])
   const answer = (allow) => { const id = asks[0]; setAsks((a) => a.slice(1)); call('restore:answer', { id, allow }).catch(() => {}) }
+  const toList = () => setScreen({ name: 'list' })
+  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onDevices={() => setScreen({ name: 'devices' })} />
   let body
-  if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={() => setScreen(screen.back || { name: 'list' })} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
-  else if (screen.name === 'trash') body = <TrashScreen onBack={() => setScreen({ name: 'list' })} />
-  else if (screen.name === 'devices') body = <DevicesScreen onBack={() => setScreen({ name: 'list' })} onLinked={() => setScreen({ name: 'list' })} />
-  else body = <NotesList onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onDevices={() => setScreen({ name: 'devices' })} />
+  if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={toList} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
+  else if (screen.name === 'trash') body = <TrashScreen onBack={toList} />
+  else if (screen.name === 'devices') body = <DevicesScreen onBack={toList} onLinked={toList} />
+  else body = wide ? <div className='app'><p className='empty pane-empty'>Pick a note, or start a new one.</p></div> : list
   return (
     <>
-      {body}
+      {wide ? <div className='split'><div className='pane-list'>{list}</div><div className='pane-main'>{body}</div></div> : body}
       {asks.length > 0 && (
         <Sheet title='Allow a device?' onClose={() => answer(false)}>
           <p style={{ textAlign: 'center' }}>A device with your 12 words wants your notes. Only allow it if it is yours and you are setting it up now.</p>

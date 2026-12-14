@@ -1,0 +1,19 @@
+{
+  "name": "pearnote-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PearNote desktop app (Electron). Starts the shared Bare worklet and hosts the web UI.",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^44.5.1"
+  },
+  "author": {
+    "name": "PeerLoom LLC",
+    "email": "support@peerloomllc.com"
+  },
+  "homepage": "https://github.com/peerloomllc/pearnote"
+}
