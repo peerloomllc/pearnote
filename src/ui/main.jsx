@@ -5,6 +5,8 @@ import { injectGlobalStyles, setTheme, loadTheme } from './theme.js'
 
 injectGlobalStyles()
 setTheme(loadTheme())
+// With the theme on Phone, follow the phone's dark mode while open.
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => { if (loadTheme() === 'phone') setTheme('phone') })
 installHaptics()
 
 function fatal (what, err) {
