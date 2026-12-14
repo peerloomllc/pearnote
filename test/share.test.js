@@ -309,3 +309,64 @@ test('removing one of your devices moves the notes you shared', { timeout: 30000
   await new Promise((resolve) => setTimeout(resolve, 3000))
   assert.equal((await titleOf(a2, id) || '').includes('B too'), false, 'A2 gets nothing new')
 })
+
+// Slice 5 step 3: pictures in shared notes.
+
+// The note as `lines` followed by one picture.
+function withPicture (state, lines, pic) {
+  const doc = new Y.Doc()
+  if (state) Y.applyUpdate(doc, Buffer.from(state, 'base64'))
+  const before = Y.encodeStateVector(doc)
+  const body = doc.getXmlFragment('body')
+  doc.transact(() => {
+    const img = new Y.XmlElement('image')
+    img.setAttribute('src', pic.src)
+    img.setAttribute('hash', pic.hash)
+    img.setAttribute('mime', 'image/png')
+    body.insert(body.length, [img])
+    if (lines) body.insert(body.length, lines.map((line) => { const el = new Y.XmlElement('paragraph'); el.insert(0, [new Y.XmlText(line)]); return el }))
+  })
+  return Buffer.from(Y.encodeStateAsUpdate(doc, before)).toString('base64')
+}
+
+const srcsOf = async (d, id) => {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, Buffer.from((await d.call('note:open', { id })).state, 'base64'))
+  return pictures.images(doc).map((p) => ({ src: p.src, hash: p.hash }))
+}
+
+test('pictures in a shared note open for the other person, also after a move', { timeout: 300000 }, async (t) => {
+  const [a, b, c] = await people(t, 3)
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Photos']) })
+  const bytesA = Buffer.from('picture from A, before sharing')
+  const picA = await a.call('picture:add', { base64: bytesA.toString('base64'), note: id })
+  await a.call('note:update', { id, data: withPicture((await a.call('note:open', { id })).state, null, picA) })
+  await a.call('note:share', { id })
+  // Sharing stored the picture again under the note's own base.
+  const after = await srcsOf(a, id)
+  assert.equal(after.length, 1)
+  assert.notEqual(after[0].src, picA.src)
+  for (const [d, role] of [[b, 'editor'], [c, 'viewer']]) {
+    const inv = await a.call('note:invite', { id, role })
+    await d.call('note:join', { url: inv.url })
+    assert.equal(await waitFor(async () => d.events.some((e) => e.event === 'note:joined' && e.data.id === id)), true)
+  }
+  const getsAll = async (d) => {
+    await d.call('note:list')
+    const pics = await srcsOf(d, id)
+    for (const p of pics) await d.call('picture:get', p)
+    return pics.length
+  }
+  assert.equal(await waitFor(async () => (await getsAll(b)) === 1, 60000), true, 'B opens A\'s picture')
+  // B adds one; it goes under the note base, and A and C open it.
+  const picB = await b.call('picture:add', { base64: Buffer.from('picture from B').toString('base64'), note: id })
+  await b.call('note:update', { id, data: withPicture((await b.call('note:open', { id })).state, ['from B'], picB) })
+  assert.equal(await waitFor(async () => (await getsAll(a)) === 2, 60000), true, 'A opens B\'s picture')
+  assert.equal(await waitFor(async () => (await getsAll(c)) === 2, 60000), true, 'C opens both')
+  // Removing B moves the note; C still opens both pictures in the new base.
+  b._id = id
+  await a.call('note:removeMember', { id, identity: await idOf(b) })
+  assert.equal(await waitFor(async () => { await c.call('note:list'); return (await c.call('note:members', { id })).length === 2 }, 60000), true, 'C follows')
+  assert.equal(await waitFor(async () => (await getsAll(c)) === 2, 60000), true, 'C opens both after the move')
+})

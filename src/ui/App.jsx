@@ -345,6 +345,14 @@ export default function App () {
   useEffect(() => on('restore:request', (d) => { if (d && d.id) setAsks((a) => [...a, d.id]) }), [])
   const answer = (allow) => { const id = asks[0]; setAsks((a) => a.slice(1)); call('restore:answer', { id, allow }).catch(() => {}) }
   const toList = () => setScreen({ name: 'list' })
+  // An invite link opened from outside the app (a tapped
+  // peerloomllc.com/note/join link): the phone shell keeps it until we take it.
+  const [invite, setInvite] = useState(null)
+  useEffect(() => {
+    const take = () => call('shell:link:take').then((r) => { if (r && r.url) setInvite(r.url) }).catch(() => {})
+    take()
+    return on('link:invite', take)
+  }, [])
   const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onDevices={() => setScreen({ name: 'devices' })} />
   let body
   if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={toList} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
@@ -354,6 +362,7 @@ export default function App () {
   return (
     <>
       {wide ? <div className='split'><div className='pane-list'>{list}</div><div className='pane-main'>{body}</div></div> : body}
+      {invite && <JoinSheet key={invite} link={invite} onClose={() => setInvite(null)} onJoined={(nid) => { setInvite(null); setScreen({ name: 'note', id: nid }) }} />}
       {asks.length > 0 && (
         <Sheet title='Allow a device?' onClose={() => answer(false)}>
           <p style={{ textAlign: 'center' }}>A device with your 12 words wants your notes. Only allow it if it is yours and you are setting it up now.</p>

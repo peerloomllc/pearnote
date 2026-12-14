@@ -98,10 +98,11 @@ export async function pictureBytes (attrs) {
 }
 
 // Store a picture (a Blob from the photo picker, the clipboard or an import)
-// and give the attributes of its node.
-export async function storePicture (blob, type = blob.type, alt = '') {
+// and give the attributes of its node. `note`: the note it goes in, so a
+// shared note's pictures are stored where the people in it can read them.
+export async function storePicture (blob, type = blob.type, alt = '', note = null) {
   const p = await preparePicture(blob, type)
-  const { src, hash } = await call('picture:add', { base64: toB64(p.bytes) })
+  const { src, hash } = await call('picture:add', { base64: toB64(p.bytes), note })
   keep(src, Promise.resolve(blobOf(p.bytes, p.mime)))
   return { src, hash, mime: p.mime, width: p.width, height: p.height, alt }
 }

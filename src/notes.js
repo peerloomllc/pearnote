@@ -197,7 +197,13 @@ async function replay (ctx, id, entry, nb) {
   if (entry.replayed === key) return
   const baseDoc = new Y.Doc()
   for (const e of await rows(nb.base.view, 'y/')) { try { Y.applyUpdate(baseDoc, b4a.from(e.value.data, 'base64')) } catch {} }
-  const diff = Y.encodeStateAsUpdate(entry.doc, Y.encodeStateVector(baseDoc))
+  // Pictures this device added in the notebook (or in the note's old base,
+  // before it moved) are stored again under the note base first.
+  const scratch = new Y.Doc()
+  Y.applyUpdate(scratch, Y.encodeStateAsUpdate(entry.doc))
+  const { groupId: nbId } = await notebook(ctx)
+  await pictures.rehome(ctx, nbId, nb.row.baseId, scratch, new Set(pictures.images(baseDoc).map((p) => p.hash)))
+  const diff = Y.encodeStateAsUpdate(scratch, Y.encodeStateVector(baseDoc))
   if (diff.length > 2) await ctx.append(nb.row.baseId, { type: 'y', data: b4a.toString(diff, 'base64'), at: Date.now(), v: wire.WIRE_VERSION })
   entry.replayed = key
 }
@@ -288,7 +294,8 @@ const methods = {
       const nb = await noteBase(ctx, base.view, id)
       if (nb) await replay(ctx, id, entry, nb).catch(() => {})
       const sum = entry.sum
-      pics.push(...sum.pics)
+      if (nb) pictures.fetchAll(ctx, nb.row.baseId, sum.pics)
+      else pics.push(...sum.pics)
       if (query && !sum.text.toLowerCase().includes(query)) continue
       const pinned = !!(await base.view.get('pin/' + id))?.value?.on
       const shared = (await base.view.get('shared/' + id))?.value
