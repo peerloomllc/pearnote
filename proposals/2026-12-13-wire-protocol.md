@@ -611,7 +611,9 @@ and no sealed entry, so it cannot find the new bases.
 **Still open.** Notes the person was invited to are moved by their owner on
 request since 2026-12-14 (`proposals/2026-12-14-removed-device-shared-notes.md`,
 the `rekey` op). A viewer who leaves with no
-writer online is still listed until the owner removes them.
+writer online keeps the note base open and sends `left` again from
+`note:list` until a writer has appended it (localDb `left:pending:<baseId>`,
+given up after 30 days), then closes it.
 
 ## Amendment 2026-12-14: pictures and links in shared notes, as built
 

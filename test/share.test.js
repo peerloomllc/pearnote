@@ -214,6 +214,42 @@ test('restarting keeps a shared note open and editable', { timeout: 180000 }, as
   assert.equal(await waitFor(async () => (await titleOf(b, id) || '').includes('after restart')), true)
 })
 
+test('a viewer who leaves while nobody is online is taken off once the owner is back', { timeout: 240000 }, async (t) => {
+  const testnet = await createTestnet(3)
+  const dirs = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'pearnote-share-')))
+  let a = driver(dirs[0], testnet.bootstrap)
+  const b = driver(dirs[1], testnet.bootstrap)
+  t.after(async () => {
+    await a.engine.close().catch(() => {})
+    await b.engine.close().catch(() => {})
+    await testnet.destroy()
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
+  })
+  for (const [d, dir] of [[a, dirs[0]], [b, dirs[1]]]) { await d.call('init', { dataDir: dir }); await d.call('device:provisionMnemonic', { mnemonic: null }) }
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Away', 'x']) })
+  await a.call('note:share', { id })
+  const inv = await a.call('note:invite', { id, role: 'viewer' })
+  await b.call('note:join', { url: inv.url })
+  assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined')), true)
+  assert.equal(await waitFor(async () => (await a.call('note:members', { id })).length === 2), true)
+  const words = (await a.call('device:phrase')).words.join(' ')
+  let baseId = null
+  for (const [gid, base] of b.engine.bases) if ((await base.view.get('note'))?.value?.noteId === id) baseId = gid
+
+  await a.engine.close()
+  await b.call('note:leave', { id })
+  assert.equal(!!b.engine.bases.get(baseId), true, 'B keeps it open until a writer takes the leave')
+  assert.equal((await b.call('note:list')).some((n) => n.id === id), false)
+
+  a = driver(dirs[0], testnet.bootstrap)
+  await a.call('init', { dataDir: dirs[0] })
+  await a.call('device:provisionMnemonic', { mnemonic: words })
+  assert.equal(await waitFor(async () => { await b.call('note:list'); await a.call('note:list'); return (await a.call('note:members', { id })).length === 1 }, 90000), true, 'A sees B go')
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return !b.engine.bases.get(baseId) }), true, 'B closes the note base')
+  assert.equal(!!(await b.engine.localDb.get('groups:joined:' + baseId)), false)
+})
+
 // Slice 5 step 2: people on a shared note.
 
 async function sharedWith (t, roles) {
