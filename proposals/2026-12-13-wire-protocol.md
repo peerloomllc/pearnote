@@ -668,3 +668,13 @@ as referrer. A notebook move copies the `seeder/` rows into the new base.
 **Drops.** A device asks each seeder it paired to drop a base after the
 7-day wait when it moves the notebook or a note, follows such a move, leaves
 a note, or stops using that seeder (then every base it backed up).
+
+## Amendment 2026-12-14: highlight
+
+§2's note content gains one mark, `highlight` (TipTap's Highlight extension,
+no colour attribute), stored in the note's Yjs document like bold or italic.
+Markdown export writes it as `==text==` (Obsidian's syntax) and import and
+paste read `==text==` back as a highlight. No PearNote build has been
+released, so no device in use has the older schema; a dev build from before
+this change would not know the mark. Approval = Tim merges the PR that adds
+it.

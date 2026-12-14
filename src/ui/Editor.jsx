@@ -3,19 +3,21 @@
 // to the worklet as Yjs updates (note:update) in short batches, and changes
 // from the worklet (another device, later) come back through note:open.
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as Y from 'yjs'
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import Placeholder from '@tiptap/extension-placeholder'
+import Highlight from '@tiptap/extension-highlight'
 import Collaboration from '@tiptap/extension-collaboration'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
-import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, Image, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, Image, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes, Highlighter, CodeBlock, Minus } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { markdownToHtml, taskify } from './markdown.js'
 import { NoteLink, setTitles } from './noteLink.js'
 import { Picture, isPicture, storePicture } from './pictures.js'
+import { Sheet } from './Devices.jsx'
 
 const SAVE_DELAY_MS = 400
 
@@ -28,6 +30,7 @@ export const baseExtensions = () => [
   StarterKit.configure({ undoRedo: false, link: { openOnClick: false, autolink: true } }),
   TaskList,
   TaskItem.configure({ nested: true }),
+  Highlight,
   NoteLink,
   Picture,
 ]
@@ -129,13 +132,20 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
   // cover the list.
   const askLink = (range) => { setTimeout(() => editor.commands.blur(), 0); onLinkPicker?.(range) }
 
-  // Typing [[ asks for a note to link to.
+  // Typing [[ asks for a note to link to. Typing / at the start of a line
+  // or after a space opens the insert menu (Obsidian's slash commands).
+  const [slash, setSlash] = useState(null)
   useEffect(() => {
     if (!editor) return
     const check = ({ transaction }) => {
       if (!transaction.docChanged || transaction.doc.content.size <= transaction.before.content.size) return
-      const { from, empty } = editor.state.selection
-      if (empty && from >= 2 && editor.state.doc.textBetween(from - 2, from, '\n', '\ufffc') === '[[') askLink({ from: from - 2, to: from })
+      const { from, empty, $from } = editor.state.selection
+      if (!empty) return
+      if (from >= 2 && editor.state.doc.textBetween(from - 2, from, '\n', '\ufffc') === '[[') return askLink({ from: from - 2, to: from })
+      if (from >= 1 && editor.state.doc.textBetween(from - 1, from, '\n', '\ufffc') === '/' && (from - 1 === $from.start() || /\s/.test(editor.state.doc.textBetween(from - 2, from - 1, '\n', '\ufffc')))) {
+        setTimeout(() => editor.commands.blur(), 0)
+        setSlash({ from: from - 1, to: from })
+      }
     }
     editor.on('update', check)
     return () => editor.off('update', check)
@@ -153,7 +163,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     selector: ({ editor: e }) => e ? {
       task: e.isActive('taskList'), bullet: e.isActive('bulletList'), ordered: e.isActive('orderedList'),
       h2: e.isActive('heading', { level: 2 }), bold: e.isActive('bold'), italic: e.isActive('italic'),
-      code: e.isActive('code'), quote: e.isActive('blockquote'),
+      code: e.isActive('code'), quote: e.isActive('blockquote'), mark: e.isActive('highlight'),
     } : {},
   }) || {}
 
@@ -166,6 +176,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     ['Heading', TextHTwo, s.h2, run((c) => c.toggleHeading({ level: 2 }))],
     ['Bold', TextB, s.bold, run((c) => c.toggleBold())],
     ['Italic', TextItalic, s.italic, run((c) => c.toggleItalic())],
+    ['Highlight', Highlighter, s.mark, run((c) => c.toggleHighlight())],
     ['Code', Code, s.code, run((c) => c.toggleCode())],
     ['Quote', Quotes, s.quote, run((c) => c.toggleBlockquote())],
     ['Picture', Image, false, pickPicture],
@@ -173,8 +184,28 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     ['Undo', ArrowCounterClockwise, false, run((c) => c.undo())],
     ['Redo', ArrowClockwise, false, run((c) => c.redo())],
   ]
+  // The slash menu: the typed / is replaced by what is picked.
+  const blocks = [
+    ['Heading', TextHTwo, (c) => c.setHeading({ level: 2 })],
+    ['Checklist', CheckSquare, (c) => c.toggleTaskList()],
+    ['Bullets', ListBullets, (c) => c.toggleBulletList()],
+    ['Numbers', ListNumbers, (c) => c.toggleOrderedList()],
+    ['Quote', Quotes, (c) => c.toggleBlockquote()],
+    ['Code block', CodeBlock, (c) => c.toggleCodeBlock()],
+    ['Divider', Minus, (c) => c.setHorizontalRule()],
+    ['Highlight', Highlighter, (c) => c.toggleHighlight()],
+  ]
+  const pick = (fn) => { const r = slash; setSlash(null); fn(editor.chain().focus().deleteRange(r)).run() }
+  const slashMenu = slash && (
+    <Sheet title='Insert' onClose={() => { const r = slash; setSlash(null); editor.commands.focus(r.to) }}>
+      {blocks.map(([label, Icon, fn]) => <button key={label} className='menu-item' onClick={() => pick(fn)}><Icon size={22} /> {label}</button>)}
+      <button className='menu-item' onClick={() => { const r = slash; setSlash(null); editor.chain().focus().deleteRange(r).run(); pickPicture() }}><Image size={22} /> Picture</button>
+      <button className='menu-item' onClick={() => { const r = slash; setSlash(null); askLink(r) }}><BracketsSquare size={22} /> Link to a note</button>
+    </Sheet>
+  )
   return (
     <>
+      {slashMenu}
       <div className='scroll'><EditorContent editor={editor} />{footer}</div>
       {editable && <div className='toolbar' role='toolbar' aria-label='Formatting'>
         {tools.map(([label, Icon, active, onClick]) => (
