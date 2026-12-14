@@ -90,6 +90,10 @@ button.card:active{transform:none;background:var(--color-surface-elevated)}
 .note-body .note-link.missing{color:var(--color-text-muted);font-weight:400;font-style:italic;text-decoration:none}
 .note-body .note-link.ProseMirror-selectednode{background:var(--color-primary-tint);border-radius:4px}
 .backlinks{padding:0 0 24px}
+.note-body .picture{display:flex;align-items:center;justify-content:center;width:100%;margin:8px 0;border-radius:10px;overflow:hidden;background:var(--color-surface-elevated);color:var(--color-text-muted);font-size:14px;min-height:48px}
+.note-body .picture.loaded{background:transparent}
+.note-body .picture img{display:block;width:100%;height:auto}
+.note-body .picture.ProseMirror-selectednode{outline:3px solid var(--color-primary);outline-offset:2px}
 .note-body hr{border:0;border-top:1px solid var(--color-divider);margin:16px 0}
 .note-body p.is-editor-empty:first-child::before{content:attr(data-placeholder);color:var(--color-text-muted);float:left;height:0;pointer-events:none}
 `

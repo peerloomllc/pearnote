@@ -252,13 +252,20 @@ per base instead of per file:
 - Each writer device has a Hyperblobs picture core per base it writes
   pictures to, encrypted with
   `H("pearnote/pictures/1", encryptionKey)`.
-- An `image` node holds `src: <coreKey>:<blobId>`, `hash`, `width`,
-  `height` and `alt`. The note holds no picture bytes.
+- An `image` node holds `src: <coreKey>:<blobId>`, `hash`, `mime`,
+  `width`, `height` and `alt` (`mime` added while building slice 3: the
+  type the picture was stored as, for showing and exporting it). The note
+  holds no picture bytes.
 - Pictures are shrunk before they are stored (PearOffice's limits).
 - Every member fetches every picture its notes reference. Seeders are given
   the picture cores with the base (§10).
 - Sharing a note copies the pictures it uses into the new note base's
   picture cores, so the other person never gets a key to the notebook's.
+- A move (removing a device, amendment below) stores each picture again in
+  the moving device's picture core for the new base and points the nodes
+  there; a staying device that follows later does the same for pictures
+  the copy missed. A removed device keeps the old cores and cannot read
+  the new ones.
 
 ### 7. Own devices
 

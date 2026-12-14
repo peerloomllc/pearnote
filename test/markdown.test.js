@@ -49,3 +49,11 @@ test('a link to another note goes out as [[Title]], or is dropped when unknown',
   assert.equal(toMarkdown(doc, (id) => titles[id]), 'See [[Garden plan]] and .\n')
   assert.equal(toMarkdown(doc), 'See  and .\n')
 })
+
+test('a picture goes out as ![alt](path), or is left out when it has no file', async () => {
+  const { toMarkdown } = await load()
+  const img = { type: 'image', attrs: { src: 'k:0.1.0.10', hash: 'ab', mime: 'image/jpeg', alt: 'A dog' } }
+  const doc = { type: 'doc', content: [p(text('Walk')), img] }
+  assert.equal(toMarkdown(doc, null, () => 'attachments/ab.jpg'), 'Walk\n\n![A dog](attachments/ab.jpg)\n')
+  assert.equal(toMarkdown(doc), 'Walk\n')
+})

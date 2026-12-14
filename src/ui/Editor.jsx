@@ -11,10 +11,11 @@ import { TaskList, TaskItem } from '@tiptap/extension-list'
 import Placeholder from '@tiptap/extension-placeholder'
 import Collaboration from '@tiptap/extension-collaboration'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
-import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, Image, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { markdownToHtml, taskify } from './markdown.js'
 import { NoteLink, setTitles } from './noteLink.js'
+import { Picture, isPicture, storePicture } from './pictures.js'
 
 const SAVE_DELAY_MS = 400
 
@@ -28,6 +29,7 @@ export const baseExtensions = () => [
   TaskList,
   TaskItem.configure({ nested: true }),
   NoteLink,
+  Picture,
 ]
 
 export function noteExtensions (doc) {
@@ -40,7 +42,8 @@ export function noteExtensions (doc) {
 
 // onLinkPicker({ from, to }) asks for a note to link to, replacing that range
 // (the typed [[, or the selection when the toolbar button is used).
-export default function Editor ({ id, state, editorRef, onLinkPicker, footer }) {
+// onNotice(text) shows a short message (a picture that could not be added).
+export default function Editor ({ id, state, editorRef, onLinkPicker, onNotice, footer }) {
   const doc = useMemo(() => {
     const d = new Y.Doc()
     Y.applyUpdate(d, fromB64(state), 'remote')
@@ -84,6 +87,14 @@ export default function Editor ({ id, state, editorRef, onLinkPicker, footer }) 
         dom.innerHTML = html
         return PMDOMParser.fromSchema(view.state.schema).parseSlice(taskify(dom), { context: $context })
       },
+      // A pasted picture (a screenshot) is stored and added.
+      handlePaste: (view, event) => {
+        const files = [...(event.clipboardData?.files || [])].filter((f) => isPicture(f.type))
+        if (!files.length) return false
+        event.preventDefault()
+        addPictures(files.map((f) => [f, f.type]))
+        return true
+      },
     },
   }, [doc])
 
@@ -93,6 +104,23 @@ export default function Editor ({ id, state, editorRef, onLinkPicker, footer }) 
     load()
     return on('group:updated', load)
   }, [])
+
+  // Pictures ([[blob, type]]) stored, then added where the cursor is.
+  const addPictures = async (list) => {
+    for (const [blob, type] of list) {
+      try {
+        const attrs = await storePicture(blob, type)
+        editorRef.current?.editor?.chain().focus().insertContent({ type: 'image', attrs }).run()
+      } catch (e) { onNotice?.(e.message) }
+    }
+  }
+  const pickPicture = async () => {
+    const r = await call('shell:pickPicture').catch((e) => ({ error: e.message }))
+    if (!r || r.canceled) return
+    if (r.error) return onNotice?.(r.error)
+    const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0))
+    addPictures([[new Blob([bytes], { type: r.mime }), r.mime]])
+  }
 
   // The keyboard closes while the list of notes is open, so it does not
   // cover the list.
@@ -137,6 +165,7 @@ export default function Editor ({ id, state, editorRef, onLinkPicker, footer }) 
     ['Italic', TextItalic, s.italic, run((c) => c.toggleItalic())],
     ['Code', Code, s.code, run((c) => c.toggleCode())],
     ['Quote', Quotes, s.quote, run((c) => c.toggleBlockquote())],
+    ['Picture', Image, false, pickPicture],
     ['Link to a note', BracketsSquare, false, () => { const { from, to } = editor.state.selection; askLink({ from, to }) }],
     ['Undo', ArrowCounterClockwise, false, run((c) => c.undo())],
     ['Redo', ArrowClockwise, false, run((c) => c.redo())],

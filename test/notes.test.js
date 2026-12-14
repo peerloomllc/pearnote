@@ -26,7 +26,7 @@ function fakeSwarm () {
 function driver (dir) {
   const responses = []
   const read = new EventEmitter()
-  const engine = createGroupEngine({ appId: 'pearnote', corestore: new Corestore(dir), createSwarm: fakeSwarm, applyOps: applyNotebookOp, methods: notes })
+  const engine = createGroupEngine({ appId: 'pearnote', corestore: new Corestore(dir), createSwarm: fakeSwarm, applyOps: applyNotebookOp, methods: { ...notes, ...require('../src/pictures').methods } })
   engine.start({ read, write: (buf) => { for (const l of buf.toString().split('\n')) if (l.trim()) responses.push(JSON.parse(l)) } })
   let nextId = 1
   const call = async (method, args) => {
@@ -208,4 +208,20 @@ test('links: a note lists the notes that link to it, not trashed ones', async (t
   assert.deepEqual((await call('note:backlinks', { id: target })).map((n) => n.title), ['From A'])
   // The link adds no text to the title or snippet.
   assert.equal((await call('note:list')).find((n) => n.id === a).snippet, 'see')
+})
+
+test('pictures: stored, read back by hash, too big refused, listed in the summary', async (t) => {
+  const { call } = await setup(t)
+  const bytes = Buffer.alloc(200000, 7)
+  const pic = await call('picture:add', { base64: bytes.toString('base64') })
+  assert.match(pic.src, /^[0-9a-f]{64}:\d+\.\d+\.\d+\.\d+$/)
+  assert.equal(Buffer.from((await call('picture:get', pic)).base64, 'base64').equals(bytes), true)
+  await assert.rejects(call('picture:get', { src: pic.src, hash: '00'.repeat(32) }), /does not match/)
+  await assert.rejects(call('picture:add', { base64: Buffer.alloc(1024 * 1024 + 1).toString('base64') }), /too big/)
+  const doc = new Y.Doc()
+  const img = new Y.XmlElement('image')
+  img.setAttribute('src', pic.src)
+  img.setAttribute('hash', pic.hash)
+  doc.getXmlFragment('body').insert(0, [img])
+  assert.deepEqual(notes._internal.summary(doc).pics, [{ src: pic.src, hash: pic.hash }])
 })

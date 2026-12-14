@@ -13,6 +13,7 @@ const b4a = require('b4a')
 const sodium = require('sodium-universal')
 const { defaultEncodeInvite } = require('@peerloom/core/engine')
 const wire = require('./notebookWire')
+const pictures = require('./pictures')
 
 const REMOVED = 'local:removed'
 
@@ -68,8 +69,9 @@ async function docOf (view, id) {
 
 const op = (o) => ({ ...o, v: wire.WIRE_VERSION })
 
-// Copy every note, pin, trash, tag and tagged row from one view into a group.
-async function copyInto (ctx, fromView, groupId) {
+// Copy every note, pin, trash, tag and tagged row from one view into a group,
+// with each note's pictures stored again under the new base's key.
+async function copyInto (ctx, fromView, groupId, fromId) {
   for (const t of await rows(fromView, 'tag/')) {
     const tag = t.key.slice(4)
     if (t.value.deleted) continue
@@ -79,6 +81,7 @@ async function copyInto (ctx, fromView, groupId) {
     const note = n.key.slice(5)
     await ctx.append(groupId, op({ type: 'note', note, created: n.value.created }))
     const { doc, at } = await docOf(fromView, note)
+    if (fromId) await pictures.rehome(ctx, fromId, groupId, doc)
     await ctx.append(groupId, op({ type: 'y', note, data: b4a.toString(Y.encodeStateAsUpdate(doc), 'base64'), ...(at ? { at } : {}) }))
     const pin = (await fromView.get('pin/' + note))?.value
     if (pin && pin.on) await ctx.append(groupId, op({ type: 'pin', note, on: true }))
@@ -91,14 +94,16 @@ async function copyInto (ctx, fromView, groupId) {
 }
 
 // What a device wrote to the old base that the new one lacks: text edits and
-// whole notes.
-async function carryOver (ctx, fromView, groupId, toView) {
+// whole notes, with pictures the new base does not have yet stored again
+// under its key.
+async function carryOver (ctx, fromView, groupId, toView, fromId) {
   for (const n of await rows(fromView, 'note/')) {
     const note = n.key.slice(5)
     const { doc: oldDoc, at } = await docOf(fromView, note)
     const exists = !!(await toView.get(wire.noteKey(note)))
     if (!exists) await ctx.append(groupId, op({ type: 'note', note, created: n.value.created }))
     const { doc: newDoc } = exists ? await docOf(toView, note) : { doc: new Y.Doc() }
+    if (fromId) await pictures.rehome(ctx, fromId, groupId, oldDoc, new Set(pictures.images(newDoc).map((p) => p.hash)))
     const diff = Y.encodeStateAsUpdate(oldDoc, Y.encodeStateVector(newDoc))
     const empty = Y.encodeStateAsUpdate(new Y.Doc())
     if (!b4a.equals(diff, empty) && diff.length > 2) {
@@ -113,7 +118,7 @@ async function moveNotebook (ctx, notes, stay) {
   const { groupId: oldId, base: oldBase } = await notes.notebook(ctx)
   await oldBase.update()
   const g = await ctx.createGroup({ name: 'notebook' })
-  await copyInto(ctx, oldBase.view, g.groupId)
+  await copyInto(ctx, oldBase.view, g.groupId, oldId)
   const rec = await joinedRecord(ctx, g.groupId)
   if (!rec || !rec.encryptionKey || !rec.bootstrap || !rec.groupKey) throw new Error('the new notebook has no keys')
   const me = hex(ctx.identity.publicKey)
@@ -153,7 +158,7 @@ async function followMove (ctx, notes) {
     if (!base) return 'waiting'
     await base.update()
     if (!base.writable) return 'waiting'
-    await carryOver(ctx, oldBase.view, nb.groupId, base.view)
+    await carryOver(ctx, oldBase.view, nb.groupId, base.view, oldId)
     await notes.useNotebook(ctx, nb.groupId, { keepOld: true })
     return 'moved'
   } finally {
