@@ -16,7 +16,7 @@ async function until (what, fn, ms = 30000) {
   }
 }
 
-const PARTS = ['notes', 'links', 'files', 'devices', 'computer']
+const PARTS = ['notes', 'links', 'files', 'devices', 'computer', 'share']
 
 async function runPart ({ app, win, dataDir, getTray }) {
   const part = process.env.PEARNOTE_SMOKE_PART

@@ -1,0 +1,306 @@
+// The join handshake, Protomux channel `pearnote/join/1` (wire protocol §9,
+// as amended 2026-12-13), ported from PearOffice's join.js. The invite link
+// never contains the encryption key: a member hands it over only after
+// checking the invite.
+//
+//   joiner -> member   request  { inviteId, identity, proof }
+//   member -> joiner   welcome  { bootstrap, encryptionKey, noteId, role }
+//                      or reject { reason }
+//   joiner opens the base, then
+//   joiner -> members  claim    { claim, device }      repeated until applied
+//   writer             appends  inviteUse { claim, device }
+//
+// The same channel carries `device`: one of a member's own devices asking to
+// be admitted (it saw the note's shared/ row in the notebook).
+
+const Protomux = require('protomux')
+const c = require('compact-encoding')
+const b4a = require('b4a')
+const { signValue, verifyValueWithSigner } = require('@peerloom/core/records')
+const { topicForKey } = require('@peerloom/core/swarm')
+const { defaultEncodeInvite } = require('@peerloom/core/engine')
+const w = require('./noteWire')
+
+const PROTOCOL = 'pearnote/join/1'
+const CLAIM_RESEND_MS = 3000
+// Hyperswarm looks a topic up once and then waits minutes before looking
+// again, so look again on a short timer while the join is pending.
+const LOOKUP_EVERY_MS = [3000, 5000, 10000, 15000]
+// Invites last 24 hours; a join that has found nobody stops after 25.
+const GIVE_UP_MS = 25 * 3600 * 1000
+const hex = (buf) => b4a.toString(buf, 'hex')
+
+// ctx: the worklet's method context (bases, localDb, swarm, append,
+// joinGroup). identity(): the person's identity key pair (device-link).
+// onJoined(baseId, welcome): the joiner got in (share.js writes the notebook
+// rows).
+function createJoinService ({ ctx, identity, onJoined = async () => {}, log = () => {}, now = () => Date.now() }) {
+  const muxes = new Set()
+  const joins = new Map() // baseId -> { link, welcome, channels, timer, done }
+  const recentlyAppended = new Map()
+
+  async function get (baseId, key) {
+    const base = ctx.bases.get(baseId)
+    if (!base) return null
+    await base.ready()
+    const node = await base.view.get(key)
+    return node ? node.value : null
+  }
+
+  // --- connections -------------------------------------------------------------
+
+  function onConnection (conn) {
+    const mux = Protomux.from(conn)
+    muxes.add(mux)
+    conn.on('close', () => muxes.delete(mux))
+    for (const baseId of ctx.bases.keys()) listen(mux, baseId)
+    for (const [baseId, j] of joins) if (!j.done) openChannel(mux, baseId)
+  }
+
+  function listen (mux, baseId) {
+    mux.pair({ protocol: PROTOCOL, id: b4a.from(baseId) }, () => openChannel(mux, baseId))
+  }
+
+  function addBase (baseId) {
+    for (const mux of muxes) listen(mux, baseId)
+  }
+
+  function openChannel (mux, baseId) {
+    const id = b4a.from(baseId)
+    if (mux.opened({ protocol: PROTOCOL, id })) return null
+    const ch = mux.createChannel({
+      protocol: PROTOCOL,
+      id,
+      onopen: () => {
+        const j = joins.get(baseId)
+        if (!j || j.done) return
+        j.channels.add(ch)
+        if (j.claimMsg) ch.msg.send(j.claimMsg)
+        else if (!j.welcome && j.request) ch.msg.send(j.request)
+      },
+      onclose: () => {
+        const j = joins.get(baseId)
+        if (j) j.channels.delete(ch)
+      }
+    })
+    if (!ch) return null
+    ch.msg = ch.addMessage({ encoding: c.json, onmessage: (msg) => onMessage(ch, baseId, msg).catch((e) => log('join message failed: ' + e.message)) })
+    ch.open()
+    return ch
+  }
+
+  async function onMessage (ch, baseId, msg) {
+    if (!msg || typeof msg.t !== 'string') return
+    if (msg.t === 'request') return answerRequest(ch, baseId, msg)
+    if (msg.t === 'claim') return takeClaim(baseId, msg)
+    if (msg.t === 'device') return takeDevice(baseId, msg)
+    const j = joins.get(baseId)
+    if (!j || j.done) return
+    if (msg.t === 'welcome' && !j.welcome) {
+      if (!/^[0-9a-f]{64}$/.test(msg.bootstrap || '') || !/^[0-9a-f]{64}$/.test(msg.encryptionKey || '') || !/^[0-9a-f]{32}$/.test(msg.noteId || '')) return
+      j.welcome = { bootstrap: msg.bootstrap, encryptionKey: msg.encryptionKey, noteId: msg.noteId, role: msg.role === 'editor' ? 'editor' : 'viewer' }
+      await persist(baseId, j)
+      ctx.emit('join:progress', { baseId, stage: 'welcomed' })
+      await openBase(baseId, j)
+    } else if (msg.t === 'reject') {
+      j.reason = String(msg.reason || '').slice(0, 200)
+      ctx.emit('join:progress', { baseId, stage: 'waiting', reason: j.reason })
+    }
+  }
+
+  // --- member side -------------------------------------------------------------
+
+  async function answerRequest (ch, baseId, msg) {
+    const reject = (reason) => ch.msg.send({ t: 'reject', reason })
+    const note = await get(baseId, 'note')
+    if (!note) return
+    const invite = await get(baseId, 'invite/' + msg.inviteId)
+    if (!invite) return reject('This device has not seen that invite yet')
+    if (await get(baseId, 'invite-used/' + msg.inviteId)) return reject('This invite has already been used')
+    if (now() > invite.expiresAt) return reject('This invite has expired')
+    const p = msg.proof
+    if (!p || p.purpose !== w.P.request || p.baseId !== baseId || p.inviteId !== msg.inviteId || p.invitePub !== invite.invitePub || !verifyValueWithSigner(p, 'invitePub')) {
+      return reject('This invite does not check out')
+    }
+    const mine = (await ctx.localDb.get('groups:joined:' + baseId))?.value
+    if (!mine || !mine.encryptionKey) return reject('This device cannot share that note')
+    ch.msg.send({ t: 'welcome', bootstrap: mine.bootstrap, encryptionKey: mine.encryptionKey, noteId: note.noteId, role: invite.role })
+  }
+
+  async function myRole (baseId) {
+    const id = await identity()
+    const me = id ? await get(baseId, 'member/' + hex(id.publicKey)) : null
+    return me ? me.role : null
+  }
+
+  async function takeClaim (baseId, msg) {
+    const base = ctx.bases.get(baseId)
+    if (!base || !base.writable) return
+    const { claim, device } = msg
+    if (!claim || !device || typeof claim.inviteId !== 'string') return
+    const last = recentlyAppended.get(claim.inviteId)
+    if (last && now() - last < 30000) return
+    const invite = await get(baseId, 'invite/' + claim.inviteId)
+    if (!invite || invite.invitePub !== claim.invitePub) return
+    if (await get(baseId, 'invite-used/' + claim.inviteId)) return
+    if (now() > invite.expiresAt) return
+    if (!verifyValueWithSigner(claim, 'invitePub') || !verifyValueWithSigner(device, 'identity')) return
+    const role = await myRole(baseId)
+    if (role !== 'owner' && role !== 'editor') return
+    recentlyAppended.set(claim.inviteId, now())
+    await ctx.append(baseId, { type: 'inviteUse', claim, device, v: 1 })
+  }
+
+  // One of a member's devices asks to be admitted.
+  async function takeDevice (baseId, msg) {
+    const base = ctx.bases.get(baseId)
+    if (!base || !base.writable) return
+    const d = msg.device
+    if (!d || d.purpose !== w.P.device || d.baseId !== baseId || !verifyValueWithSigner(d, 'identity')) return
+    const key = 'device:' + d.writerKey
+    const last = recentlyAppended.get(key)
+    if (last && now() - last < 30000) return
+    if (await get(baseId, 'device/' + d.writerKey)) return
+    if (!(await get(baseId, 'member/' + d.identity))) return
+    const role = await myRole(baseId)
+    if (role !== 'owner' && role !== 'editor') return
+    recentlyAppended.set(key, now())
+    await ctx.append(baseId, w.admitOp({ device: d }))
+  }
+
+  function sendDevice (baseId, device) {
+    const id = b4a.from(baseId)
+    for (const mux of muxes) {
+      let ch = null
+      for (const x of mux) if (x.protocol === PROTOCOL && b4a.equals(x.id, id)) ch = x
+      if (!ch) ch = openChannel(mux, baseId)
+      if (ch && ch.opened && ch.msg) ch.msg.send({ t: 'device', device })
+    }
+  }
+
+  // --- joiner side -------------------------------------------------------------
+
+  function requestFor (baseId, j) {
+    const kp = w.inviteKeyPair(j.link.seed)
+    const proof = signValue({ purpose: w.P.request, baseId, inviteId: j.link.inviteId, identity: j.identityHex, invitePub: hex(kp.publicKey) }, kp.secretKey)
+    return { t: 'request', inviteId: j.link.inviteId, identity: j.identityHex, proof }
+  }
+
+  async function persist (baseId, j) {
+    await ctx.localDb.put('joins:pending:' + baseId, { link: j.raw, welcome: j.welcome, startedAt: j.startedAt })
+  }
+
+  async function begin (baseId, j) {
+    const id = await identity()
+    j.identityHex = hex(id.publicKey)
+    j.request = requestFor(baseId, j)
+    joins.set(baseId, j)
+    lookFor(baseId, j)
+    for (const mux of muxes) openChannel(mux, baseId)
+  }
+
+  async function start (rawLink) {
+    const link = w.parseInviteLink(rawLink)
+    const baseId = link.baseId
+    if (await ctx.localDb.get('groups:joined:' + baseId) && !(await ctx.localDb.get('joins:pending:' + baseId))) {
+      throw new Error('You already have this note')
+    }
+    if (joins.has(baseId)) return { baseId }
+    const j = { raw: rawLink, link, welcome: null, channels: new Set(), timer: null, done: false, claimMsg: null, startedAt: now() }
+    await persist(baseId, j)
+    await begin(baseId, j)
+    ctx.emit('join:progress', { baseId, stage: 'looking' })
+    return { baseId }
+  }
+
+  // Joins in flight when the app last stopped.
+  async function resume () {
+    for await (const { key, value } of ctx.localDb.createReadStream({ gt: 'joins:pending:', lt: 'joins:pending:~' })) {
+      const baseId = key.slice('joins:pending:'.length)
+      if (joins.has(baseId) || !value || !value.link) continue
+      let link
+      try { link = w.parseInviteLink(value.link) } catch { await ctx.localDb.del(key); continue }
+      const j = { raw: value.link, link, welcome: value.welcome || null, channels: new Set(), timer: null, done: false, claimMsg: null, startedAt: value.startedAt || now() }
+      if (!j.welcome && now() - j.startedAt > GIVE_UP_MS) { await ctx.localDb.del(key); continue }
+      await begin(baseId, j)
+      if (j.welcome) await openBase(baseId, j)
+    }
+  }
+
+  function lookFor (baseId, j) {
+    const discovery = ctx.swarm.join(topicForKey(j.link.groupKey), { server: false, client: true })
+    let n = 0
+    const again = () => {
+      if (j.done || j.claimMsg) return
+      discovery.refresh({ server: false, client: true }).catch(() => {})
+      // A member that had not set up its listener yet rejected our channel.
+      if (!j.welcome) for (const mux of muxes) openChannel(mux, baseId)
+      j.lookup = setTimeout(again, LOOKUP_EVERY_MS[Math.min(n++, LOOKUP_EVERY_MS.length - 1)])
+      if (j.lookup.unref) j.lookup.unref()
+    }
+    j.lookup = setTimeout(again, LOOKUP_EVERY_MS[n++])
+    if (j.lookup.unref) j.lookup.unref()
+  }
+
+  async function openBase (baseId, j) {
+    if (!ctx.bases.get(baseId)) {
+      const wel = j.welcome
+      await ctx.joinGroup({ inviteKey: defaultEncodeInvite({ groupId: baseId, groupKey: j.link.groupKey, encryptionKey: wel.encryptionKey, bootstrap: wel.bootstrap, name: 'note' }) })
+    }
+    addBase(baseId)
+    startClaiming(baseId, j)
+  }
+
+  async function startClaiming (baseId, j) {
+    const base = ctx.bases.get(baseId)
+    const id = await identity()
+    const { claim, device } = w.claimFor({ baseId, inviteId: j.link.inviteId, seed: j.link.seed, identity: id, writerKey: hex(base.local.key) })
+    j.claimMsg = { t: 'claim', claim, device }
+    const tick = async () => {
+      if (j.done) return
+      try {
+        await base.update()
+        if (await get(baseId, 'member/' + hex(id.publicKey))) return finish(baseId, j)
+      } catch {}
+      for (const ch of j.channels) ch.msg.send(j.claimMsg)
+      for (const mux of muxes) openChannel(mux, baseId)
+    }
+    j.timer = setInterval(tick, CLAIM_RESEND_MS)
+    if (j.timer.unref) j.timer.unref()
+    tick()
+  }
+
+  async function finish (baseId, j) {
+    if (j.done) return
+    j.done = true
+    clearInterval(j.timer)
+    clearTimeout(j.lookup)
+    for (const ch of j.channels) { try { ch.close() } catch {} }
+    joins.delete(baseId)
+    await onJoined(baseId, { ...j.welcome, groupKey: j.link.groupKey })
+    await ctx.localDb.del('joins:pending:' + baseId)
+    ctx.emit('note:joined', { baseId, id: j.welcome.noteId })
+  }
+
+  function pending () {
+    return [...joins.entries()].map(([baseId, j]) => ({ baseId, stage: j.welcome ? 'claiming' : 'looking', reason: j.reason || undefined, startedAt: j.startedAt }))
+  }
+
+  async function cancel (baseId) {
+    const j = joins.get(baseId)
+    if (j) {
+      j.done = true
+      clearInterval(j.timer)
+      clearTimeout(j.lookup)
+      for (const ch of j.channels) { try { ch.close() } catch {} }
+      joins.delete(baseId)
+      if (!ctx.bases.get(baseId)) { try { await ctx.swarm.leave(topicForKey(j.link.groupKey)) } catch {} }
+    }
+    await ctx.localDb.del('joins:pending:' + baseId)
+    return { welcomed: !!(j && j.welcome) }
+  }
+
+  return { onConnection, addBase, start, resume, pending, cancel, sendDevice }
+}
+
+module.exports = { createJoinService, PROTOCOL }

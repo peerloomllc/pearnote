@@ -5,6 +5,19 @@ ads and no tracking. Share a note only if you want to.
 
 Planning stage. See `PLAN.md`.
 
+## Sharing one note
+
+A note's More menu has Share with someone (wire protocol §9, amendment
+"sharing one note, as built"). Sharing moves the note into a note base of its
+own (`src/noteWire.js` for its rules, `src/share.js` for the methods); the
+notebook keeps a `shared/` row with its keys, so all your devices get it.
+Invites are single-use links for 24 hours, Can edit or Can view; the other
+person pastes or scans one in Open a shared note, and `src/join.js` runs the
+`pearnote/join/1` handshake that hands over the key. Your other devices add
+themselves to the note base when they next come online; until then their
+edits wait in the notebook and are copied over. Roles, removing someone,
+leaving and pictures in shared notes come next.
+
 ## Desktop
 
 The desktop app is Electron (`desktop/`), running the same worklet and UI as
@@ -14,12 +27,13 @@ the phones. Install it once with `npm install --prefix desktop`, then
 in Electron's folder, encrypted with the system keystore where there is one.
 
 `npm run smoke:desktop` (also the last step of `npm run verify`) drives the
-real UI in Electron with an offscreen window and real key events, in five
+real UI in Electron with an offscreen window and real key events, in six
 parts, each its own launch with a throwaway data folder: `notes` (the list
 beside the note, search, pins, tags, trash), `links` (`[[`, Linked from),
 `files` (import, a picture, Share as Markdown, export, with the file dialogs
 answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
-recovery phrase) and `computer` (Keep syncing, Start at login). `--part
+recovery phrase), `computer` (Keep syncing, Start at login) and `share`
+(sharing a note, both invite links, People, a bad link refused). `--part
 notes,links` runs some. It skips on Linux without a display.
 
 Installers land in `desktop/dist/`. `scripts/stage-desktop.js` gathers the

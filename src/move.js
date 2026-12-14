@@ -90,7 +90,15 @@ async function copyInto (ctx, fromView, groupId, fromId) {
     for (const g of await rows(fromView, wire.taggedPrefix(note))) {
       if (g.value.on) await ctx.append(groupId, op({ type: 'tagged', note, tag: g.key.slice(wire.taggedPrefix(note).length), on: true }))
     }
+    await copyShared(ctx, fromView, groupId, note)
   }
+}
+
+// A shared note's keys (its note base stays as it is).
+async function copyShared (ctx, fromView, groupId, note, toView = null) {
+  const s = (await fromView.get('shared/' + note))?.value
+  if (!s || (toView && await toView.get('shared/' + note))) return
+  await ctx.append(groupId, op({ type: 'shared', note, ...s }))
 }
 
 // What a device wrote to the old base that the new one lacks: text edits and
@@ -109,6 +117,7 @@ async function carryOver (ctx, fromView, groupId, toView, fromId) {
     if (!b4a.equals(diff, empty) && diff.length > 2) {
       await ctx.append(groupId, op({ type: 'y', note, data: b4a.toString(diff, 'base64'), ...(at ? { at } : {}) }))
     }
+    await copyShared(ctx, fromView, groupId, note, toView)
   }
 }
 
