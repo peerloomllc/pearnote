@@ -41,7 +41,7 @@ parts, each its own launch with a throwaway data folder: `notes` (the list
 beside the note, search, pins, tags, trash), `links` (`[[`, Linked from),
 `files` (import, a picture, Share as Markdown, export, with the file dialogs
 answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
-recovery phrase), `computer` (Keep syncing, Start at login) and `share`
+recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere) and `share`
 (sharing a note, both invite links, People, a bad link refused). `--part
 notes,links` runs some. It skips on Linux without a display.
 

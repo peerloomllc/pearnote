@@ -1,5 +1,6 @@
 // Smoke test part "computer": This computer's Keep syncing (the tray) and
-// Start at login (a smoke run fakes the system's login entry, desktop/login.js).
+// Start at login (a smoke run fakes the system's login entry, desktop/login.js),
+// then Connection's Connect anywhere (the relay switch), kept after reopening.
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -31,5 +32,20 @@ module.exports = async function computer (t) {
   await waitFor('both off', pressed(KEEP, false) + ' && ' + pressed(LOGIN, false))
   if (getTray() || settings().startAtLogin) throw new Error('tray or login entry left after turning off')
   step('both off')
+
+  const ANY = 'Connect anywhere'
+  await t.js("document.querySelector('.scrim').click()")
+  await click('Menu')
+  await click('Connection')
+  await waitFor('Connect anywhere on by default', pressed(ANY, true))
+  await click(ANY)
+  await waitFor('Connect anywhere off', pressed(ANY, false))
+  await t.js("document.querySelector('.scrim').click()")
+  await click('Menu')
+  await click('Connection')
+  await waitFor('Connect anywhere still off', pressed(ANY, false))
+  await click(ANY)
+  await waitFor('Connect anywhere on again', pressed(ANY, true))
+  step('connect anywhere')
   return true
 }
