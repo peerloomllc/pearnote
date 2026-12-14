@@ -96,14 +96,17 @@ async function copyInto (ctx, fromView, groupId, fromId) {
   await copySeeders(ctx, fromView, groupId)
 }
 
-// The seeders this person uses (wire protocol §10), and whether the keyring
-// is off (proposals/2026-12-14-restore-from-seeder.md).
+// The seeders this person uses (wire protocol §10), whether the keyring is
+// off (proposals/2026-12-14-restore-from-seeder.md) and their profile.
 async function copySeeders (ctx, fromView, groupId, toView = null) {
   for (const r of await rows(fromView, 'seeder/')) {
     const seederKey = r.key.slice(7)
     if (!toView || !(await toView.get('seeder/' + seederKey))) await ctx.append(groupId, op({ type: 'seeder', seederKey, on: true }))
   }
   if ((await fromView.get('keyring'))?.value?.off && !(toView && await toView.get('keyring'))) await ctx.append(groupId, op({ type: 'keyring', off: true }))
+  // Your name and picture (proposals/2026-12-14-profiles.md).
+  const profile = (await fromView.get('profile'))?.value
+  if (profile && !(toView && await toView.get('profile'))) await ctx.append(groupId, op({ type: 'profile', name: profile.name, avatar: profile.avatar, at: profile.at }))
 }
 
 // A shared note's keys (its note base stays as it is).

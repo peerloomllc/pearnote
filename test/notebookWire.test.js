@@ -65,3 +65,23 @@ test('sealed keys open only for the device they were sealed to', () => {
   assert.equal(unseal(box, me), key)
   assert.equal(unseal(box, other), null)
 })
+
+test('a profile: a short trimmed name, and a small JPEG or PNG matching its hash', () => {
+  const sodium = require('sodium-universal')
+  const pic = (bytes, mime = 'image/jpeg') => {
+    const h = Buffer.alloc(32)
+    sodium.crypto_generichash(h, bytes)
+    return { data: bytes.toString('base64'), mime, hash: h.toString('hex') }
+  }
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100, 1)])
+  const op = (o) => ({ type: 'profile', name: 'Sam', avatar: null, at: 1, v: 1, ...o })
+  assert.equal(d(op()), 'accept')
+  assert.equal(d(op({ name: '' })), 'accept')
+  assert.equal(d(op({ name: 'x'.repeat(61) })), 'skip')
+  assert.equal(d(op({ name: ' Sam' })), 'skip')
+  assert.equal(d(op({ avatar: pic(jpeg) })), 'accept')
+  assert.equal(d(op({ avatar: { ...pic(jpeg), hash: 'c'.repeat(64) } })), 'skip')
+  assert.equal(d(op({ avatar: pic(jpeg, 'image/png') })), 'skip')
+  assert.equal(d(op({ avatar: pic(Buffer.concat([jpeg, Buffer.alloc(16 * 1024)])) })), 'skip')
+  assert.equal(d(op({ avatar: pic(Buffer.from('not a picture at all')) })), 'skip')
+})

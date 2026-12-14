@@ -61,6 +61,8 @@ async function notebook (ctx) {
   return s.creating
 }
 
+const blake2b = (bytes) => { const h = b4a.alloc(32); sodium.crypto_generichash(h, bytes); return b4a.toString(h, 'hex') }
+
 async function append (ctx, op) {
   const { groupId, base } = await notebook(ctx)
   await ctx.append(groupId, { ...op, v: wire.WIRE_VERSION })
@@ -384,6 +386,25 @@ const methods = {
   'tag:list': async (args, ctx) => {
     const { base } = await notebook(ctx)
     return (await rows(base.view, 'tag/')).filter((e) => !e.value.deleted).map((e) => ({ id: e.key.slice('tag/'.length), name: e.value.name, colour: e.value.colour }))
+  },
+  // Your name and picture (proposals/2026-12-14-profiles.md), kept in the
+  // notebook so all your devices have them, then added to shared notes.
+  'profile:get': async (_args, ctx) => {
+    const { base } = await notebook(ctx)
+    const p = (await base.view.get('profile'))?.value
+    return { name: p ? p.name : '', avatar: p ? p.avatar : null }
+  },
+  'profile:set': async ({ name, avatar } = {}, ctx) => {
+    const { base } = await notebook(ctx)
+    const had = (await base.view.get('profile'))?.value || { name: '', avatar: null }
+    const next = {
+      name: name === undefined ? had.name : String(name || '').trim().slice(0, wire.MAX_PROFILE_NAME),
+      avatar: avatar === undefined ? had.avatar : (avatar && avatar.data ? { data: String(avatar.data), mime: String(avatar.mime || ''), hash: blake2b(b4a.from(String(avatar.data), 'base64')) } : null),
+    }
+    if (next.avatar && !wire.validAvatar(next.avatar)) throw new Error('That picture could not be used. Try another one.')
+    await append(ctx, { type: 'profile', name: next.name, avatar: next.avatar, at: Date.now() })
+    await require('./share').ensureShared(ctx, base.view).catch(() => {})
+    return { ok: true }
   },
   'tag:create': async ({ name, colour = 'grey' }, ctx) => {
     const id = newId()

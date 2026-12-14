@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { Camera } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { QrImage, Scanner, Sheet } from './Devices.jsx'
+import { MemberAvatar } from './Avatar.jsx'
 import { isDesktop } from './Desktop.jsx'
 
 const p = { textAlign: 'center', margin: '0 0 12px' }
@@ -24,7 +25,7 @@ function Members ({ id, run, busy }) {
   }, [id])
   if (!list) return null
   const iOwn = list.some((m) => m.you && m.role === 'owner')
-  const who = (m) => m.you ? 'You' : m.role === 'owner' ? 'Shared it with you' : iOwn ? 'Someone you invited' : 'Someone else'
+  const who = (m) => m.you ? (m.name ? m.name + ' (you)' : 'You') : m.name || (m.role === 'owner' ? 'Shared it with you' : iOwn ? 'Someone you invited' : 'Someone else')
   const act = (method, args) => run(async () => { await call(method, { id, ...args }); setPick(null); setConfirm(false); setList(await call('note:members', { id })) })
   return (
     <>
@@ -34,7 +35,8 @@ function Members ({ id, run, busy }) {
         const canPick = iOwn && m.role !== 'owner'
         return (
           <div key={m.identity} className='card'>
-            <button className='row' disabled={!canPick} onClick={() => { setPick(open ? null : m.identity); setConfirm(false) }} style={{ display: 'flex', gap: 12, width: '100%', background: 'none', border: 0, padding: 0, color: 'inherit', font: 'inherit', textAlign: 'left' }}>
+            <button className='row' disabled={!canPick} onClick={() => { setPick(open ? null : m.identity); setConfirm(false) }} style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', background: 'none', border: 0, padding: 0, color: 'inherit', font: 'inherit', textAlign: 'left' }}>
+              <MemberAvatar noteId={id} member={m} size={36} />
               <span className='card-title' style={{ margin: 0, flex: 1 }}>{who(m)}</span>
               <span style={{ color: 'var(--color-text-secondary)' }}>{ROLE[m.role]}</span>
             </button>
