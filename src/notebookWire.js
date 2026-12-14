@@ -31,6 +31,7 @@ function validMove (op) {
   if (!op.sealed || typeof op.sealed !== 'object') return false
   const keys = Object.keys(op.sealed)
   if (keys.length > MAX_SEALED) return false
+  if (op.copied !== undefined && !(Number.isSafeInteger(op.copied) && op.copied > 0)) return false
   return keys.every((k) => isHex64(k) && typeof op.sealed[k] === 'string' && op.sealed[k].length > 0 && op.sealed[k].length <= 200) && isTime(op.at)
 }
 
@@ -123,7 +124,7 @@ async function applyNotebookOp (op, ctx) {
       await view.put(taggedPrefix(note) + tag, { on: op.on })
       break
     case 'move':
-      await view.put('moved', { newBase: op.newBase, sealed: op.sealed, at: op.at })
+      await view.put('moved', { newBase: op.newBase, sealed: op.sealed, at: op.at, ...(op.copied ? { copied: op.copied } : {}) })
       break
     case 'shared':
       await view.put('shared/' + note, { baseId: op.baseId, topicKey: op.topicKey, bootstrap: op.bootstrap, encryptionKey: op.encryptionKey, role: op.role })

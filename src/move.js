@@ -132,6 +132,43 @@ async function carryOver (ctx, fromView, groupId, toView, fromId) {
     await copyShared(ctx, fromView, groupId, note, toView)
   }
   await copySeeders(ctx, fromView, groupId, toView)
+  const copied = (await fromView.get('moved'))?.value?.copied
+  if (copied) await carryMarks(ctx, fromView, groupId, toView, copied)
+}
+
+// Pins, trash and tags changed in the old base that the copy missed:
+// carried where the old base differs from the new one as copied (its view
+// at version `copied`) and the new one has not changed them since.
+const MARKS = ['tag/', 'pin/', 'trash/', 'tagged/']
+function mark (key, value) {
+  if (!value) return null
+  if (key.startsWith('tag/')) return value.deleted ? null : value
+  if (key.startsWith('pin/') || key.startsWith('tagged/')) return value.on ? value : null
+  return value
+}
+async function carryMarks (ctx, fromView, groupId, toView, copied) {
+  const then = toView.checkout(copied)
+  try {
+    for (const prefix of MARKS) {
+      const keys = new Set()
+      for (const e of await rows(fromView, prefix)) keys.add(e.key)
+      for (const e of await rows(then, prefix)) keys.add(e.key)
+      for (const key of keys) {
+        const old = mark(key, (await fromView.get(key))?.value)
+        const was = JSON.stringify(mark(key, (await then.get(key))?.value))
+        if (JSON.stringify(old) === was || JSON.stringify(mark(key, (await toView.get(key))?.value)) !== was) continue
+        const [, a, b] = key.split('/')
+        // A note purged in the old base stays gone (its trash row carries).
+        if (prefix !== 'tag/' && !(await fromView.get(wire.noteKey(a)))) continue
+        if (prefix === 'tag/') await ctx.append(groupId, op(old ? { type: 'tag', tag: a, name: old.name, colour: old.colour } : { type: 'tag', tag: a, deleted: true }))
+        else if (prefix === 'pin/') await ctx.append(groupId, op({ type: 'pin', note: a, on: !!old }))
+        else if (prefix === 'trash/') await ctx.append(groupId, op({ type: 'trash', note: a, at: old ? old.at : null }))
+        else await ctx.append(groupId, op({ type: 'tagged', note: a, tag: b, on: !!old }))
+      }
+    }
+  } finally {
+    await then.close().catch(() => {})
+  }
 }
 
 // The removing device: new base, copy, `move` sealed to `stay` (core
@@ -141,6 +178,9 @@ async function moveNotebook (ctx, notes, stay) {
   await oldBase.update()
   const g = await ctx.createGroup({ name: 'notebook' })
   await copyInto(ctx, oldBase.view, g.groupId, oldId)
+  // How far the copy got, so a device that follows can tell what it missed.
+  await g.base.update()
+  const copied = g.base.view.version
   const rec = await joinedRecord(ctx, g.groupId)
   if (!rec || !rec.encryptionKey || !rec.bootstrap || !rec.groupKey) throw new Error('the new notebook has no keys')
   const me = hex(ctx.identity.publicKey)
@@ -148,7 +188,7 @@ async function moveNotebook (ctx, notes, stay) {
   for (const pk of stay) if (pk && pk !== me) sealed[pk] = seal(rec.encryptionKey, pk)
   // Appended even with no entries (the last other device was removed), so the
   // removed device learns it was removed.
-  await ctx.append(oldId, op({ type: 'move', newBase: { groupId: rec.groupId, groupKey: rec.groupKey, bootstrap: rec.bootstrap }, sealed, at: Date.now() }))
+  await ctx.append(oldId, op({ type: 'move', newBase: { groupId: rec.groupId, groupKey: rec.groupKey, bootstrap: rec.bootstrap }, sealed, at: Date.now(), copied }))
   await notes.useNotebook(ctx, g.groupId, { keepOld: true })
   require('./seeders').dropBase(ctx, oldBase.key).catch(() => {})
   return { from: oldId, to: g.groupId }

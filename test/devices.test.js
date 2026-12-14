@@ -174,6 +174,38 @@ test('removing a device moves the notebook; the others follow, the removed one d
   assert.equal((await status(c)).groupId, before)
 })
 
+test('pins, trash and tags changed before following a move are carried, later changes kept', { timeout: 240000 }, async (t) => {
+  const [a, b, c] = await linkedPair(t, 3)
+  const ids = []
+  for (const w of ['One', 'Two', 'Three']) {
+    const { id } = await a.call('note:create')
+    await a.call('note:update', { id, data: write(null, [w]) })
+    ids.push(id)
+  }
+  const [n1, n2, n3] = ids
+  await a.call('note:pin', { id: n1, on: true })
+  await link(a, b)
+  await link(a, c)
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 3, 60000), true)
+  assert.equal(await waitFor(async () => (await b.call('note:list')).length === 3, 60000), true)
+  const cSelf = (await c.call('device:list')).find((d) => d.self).writerKey
+  await a.call('device:remove', { writerKey: cSelf })
+  const after = (await status(a)).groupId
+  // B changes marks on the old notebook before it follows; A pins a note
+  // on the new one.
+  await b.call('note:pin', { id: n1, on: false })
+  await b.call('note:trash', { id: n2 })
+  const { id: tag } = await b.call('tag:create', { name: 'Late' })
+  await b.call('note:tag', { id: n3, tag, on: true })
+  await a.call('note:pin', { id: n3, on: true })
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await status(b)).groupId === after }, 90000), true)
+  const get = async (id) => (await a.call('note:list')).find((n) => n.id === id)
+  assert.equal(await waitFor(async () => (await get(n1))?.pinned === false, 60000), true, 'B unpinned One')
+  assert.equal(await waitFor(async () => !(await get(n2)) && (await a.call('note:list', { trash: true })).some((n) => n.id === n2), 60000), true, 'B trashed Two')
+  assert.equal(await waitFor(async () => (await get(n3))?.tags.includes(tag), 60000), true, 'B tagged Three')
+  assert.equal((await get(n3)).pinned, true, 'A\'s pin on the new notebook stays')
+})
+
 test('restoring with the phrase needs a tap on another device', { timeout: 240000 }, async (t) => {
   const [a, d, e] = await linkedPair(t, 3)
   const { id } = await a.call('note:create')
