@@ -1,0 +1,43 @@
+# PearNote - Decisions
+
+Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
+decisions are recorded here from the merged proposals.
+
+## 2026-12-14 - New note is a centred "+" button
+Tier: T0 (UI, PR #34)
+Context: the New note button sat bottom right with a label.
+Choice: Tim asked for a "+" only, centred at the bottom. DESIGN.md rule 2 updated.
+Consequence: the button is found by its label "New note" (screen readers, smoke tests).
+
+## 2026-12-14 - Restore from a seeder
+Tier: T3 (proposals/2026-12-14-restore-from-seeder.md, PR #26)
+Context: the 12 words could only bring notes back while another own device was online.
+Choice: each device with a seeder keeps the notebook's keys there, sealed with
+keys derived from the phrase. Removing a device wipes that keyring and turns it
+off for good on this phrase, since every own device holds the words. A device
+restored with no own device online can read but not write; "Edit here" copies
+the notes into a fresh notebook.
+Consequence: an old device that turns up later keeps its own copy and no longer
+syncs with the copied notebook.
+
+## 2026-12-14 - Removing a device: owners move notes shared with you
+Tier: T3 (proposals/2026-12-14-removed-device-shared-notes.md, PR #23)
+Context: a removed device kept getting changes to notes other people shared
+with you, because only a note's owner can change its keys.
+Choice: option A. Removing a device asks each owner to move the note to new
+keys that the removed device cannot open.
+Consequence: the removed device stops getting changes once each owner is online.
+
+## 2026-12-13 - Wire protocol v1
+Tier: T3 (proposals/2026-12-13-wire-protocol.md, PR #2, amendments since)
+Context: first data format, no peers yet.
+Choice: three kinds of base. A personal base (device-link) and one notebook
+base per person hold every private note, tags, pins and trash; a shared note
+moves into a note base of its own, since its keys decide who can read it.
+Editor copied from PearOffice for v1; trash keeps notes 30 days; a shared note
+whose owner leaves for good stays editable but nobody can change its members.
+Alternatives: a base per note (PearOffice's file model), rejected as hundreds
+of Autobases to open and announce; Markdown files on disk (Obsidian's model),
+rejected because merging two devices' edits without a server is much harder,
+so v1 offers Markdown export and import instead.
+Consequence: later slices add code without changing the data.
