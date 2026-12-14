@@ -25,7 +25,9 @@ live under its own base (wire protocol §6), so everyone in it can open them;
 sharing and moving store them again there. A tapped
 `https://peerloomllc.com/note/join#...` link opens the app on Android and
 iOS (`app/index.tsx`, `app/+native-intent.tsx`, the website's app link
-files); the website page forwards to `pearnote://join` otherwise.
+files); the website page forwards to `pearnote://join` otherwise, which an
+installed desktop app takes (`desktop/main.js`; a dev run takes one on the
+command line).
 
 ## Seeder and relay
 
