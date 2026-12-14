@@ -237,6 +237,9 @@ const methods = {
     // Notes you shared move too: the removed device holds your 12 words and
     // could otherwise add itself back to them.
     await require('./share').moveOwnedNotes(ctx)
+    // Notes others shared with you: ask their owners to move them, with your
+    // new keys sealed to the devices that stay.
+    await require('./share').requestRekeys(ctx, stay)
     try { ctx.emit('devices:changed', {}) } catch {}
     return { ok: true }
   },

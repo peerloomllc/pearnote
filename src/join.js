@@ -12,7 +12,8 @@
 //
 // The same channel carries `device`: one of a member's own devices asking to
 // be admitted (it saw the note's shared/ row in the notebook), and `left`:
-// a member leaving, which any writer appends (a viewer cannot append).
+// a member leaving, which any writer appends (a viewer cannot append), and
+// `rekey`, a member asking the owner to move the note, appended the same way.
 
 const Protomux = require('protomux')
 const c = require('compact-encoding')
@@ -96,6 +97,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     if (msg.t === 'claim') return takeClaim(baseId, msg)
     if (msg.t === 'device') return takeDevice(baseId, msg)
     if (msg.t === 'left') return takeLeft(baseId, msg)
+    if (msg.t === 'rekey') return takeRekey(baseId, msg)
     const j = joins.get(baseId)
     if (!j || j.done) return
     if (msg.t === 'welcome' && !j.welcome) {
@@ -186,6 +188,23 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     await ctx.append(baseId, { type: 'left', left: l, v: 1 })
   }
 
+  // A member asking the owner to move the note (they removed a device).
+  async function takeRekey (baseId, msg) {
+    const base = ctx.bases.get(baseId)
+    if (!base || !base.writable) return
+    const r = msg.rekey
+    if (!w.validRekey(r)) return
+    const key = 'rekey:' + r.identity + ':' + r.at
+    if (recentlyAppended.has(key)) return
+    if (!(await get(baseId, 'member/' + r.identity))) return
+    const had = await get(baseId, 'rekey/' + r.identity)
+    if (had && had.rekey.at >= r.at) return
+    const role = await myRole(baseId)
+    if (role !== 'owner' && role !== 'editor') return
+    recentlyAppended.set(key, now())
+    await ctx.append(baseId, { type: 'rekey', rekey: r, v: 1 })
+  }
+
   // How many open channels it went out on (a channel opened here is not
   // open until the other side answers).
   function send (baseId, msg) {
@@ -201,6 +220,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
   }
   const sendDevice = (baseId, device) => send(baseId, { t: 'device', device })
   const sendLeft = (baseId, left) => send(baseId, { t: 'left', left })
+  const sendRekey = (baseId, rekey) => send(baseId, { t: 'rekey', rekey })
 
   // --- joiner side -------------------------------------------------------------
 
@@ -324,7 +344,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     return { welcomed: !!(j && j.welcome) }
   }
 
-  return { onConnection, addBase, start, resume, pending, cancel, sendDevice, sendLeft }
+  return { onConnection, addBase, start, resume, pending, cancel, sendDevice, sendLeft, sendRekey }
 }
 
 module.exports = { createJoinService, PROTOCOL }
