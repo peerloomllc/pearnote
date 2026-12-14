@@ -15,8 +15,13 @@ Invites are single-use links for 24 hours, Can edit or Can view; the other
 person pastes or scans one in Open a shared note, and `src/join.js` runs the
 `pearnote/join/1` handshake that hands over the key. Your other devices add
 themselves to the note base when they next come online; until then their
-edits wait in the notebook and are copied over. Roles, removing someone,
-leaving and pictures in shared notes come next.
+edits wait in the notebook and are copied over. In the Share sheet the owner
+taps a person to make them Can view or Can edit, or to remove them, and can
+Stop sharing; anyone else can Leave this note (amendment "people on a shared
+note, as built"). Removing someone or stopping moves the note to new keys the
+removed people do not get; they keep a read-only copy. Removing one of your
+devices moves every note you shared the same way. Pictures in shared notes
+come next.
 
 ## Desktop
 

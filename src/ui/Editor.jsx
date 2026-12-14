@@ -99,6 +99,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
       },
     },
   }, [doc])
+  useEffect(() => { if (editor && editor.isEditable !== editable) editor.setEditable(editable) }, [editor, editable])
 
   // Titles for the links in this note, kept up to date.
   useEffect(() => {

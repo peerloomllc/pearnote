@@ -213,3 +213,99 @@ test('restarting keeps a shared note open and editable', { timeout: 180000 }, as
   await a.call('note:update', { id, data: write(state, ['Kept', 'x', 'after restart']) })
   assert.equal(await waitFor(async () => (await titleOf(b, id) || '').includes('after restart')), true)
 })
+
+// Slice 5 step 2: people on a shared note.
+
+async function sharedWith (t, roles) {
+  const ds = await people(t, roles.length + 1)
+  const a = ds[0]
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['People', 'start']) })
+  await a.call('note:share', { id })
+  for (let i = 0; i < roles.length; i++) {
+    const inv = await a.call('note:invite', { id, role: roles[i] })
+    await ds[i + 1].call('note:join', { url: inv.url })
+    assert.equal(await waitFor(async () => ds[i + 1].events.some((e) => e.event === 'note:joined' && e.data.id === id)), true)
+  }
+  return { ds, id }
+}
+
+const roleOf = async (d, id) => ((await d.call('note:list')).find((n) => n.id === id) || {}).shared
+const idOf = async (d) => (await d.call('note:members', { id: d._id })).find((m) => m.you).identity
+const edit = async (d, id, lines) => { const { state } = await d.call('note:open', { id }); await d.call('note:update', { id, data: write(state, lines) }) }
+
+test('the owner changes an editor to a viewer and back', { timeout: 180000 }, async (t) => {
+  const { ds: [a, b], id } = await sharedWith(t, ['editor'])
+  b._id = id
+  const who = await idOf(b)
+  await a.call('note:setRole', { id, identity: who, role: 'viewer' })
+  assert.equal(await waitFor(async () => (await roleOf(b, id)) === 'viewer'), true, 'B becomes a viewer')
+  assert.equal((await b.call('note:open', { id })).editable, false)
+  await assert.rejects(edit(b, id, ['People', 'nope']), /not edit/)
+  await a.call('note:setRole', { id, identity: who, role: 'editor' })
+  assert.equal(await waitFor(async () => (await roleOf(b, id)) === 'editor'), true, 'B is an editor again')
+  await edit(b, id, ['People', 'start', 'B is back'])
+  assert.equal(await waitFor(async () => (await titleOf(a, id) || '').includes('B is back')), true)
+})
+
+test('removing someone moves the note: the others carry on, they get nothing new', { timeout: 240000 }, async (t) => {
+  const { ds: [a, b, c], id } = await sharedWith(t, ['editor', 'editor'])
+  b._id = id
+  const who = await idOf(b)
+  await a.call('note:removeMember', { id, identity: who })
+  assert.deepEqual((await a.call('note:members', { id })).map((m) => m.role), ['owner', 'editor'])
+  assert.equal(await waitFor(async () => (await roleOf(b, id)) === 'removed'), true, 'B is told')
+  assert.equal((await b.call('note:open', { id })).editable, false)
+  await assert.rejects(edit(b, id, ['People', 'from B']), /removed/)
+  assert.equal(await waitFor(async () => { await c.call('note:list'); return (await c.call('note:members', { id })).length === 2 }, 60000), true, 'C follows the move')
+  await edit(c, id, ['People', 'start', 'C after the move'])
+  assert.equal(await waitFor(async () => { await c.call('note:list'); return (await titleOf(a, id) || '').includes('C after the move') }, 60000), true, 'A sees C')
+  await edit(a, id, ['People', 'start', 'C after the move', 'A after the move'])
+  assert.equal(await waitFor(async () => (await titleOf(c, id) || '').includes('A after the move')), true, 'C sees A')
+  await new Promise((resolve) => setTimeout(resolve, 3000))
+  assert.equal((await titleOf(b, id) || '').includes('A after the move'), false, 'B gets nothing new')
+})
+
+test('stopping sharing leaves the note with the owner alone', { timeout: 180000 }, async (t) => {
+  const { ds: [a, b], id } = await sharedWith(t, ['viewer'])
+  await a.call('note:stopSharing', { id })
+  const mine = (await a.call('note:list')).find((n) => n.id === id)
+  assert.equal(mine.shared, 'owner')
+  assert.equal(mine.alone, true)
+  assert.equal(await waitFor(async () => (await roleOf(b, id)) === 'removed'), true)
+  await edit(a, id, ['People', 'mine again'])
+  assert.equal((await titleOf(a, id) || '').includes('mine again'), true)
+})
+
+test('an editor and a viewer leave and the owner sees them go', { timeout: 240000 }, async (t) => {
+  const { ds: [a, b, c], id } = await sharedWith(t, ['editor', 'viewer'])
+  await assert.rejects(a.call('note:leave', { id }), /Stop sharing/)
+  await b.call('note:leave', { id })
+  assert.equal((await b.call('note:list')).some((n) => n.id === id), false)
+  assert.equal(await waitFor(async () => (await a.call('note:members', { id })).length === 2), true, 'A sees B go')
+  await c.call('note:leave', { id })
+  assert.equal((await c.call('note:list')).some((n) => n.id === id), false)
+  assert.equal(await waitFor(async () => (await a.call('note:members', { id })).length === 1), true, 'A sees C go')
+})
+
+test('removing one of your devices moves the notes you shared', { timeout: 300000 }, async (t) => {
+  const [a, a2, b] = await people(t, 3)
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Moves', 'one']) })
+  await a.call('note:share', { id })
+  const inv = await a.call('note:invite', { id, role: 'editor' })
+  await b.call('note:join', { url: inv.url })
+  assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined')), true)
+  const { url } = await a.call('device:startPairing')
+  await a2.call('device:consumePairLink', { url })
+  assert.equal(await waitFor(async () => (await a2.call('note:list')).some((n) => n.id === id)), true, 'A2 has the note')
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true, 'A lists A2')
+  const before = (await a.call('device:list')).find((d) => !d.self)
+  await a.call('device:remove', { writerKey: before.writerKey })
+    await edit(a, id, ['Moves', 'one', 'after removing A2'])
+  assert.equal(await waitFor(async () => (await titleOf(b, id) || '').includes('after removing A2'), 90000), true, 'B follows the move')
+  await edit(b, id, ['Moves', 'one', 'after removing A2', 'B too'])
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await titleOf(a, id) || '').includes('B too') }, 60000), true, 'A sees B')
+  await new Promise((resolve) => setTimeout(resolve, 3000))
+  assert.equal((await titleOf(a2, id) || '').includes('B too'), false, 'A2 gets nothing new')
+})

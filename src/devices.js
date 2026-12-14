@@ -223,7 +223,8 @@ const methods = {
   },
 
   // Remove another device: revoke it on the personal base, then move the
-  // notebook to a base only the devices that stay can open (src/move.js).
+  // notebook to a base only the devices that stay can open (src/move.js),
+  // and every note you shared to new keys (src/share.js).
   'device:remove': async ({ writerKey } = {}, ctx) => {
     const dl = await getDeviceLink(ctx)
     const all = await dl.listLinkedDevices()
@@ -233,6 +234,9 @@ const methods = {
     const r = await dl.removeDevice(writerKey, { move: true })
     if (!r.revoked && !r.hidden) throw new Error('Could not remove that device. Try again.')
     await move.moveNotebook(ctx, notes, stay)
+    // Notes you shared move too: the removed device holds your 12 words and
+    // could otherwise add itself back to them.
+    await require('./share').moveOwnedNotes(ctx)
     try { ctx.emit('devices:changed', {}) } catch {}
     return { ok: true }
   },
