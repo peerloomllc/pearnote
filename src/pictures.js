@@ -125,6 +125,15 @@ async function byKey (ctx, groupId, keyHex) {
   return m.get(keyHex)
 }
 
+// The picture cores open for a base, for the seeder (src/seeders.js).
+async function coresOf (ctx, groupId) {
+  const m = stateFor(ctx).open.get(groupId)
+  if (!m) return []
+  const out = []
+  for (const p of m.values()) { const e = await p.catch(() => null); if (e) out.push(e.core) }
+  return out
+}
+
 // Store a picture in this device's core for the notebook base.
 async function put (ctx, groupId, bytes) {
   if (!bytes.byteLength || bytes.byteLength > MAX_BYTES) throw new Error(TOO_BIG)
@@ -222,4 +231,4 @@ const methods = {
   },
 }
 
-module.exports = { methods, put, get, fetchAll, rehome, baseOf, images, parseRef, hashOf, pictureKey, MAX_BYTES, TOO_BIG }
+module.exports = { methods, coresOf, put, get, fetchAll, rehome, baseOf, images, parseRef, hashOf, pictureKey, MAX_BYTES, TOO_BIG }

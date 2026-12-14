@@ -11,6 +11,7 @@ import DevicesScreen from './Devices.jsx'
 import { setOpener, titleOf } from './noteLink.js'
 import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
 import { ShareSheet, JoinSheet } from './Share.jsx'
+import { SeederSection } from './Seeder.jsx'
 
 const when = (ms) => {
   const d = new Date(ms)
@@ -198,7 +199,7 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
       {menu === 'computer' && <Sheet title='This computer' onClose={() => setMenu(null)}><ThisComputer /></Sheet>}
-      {menu === 'connection' && <Sheet title='Connection' onClose={() => setMenu(null)}><Connection /></Sheet>}
+      {menu === 'connection' && <Sheet title='Connection' onClose={() => setMenu(null)}><Connection /><SeederSection /></Sheet>}
     </div>
   )
 }

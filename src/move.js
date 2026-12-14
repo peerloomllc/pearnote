@@ -93,6 +93,15 @@ async function copyInto (ctx, fromView, groupId, fromId) {
     }
     await copyShared(ctx, fromView, groupId, note)
   }
+  await copySeeders(ctx, fromView, groupId)
+}
+
+// The seeders this person uses (wire protocol §10).
+async function copySeeders (ctx, fromView, groupId, toView = null) {
+  for (const r of await rows(fromView, 'seeder/')) {
+    const seederKey = r.key.slice(7)
+    if (!toView || !(await toView.get('seeder/' + seederKey))) await ctx.append(groupId, op({ type: 'seeder', seederKey, on: true }))
+  }
 }
 
 // A shared note's keys (its note base stays as it is).
@@ -120,6 +129,7 @@ async function carryOver (ctx, fromView, groupId, toView, fromId) {
     }
     await copyShared(ctx, fromView, groupId, note, toView)
   }
+  await copySeeders(ctx, fromView, groupId, toView)
 }
 
 // The removing device: new base, copy, `move` sealed to `stay` (core
@@ -138,6 +148,7 @@ async function moveNotebook (ctx, notes, stay) {
   // removed device learns it was removed.
   await ctx.append(oldId, op({ type: 'move', newBase: { groupId: rec.groupId, groupKey: rec.groupKey, bootstrap: rec.bootstrap }, sealed, at: Date.now() }))
   await notes.useNotebook(ctx, g.groupId, { keepOld: true })
+  require('./seeders').dropBase(ctx, oldBase.key).catch(() => {})
   return { from: oldId, to: g.groupId }
 }
 
@@ -170,6 +181,7 @@ async function followMove (ctx, notes) {
     if (!base.writable) return 'waiting'
     await carryOver(ctx, oldBase.view, nb.groupId, base.view, oldId)
     await notes.useNotebook(ctx, nb.groupId, { keepOld: true })
+    require('./seeders').dropBase(ctx, oldBase.key).catch(() => {})
     return 'moved'
   } finally {
     following.delete(ctx.engine)

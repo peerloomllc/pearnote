@@ -14,6 +14,7 @@ const devices = require('./devices')
 const pictures = require('./pictures')
 const share = require('./share')
 const relay = require('./relay')
+const seeders = require('./seeders')
 const Hyperswarm = require('hyperswarm')
 
 // Bare aborts the whole worklet on an unhandled rejection or uncaught
@@ -52,10 +53,19 @@ const engine = createGroupEngine({
   applyOps: noteWire.applyOps,
   mintAddWriter: noteWire.mintAddWriter,
   authorizeWriter: noteWire.authorizeWriter,
-  methods: { ...notes, ...devices.methods, ...pictures.methods, ...share.methods, ...relay.methods },
+  methods: { ...notes, ...devices.methods, ...pictures.methods, ...share.methods, ...relay.methods, ...seeders.methods },
 })
 
 engine.start()
+// Backup to the person's seeders, if they paired any (src/seeders.js).
+// Started once the engine has its swarm, which arrives with `init` (as in
+// PearCare).
+const seedingTimer = setInterval(() => {
+  if (!engine.swarm || !engine.localDb) return
+  clearInterval(seedingTimer)
+  try { seeders.getSeeding(engine).start() } catch {}
+}, 1000)
+if (typeof seedingTimer.unref === 'function') seedingTimer.unref()
 
 // On the desktop the worklet is a child of Electron, talking over stdin. When
 // Electron goes away for any reason the pipe closes; close the stores and

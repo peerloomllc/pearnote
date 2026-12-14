@@ -58,6 +58,8 @@ function notebookDecision (op, { noteExists = false, tagExists = false, moved = 
       return !moved && validMove(op) ? 'accept' : 'skip'
     case 'shared':
       return isId(op.note) && noteExists && isGroupId(op.baseId) && isHex64(op.topicKey) && isHex64(op.bootstrap) && isHex64(op.encryptionKey) && ['owner', 'editor', 'viewer', 'removed'].includes(op.role) ? 'accept' : 'skip'
+    case 'seeder':
+      return isHex64(op.seederKey) && typeof op.on === 'boolean' ? 'accept' : 'skip'
     default:
       return 'skip'
   }
@@ -123,6 +125,10 @@ async function applyNotebookOp (op, ctx) {
       break
     case 'shared':
       await view.put('shared/' + note, { baseId: op.baseId, topicKey: op.topicKey, bootstrap: op.bootstrap, encryptionKey: op.encryptionKey, role: op.role })
+      break
+    case 'seeder':
+      if (op.on) await view.put('seeder/' + op.seederKey, { on: true })
+      else await view.del('seeder/' + op.seederKey)
       break
   }
 }

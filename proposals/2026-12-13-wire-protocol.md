@@ -633,3 +633,33 @@ Universal Link, in its `apple-app-site-association`). Without the app, the
 page forwards to `pearnote://join#...` with the same fragment, which the
 browser never sends to the website. This replaces the last sentence of
 "Limits" in "sharing one note, as built".
+
+## Amendment 2026-12-14: seeder and relay, as built
+
+Slice 5 step 4. The keyring (§8.2) and restoring from a seeder are not built
+yet; until then the phrase still restores only from an own device.
+
+**Relay (§10).** As written, ported from PearCare. Menu > Connection >
+Connect anywhere, on by default and kept on the device only. (PR #24.)
+
+**Seeder rows.** Neither row is signed: only writers can append, and a
+seeder row grants nothing, so a signature would add no check.
+
+- Notebook: `seeder { seederKey, on }`. On puts `seeder/<seederKey> { on }`,
+  off deletes it.
+- Note base: `seeder { seederKey, on }` from an owner or editor device. On
+  puts `seeder/<seederKey> { addedBy: identity }` if the row is missing; off
+  deletes it only when `addedBy` is the same person.
+
+**Which bases go to which seeders.** The notebook goes to the seeders in its
+`seeder/` rows, so pairing on one device backs up all of them. A shared
+note's base goes to those plus the seeders in its own `seeder/` rows, except
+after it moved or this person was removed. Owner and editor devices list
+their seeders on each note base. A viewer cannot write there, so its
+seeders back the note up without the others knowing to fetch from them.
+Each base's open picture cores go to the same seeders, with the base's key
+as referrer. A notebook move copies the `seeder/` rows into the new base.
+
+**Drops.** A device asks each seeder it paired to drop a base after the
+7-day wait when it moves the notebook or a note, follows such a move, leaves
+a note, or stops using that seeder (then every base it backed up).
