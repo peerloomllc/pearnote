@@ -72,7 +72,18 @@ async function ensureShared (ctx, view) {
   const s = service(ctx)
   const list = []
   for await (const e of view.createReadStream(wire.range('shared/'))) list.push({ id: e.key.slice('shared/'.length), row: e.value })
+  // A note left on another device loses its `shared/` row here: close its
+  // base so it is not mounted again at every start.
+  const ids = new Set(list.map((x) => x.id))
+  for await (const { key, value } of ctx.localDb.createReadStream({ gt: 'shared:seen:', lt: 'shared:seen:~' })) {
+    if (ids.has(key.slice('shared:seen:'.length))) continue
+    await ctx.localDb.del('groups:joined:' + value.baseId).catch(() => {})
+    if (ctx.bases.get(value.baseId)) { try { await ctx.destroyGroup(value.baseId) } catch {} }
+    await ctx.localDb.del(key)
+  }
   for (let { id, row } of list) {
+    const seen = (await ctx.localDb.get('shared:seen:' + id))?.value
+    if (!seen || seen.baseId !== row.baseId) await ctx.localDb.put('shared:seen:' + id, { baseId: row.baseId })
     if (row.role === 'removed') continue
     const moved = await followMove(ctx, id, row).catch(() => null)
     if (moved) row = moved
