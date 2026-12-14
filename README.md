@@ -12,3 +12,16 @@ the phones. Install it once with `npm install --prefix desktop`, then
 `npm run desktop` builds the UI and worklet and opens it, with data in
 `~/.pearnote-dev` (`PEARNOTE_DATA` to change). The recovery phrase is kept
 in Electron's folder, encrypted with the system keystore where there is one.
+
+Installers land in `desktop/dist/`. `scripts/stage-desktop.js` gathers the
+Bare runtime, the worklet bundle with the target's addons, the UI and the
+licences into `desktop/build/resources`, which electron-builder copies into
+the app. Each build runs `scripts/smoke-packaged.js` against the packaged app
+(hidden window, throwaway data: makes a note and checks the worklet has it).
+
+- `npm run dist:linux`: AppImage and deb, built here.
+- `npm run dist:windows`: NSIS installer, built here with Wine. Unsigned and
+  not started here.
+- `npm run dist:mac` (Apple silicon) and `npm run dist:mac:intel`: dmg and zip,
+  built, signed and notarized on the Mac Mini over SSH
+  (`scripts/build-desktop-mac.sh`), checked there.

@@ -16,7 +16,11 @@
     "verify": "node --test test/*.test.js && npm run build:bare && npm run build:bare:ios && npm run build:ui",
     "build:ui": "node scripts/build-ui.mjs",
     "build:worklet": "node scripts/build-worklet.js",
-    "desktop": "node scripts/run-desktop.js"
+    "desktop": "node scripts/run-desktop.js",
+    "dist:linux": "node scripts/dist-linux.js",
+    "dist:windows": "node scripts/dist-windows.js",
+    "dist:mac": "SIGN=1 scripts/build-desktop-mac.sh arm64",
+    "dist:mac:intel": "SIGN=1 scripts/build-desktop-mac.sh x64"
   },
   "license": "MIT",
   "engines": {
