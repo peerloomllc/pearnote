@@ -3,7 +3,7 @@
 // PearCare's shell to what slice 1 needs: no reminders, links or phrase yet.
 
 import { useEffect, useRef, useState } from 'react'
-import { View, Platform, StatusBar, BackHandler, Share, Appearance, KeyboardAvoidingView, PermissionsAndroid } from 'react-native'
+import { View, Platform, StatusBar, BackHandler, Share, Appearance, Keyboard, KeyboardAvoidingView, PermissionsAndroid } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Worklet } from 'react-native-bare-kit'
@@ -149,6 +149,17 @@ export default function Shell () {
   const canBackRef = useRef(false)
   const insets = useSafeAreaInsets()
   const [theme, setTheme] = useState<Theme>(phoneTheme)
+  const [keyboardPad, setKeyboardPad] = useState(0)
+
+  // Android draws edge to edge, so the keyboard does not resize the window.
+  // Pad the WebView by the keyboard's height above the navigation bar; the
+  // page already keeps clear of the navigation bar itself.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return
+    const show = Keyboard.addListener('keyboardDidShow', (e) => setKeyboardPad(e.endCoordinates.height))
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardPad(0))
+    return () => { show.remove(); hide.remove() }
+  }, [])
 
   useEffect(() => { _webViewRef = webViewRef })
 
@@ -276,9 +287,9 @@ export default function Shell () {
   const barStyle = theme === 'dark' ? 'light-content' : 'dark-content'
   if (!html) return <View style={{ flex: 1, backgroundColor: bg }}><StatusBar barStyle={barStyle} translucent backgroundColor='transparent' /></View>
   // iOS does not resize a WebView for the keyboard, so the WebView itself
-  // shrinks; Android resizes the window (softwareKeyboardLayoutMode resize).
+  // shrinks. Android is padded by keyboardPad above.
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: bg, paddingBottom: keyboardPad }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
       <StatusBar barStyle={barStyle} translucent backgroundColor='transparent' />
       <WebView
         ref={webViewRef}
