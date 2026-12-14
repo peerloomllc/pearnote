@@ -1,4 +1,5 @@
-// Build the Windows installer (NSIS, x64) on this Linux machine. Needs Wine
+// Build the Windows installer (NSIS, x64) and the portable zip on this Linux
+// machine. Needs Wine
 // (electron-builder runs NSIS and edits the exe's resources through it).
 // Staging checks that every native addon has its Windows file. From
 // PearOffice. The installer is unsigned (no Windows code-signing
@@ -13,7 +14,7 @@ execFileSync(process.execPath, [path.join(root, 'scripts', 'stage-desktop.js'), 
 const dist = path.join(root, 'desktop', 'dist')
 if (fs.existsSync(dist)) {
   for (const f of fs.readdirSync(dist)) {
-    if (/^PearNote-Setup-|^win-unpacked$/.test(f)) fs.rmSync(path.join(dist, f), { recursive: true, force: true })
+    if (/^PearNote-Setup-|^PearNote-.*-win-portable\.zip$|^win-unpacked$/.test(f)) fs.rmSync(path.join(dist, f), { recursive: true, force: true })
   }
 }
 execFileSync('npx', ['electron-builder', '--win', '--x64', '--publish', 'never'], { cwd: path.join(root, 'desktop'), stdio: 'inherit' })
@@ -27,3 +28,6 @@ require('./check-addons').assertAddons(path.join(res, 'worklet', 'worklet.bundle
 const setup = fs.readdirSync(dist).find((f) => /^PearNote-Setup-.*\.exe$/.test(f))
 if (!setup) throw new Error('no installer in desktop/dist')
 console.log('ok - built desktop/dist/' + setup)
+
+// The portable copy, from the same unpacked app.
+execFileSync(process.execPath, [path.join(root, 'scripts', 'zip-portable.js')], { stdio: 'inherit' })

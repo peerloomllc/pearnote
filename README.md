@@ -33,6 +33,16 @@ over the notes list. They need the repo's releases to be public. Test them
 with `PEARNOTE_UPDATE_LATEST_URL` pointing at a release JSON;
 `PEARNOTE_NO_UPDATE_CHECK=1` turns them off.
 
+On Windows, an installed copy can keep its data in a folder you choose (This
+computer > Data folder; `desktop/data-folder.js` and `desktop/moving.js`, from
+PearOffice): the pointer is `%APPDATA%\pearnote-desktop\data-location.json`
+and the move runs at the next start, copying and checking every file before
+the old folder goes. `PEARNOTE_DATA_FOLDER_ANY=1` turns it on elsewhere for
+testing. `npm run dist:windows` also makes `PearNote-<v>-win-portable.zip`
+(`scripts/zip-portable.js`): a `portable` file beside PearNote.exe makes it
+keep everything in `PearNote Data` beside it, with the recovery phrase as
+plain text there, since another computer's keystore could not read it.
+
 - `npm run dist:mac` (Apple silicon) and `npm run dist:mac:intel`: dmg and zip,
   built, signed and notarized on the Mac Mini over SSH
   (`scripts/build-desktop-mac.sh`), checked there.
