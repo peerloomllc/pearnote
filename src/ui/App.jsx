@@ -1,7 +1,7 @@
 // PearNote's screens: the notes list (search, tags, pinned first), one note,
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
@@ -48,7 +48,7 @@ function NoteCard ({ note, tags, onOpen }) {
   const named = note.tags.map((t) => tags.find((x) => x.id === t)).filter(Boolean)
   return (
     <button className='card' onClick={onOpen}>
-      <div className='card-title'>{note.pinned && <PushPin size={15} weight='fill' aria-label='Pinned' />}{note.title || 'Untitled'}</div>
+      <div className='card-title'>{note.title || 'Untitled'}</div>
       {note.snippet && <div className='card-snippet'>{note.snippet}</div>}
       <div className='card-meta'>
         <span>{when(note.updated)}</span>
@@ -177,7 +177,13 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices }) {
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         {error && <p className='empty'>Could not load your notes. {error}</p>}
         {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap New note to write one.'}</p>}
-        {notes && notes.map((n) => <NoteCard key={n.id} note={n} tags={tags} onOpen={() => onOpen(n.id)} />)}
+        {notes && notes.map((n, i) => (
+          <Fragment key={n.id}>
+            {n.pinned && i === 0 && <div className='section'>Pinned</div>}
+            {!n.pinned && i > 0 && notes[i - 1].pinned && <div className='section'>Other notes</div>}
+            <NoteCard note={n} tags={tags} onOpen={() => onOpen(n.id)} />
+          </Fragment>
+        ))}
       </div>
       <button className='fab' onClick={onNew}><Plus size={22} weight='bold' /> New note</button>
       {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onDevices={() => { setMenu(null); onDevices() }} onExport={doExport} onImport={doImport} />}
