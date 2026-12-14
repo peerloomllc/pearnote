@@ -47,5 +47,37 @@ module.exports = async function notes (t) {
   await waitFor('trash empty', "document.querySelector('.pane-main').textContent.includes('The trash is empty.')")
   await waitFor('restored note in the list', "[...document.querySelectorAll('.pane-list .card-title')].some((t) => t.textContent === 'Groceries')")
   step('trash and restore')
+
+  // Today's note: made once with today's date as its title, opened again after.
+  const d = new Date()
+  const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+  const count = (title) => `[...document.querySelectorAll('.pane-list .card-title')].filter((t) => t.textContent === ${JSON.stringify(title)}).length`
+  await click('Menu')
+  await click("Today's note")
+  await waitFor("today's note open", `!!document.querySelector('.pane-main .ProseMirror') && document.querySelector('.pane-main .ProseMirror').textContent === ${JSON.stringify(date)}`)
+  await waitFor("today's note in the list", count(date) + ' === 1')
+  await click('Menu')
+  await click("Today's note")
+  await t.sleep(500)
+  if (await js(count(date)) !== 1) throw new Error("Today's note made twice")
+  step("today's note")
+
+  // A note tagged Template is copied, without its tags, into a new note.
+  await newNote('Meeting\nAgenda and actions')
+  await click('Tags')
+  await waitFor('tags sheet', "!!document.querySelector('.sheet input.field')")
+  await js("document.querySelector('.sheet input.field').focus()")
+  await type('Template\n')
+  await waitFor('Template tag on the note', "[...document.querySelectorAll('.sheet .menu-item')].some((b) => b.textContent.includes('Template') && b.getAttribute('aria-pressed') === 'true')")
+  await js("document.querySelector('.scrim').click()")
+  await click('Menu')
+  await click('New from template')
+  await click('Meeting')
+  await waitFor('the copy in the list', count('Meeting') + ' === 2')
+  await waitFor('the copy open', "!!document.querySelector('.pane-main .ProseMirror') && document.querySelector('.pane-main .ProseMirror').textContent === 'MeetingAgenda and actions'")
+  await click('Template')
+  await waitFor('only the template tagged', count('Meeting') + ' === 1')
+  await click('All')
+  step('new from template')
   return true
 }

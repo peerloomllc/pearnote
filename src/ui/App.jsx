@@ -2,11 +2,11 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CalendarBlank, CopySimple } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
-import Editor from './Editor.jsx'
-import { markdownOf, exportAll, importFiles } from './transfer.js'
+import Editor, { toB64 } from './Editor.jsx'
+import { markdownOf, exportAll, importFiles, noteState, copyState } from './transfer.js'
 import DevicesScreen, { Sheet, nameSelfOnce } from './Devices.jsx'
 import { closeTop, onBackStackChange, backStackDepth } from './backStack.js'
 import { setOpener, titleOf } from './noteLink.js'
@@ -119,9 +119,11 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   )
 }
 
-function ListMenu ({ onTrash, onTags, onJoin, onSettings, onAbout, onClose }) {
+function ListMenu ({ onToday, onTemplates, onTrash, onTags, onJoin, onSettings, onAbout, onClose }) {
   return (
     <Sheet title='PearNote' onClose={onClose}>
+      <button className='menu-item' onClick={onToday}><CalendarBlank size={22} /> Today's note</button>
+      <button className='menu-item' onClick={onTemplates}><CopySimple size={22} /> New from template</button>
       <button className='menu-item' onClick={onTags}><Tag size={22} /> Tags</button>
       <button className='menu-item' onClick={onTrash}><Trash size={22} /> Trash</button>
       <button className='menu-item' onClick={onJoin}><Link size={22} /> Open a shared note</button>
@@ -224,6 +226,40 @@ function SettingsScreen ({ onBack, onDevices }) {
   )
 }
 
+// Today's date as the daily note's title, 2026-12-14 (as Obsidian names them).
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }
+
+// Opens today's note, making it first if there is none.
+async function openToday (onOpen) {
+  const title = today()
+  const found = (await call('note:list')).find((n) => n.title === title)
+  if (found) return onOpen(found.id)
+  const { id } = await call('note:create')
+  await call('note:update', { id, data: toB64(noteState('# ' + title + '\n', '')) })
+  onOpen(id)
+}
+
+// Templates are notes tagged Template. Picking one makes a new note with a
+// copy of its content (not its tags) and opens it.
+function TemplatesSheet ({ tags, onClose, onOpen }) {
+  const tag = tags.find((t) => t.name.trim().toLowerCase() === 'template')
+  const [list, setList] = useState(tag ? null : [])
+  useEffect(() => { if (tag) call('note:list', { tag: tag.id }).then(setList).catch(() => setList([])) }, [tag && tag.id])
+  const use = async (from) => {
+    const { state } = await call('note:open', { id: from })
+    const { id } = await call('note:create')
+    if (state) await call('note:update', { id, data: toB64(copyState(state)) })
+    onOpen(id)
+  }
+  return (
+    <Sheet title='New from template' onClose={onClose}>
+      {list && !list.length && <p className='muted tight'>Tag a note Template and it shows here. Pick it to start a new note with a copy of it.</p>}
+      {list && list.map((n) => <button key={n.id} className='menu-item' data-haptic='success' onClick={() => use(n.id)}><CopySimple size={22} /> {n.title || 'Untitled'}</button>)}
+      <div className='btn-pair'><button className='btn secondary' onClick={onClose}>Close</button></div>
+    </Sheet>
+  )
+}
+
 function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, trashed, onTrashedDone }) {
   const [q, setQ] = useState('')
   const [tag, setTag] = useState(null)
@@ -278,8 +314,9 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, tras
         ))}
       </div>
       <button className='fab' aria-label='New note' onClick={onNew}><Plus size={26} weight='bold' /></button>
-      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
+      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
+      {menu === 'templates' && <TemplatesSheet tags={tags} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
     </div>
   )
