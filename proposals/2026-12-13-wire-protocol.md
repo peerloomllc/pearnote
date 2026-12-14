@@ -465,7 +465,7 @@ pair hello, as in PearList. The `device` op and the identity check on
    `note` op and one `y` op (the note's merged Yjs state) per note, then its
    `pin`, `trash`, `tag` and `tagged` rows;
 3. appends to the old notebook
-   `move { newBase: { groupId, groupKey, bootstrap }, sealed: { <appPubkey>: base64(crypto_box_seal(encryptionKey, x25519(appPubkey))) }, at }`,
+   `move { newBase: { groupId, groupKey, bootstrap }, sealed: { <appPubkey>: base64(crypto_box_seal(encryptionKey, x25519(appPubkey))) }, at, copied }`,
    one entry per device that stays, keyed by its core identity key (the
    roster's `appPubkey`), and no entries when no other device stays;
 4. opens the new notebook.
@@ -474,9 +474,12 @@ pair hello, as in PearList. The `device` op and the identity check on
 that sees `moved` opens its entry, joins the new base and switches to it.
 Before switching it carries over what it wrote that the copy missed: for each
 note, the Yjs update between the new base's state and its old one, and notes
-the new base does not have. Pins, trash and tags changed after the move on a
-device that had not followed yet are not carried. The removed device gets no
-entry and keeps what it already had.
+the new base does not have. Pins, trash and tags are carried where the old
+base differs from the new one as copied and the new one has not changed them
+since: `move` carries `copied`, the new base's view version right after the
+copy (optional; added 2026-12-14), and the follower compares against a
+checkout at that version. A note purged in the old base is not brought back.
+The removed device gets no entry and keeps what it already had.
 
 **Restoring from the phrase (§8.1).** The restoring device derives
 `ownTopic = blake2b("pearnote/own-devices/1", key = blake2b(phrase))`
