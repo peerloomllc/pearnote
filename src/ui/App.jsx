@@ -2,13 +2,14 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor from './Editor.jsx'
 import { markdownOf, exportAll, importFiles } from './transfer.js'
 import DevicesScreen from './Devices.jsx'
 import { setOpener, titleOf } from './noteLink.js'
+import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
 
 const when = (ms) => {
   const d = new Date(ms)
@@ -111,7 +112,7 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   )
 }
 
-function ListMenu ({ onTrash, onTags, onDevices, onExport, onImport, onClose }) {
+function ListMenu ({ onTrash, onTags, onDevices, onComputer, onExport, onImport, onClose }) {
   const [theme, setThemeChoice] = useState(loadTheme())
   const pick = (t) => { setTheme(t); setThemeChoice(t) }
   return (
@@ -119,6 +120,7 @@ function ListMenu ({ onTrash, onTags, onDevices, onExport, onImport, onClose }) 
       <button className='menu-item' onClick={onTags}><Tag size={22} /> Tags</button>
       <button className='menu-item' onClick={onTrash}><Trash size={22} /> Trash</button>
       <button className='menu-item' onClick={onDevices}><Devices size={22} /> Your devices</button>
+      {isDesktop() && <button className='menu-item' onClick={onComputer}><Desktop size={22} /> This computer</button>}
       <button className='menu-item' onClick={onExport}><Export size={22} /> Export all notes</button>
       <button className='menu-item' onClick={onImport}><DownloadSimple size={22} /> Import Markdown notes</button>
       <div className='btn-pair'>
@@ -175,6 +177,7 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
             ))}
           </div>
         )}
+        <UpdateBar />
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         {error && <p className='empty'>Could not load your notes. {error}</p>}
         {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap New note to write one.'}</p>}
@@ -187,8 +190,9 @@ function NotesList ({ onOpen, onNew, onTrash, onDevices, current }) {
         ))}
       </div>
       <button className='fab' onClick={onNew}><Plus size={22} weight='bold' /> New note</button>
-      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onDevices={() => { setMenu(null); onDevices() }} onExport={doExport} onImport={doImport} />}
+      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onDevices={() => { setMenu(null); onDevices() }} onComputer={() => setMenu('computer')} onExport={doExport} onImport={doImport} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
+      {menu === 'computer' && <Sheet title='This computer' onClose={() => setMenu(null)}><ThisComputer /></Sheet>}
     </div>
   )
 }
