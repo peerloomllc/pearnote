@@ -288,7 +288,27 @@ test('an editor and a viewer leave and the owner sees them go', { timeout: 24000
   assert.equal(await waitFor(async () => (await a.call('note:members', { id })).length === 1), true, 'A sees C go')
 })
 
-test('removing one of your devices moves the notes you shared', { timeout: 300000 }, async (t) => {
+test('leaving a note closes its base on your other devices', { timeout: 240000 }, async (t) => {
+  const [a, b, b2] = await people(t, 3)
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Left', 'one']) })
+  await a.call('note:share', { id })
+  const inv = await a.call('note:invite', { id, role: 'editor' })
+  await b.call('note:join', { url: inv.url })
+  assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined')), true)
+  const { url } = await b.call('device:startPairing')
+  await b2.call('device:consumePairLink', { url })
+  assert.equal(await waitFor(async () => (await b2.call('note:list')).some((n) => n.id === id)), true, 'B2 lists the shared note')
+  let baseId = null
+  const find = async () => { for (const [gid, base] of b2.engine.bases) if ((await base.view.get('note'))?.value?.noteId === id) baseId = gid; return !!baseId }
+  assert.equal(await waitFor(find), true, 'B2 opened the note base')
+  await b.call('note:leave', { id })
+  assert.equal(await waitFor(async () => !(await b2.call('note:list')).some((n) => n.id === id), 90000), true, 'B2 drops the note')
+  assert.equal(!!b2.engine.bases.get(baseId), false, 'B2 closed its base')
+  assert.equal(!!(await b2.engine.localDb.get('groups:joined:' + baseId)), false, 'and will not mount it again')
+})
+
+test('removing one of your devices moves the notes you shared',{ timeout: 300000 }, async (t) => {
   const [a, a2, b] = await people(t, 3)
   const { id } = await a.call('note:create')
   await a.call('note:update', { id, data: write(null, ['Moves', 'one']) })
