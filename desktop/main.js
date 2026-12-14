@@ -66,7 +66,11 @@ if (!MOVING) try { installMenuEntry({ appImage: process.env.APPIMAGE, image: nat
 // takes a link on the command line. The page takes it with shell:link:take,
 // as on the phones.
 if (app.isPackaged && !PORTABLE && !SMOKE) app.setAsDefaultProtocolClient('pearnote')
-const linkIn = (argv) => (argv || []).find((a) => typeof a === 'string' && /^pearnote:\/\/join#/i.test(a)) || null
+// Windows hands a clicked link over as pearnote://join/#..., with a slash.
+const linkIn = (argv) => {
+  const a = (argv || []).find((x) => typeof x === 'string' && /^pearnote:\/\/join\/?#/i.test(x))
+  return a ? a.replace(/^pearnote:\/\/join\/#/i, 'pearnote://join#') : null
+}
 let pendingLink = SMOKE ? null : linkIn(process.argv)
 function sendLink (url) {
   if (!url) return
