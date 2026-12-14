@@ -222,6 +222,7 @@ function NoteScreen ({ id, onBack, onOpen }) {
   useEffect(() => { loadMeta(); return on('group:updated', loadMeta) }, [loadMeta])
 
   const [linkAt, setLinkAt] = useState(null)
+  const [notice, setNotice] = useState(null)
   const [backlinks, setBacklinks] = useState([])
   const loadBacklinks = useCallback(() => { call('note:backlinks', { id }).then(setBacklinks).catch(() => {}) }, [id])
   useEffect(() => { loadBacklinks(); return on('group:updated', loadBacklinks) }, [loadBacklinks])
@@ -245,7 +246,8 @@ function NoteScreen ({ id, onBack, onOpen }) {
         <button className='icon-btn' aria-label='More' onClick={() => setSheet('more')}><DotsThreeVertical size={24} weight='bold' /></button>
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}
-      {state && <Editor id={id} state={state} editorRef={editorRef} onLinkPicker={setLinkAt} footer={backlinks.length > 0 && (
+      {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
+      {state && <Editor id={id} state={state} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={backlinks.length > 0 && (
         <div className='backlinks'>
           <div className='section'>Linked from</div>
           {backlinks.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}

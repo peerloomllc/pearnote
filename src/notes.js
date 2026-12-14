@@ -9,6 +9,7 @@ const b4a = require('b4a')
 const sodium = require('sodium-universal')
 const wire = require('./notebookWire')
 const move = require('./move')
+const pictures = require('./pictures')
 
 const NOTEBOOK = 'notebook:group'
 const TRASH_DAYS = 30
@@ -159,7 +160,7 @@ async function noteDoc (ctx, view, id) {
     entry.sum = null
     scheduleSave(ctx, s, id, entry)
   }
-  if (!entry.sum || !entry.sum.links) entry.sum = summary(entry.doc)
+  if (!entry.sum || !entry.sum.links || !entry.sum.pics) entry.sum = summary(entry.doc)
   return entry
 }
 
@@ -199,7 +200,7 @@ function links (doc) {
 
 function summary (doc) {
   const b = blocks(doc)
-  return { title: b[0] || '', snippet: b.slice(1).join(' ').slice(0, SNIPPET), text: b.join('\n'), links: links(doc) }
+  return { title: b[0] || '', snippet: b.slice(1).join(' ').slice(0, SNIPPET), text: b.join('\n'), links: links(doc), pics: pictures.images(doc).map(({ src, hash }) => ({ src, hash })) }
 }
 
 async function tagsOf (view, id) {
@@ -230,9 +231,10 @@ const methods = {
   // { trash, tag, q } -> notes, pinned first, then most recently changed.
   'note:list': async ({ trash = false, tag = null, q = '' } = {}, ctx) => {
     await move.followMove(ctx, module.exports.own).catch(() => {})
-    const { base } = await notebook(ctx)
+    const { groupId, base } = await notebook(ctx)
     await base.update()
     await sweepTrash(ctx, base.view, Date.now())
+    const pics = []
     const query = String(q || '').trim().toLowerCase()
     const out = []
     for (const e of await rows(base.view, 'note/')) {
@@ -243,11 +245,14 @@ const methods = {
       if (tag && !tags.includes(tag)) continue
       const entry = await noteDoc(ctx, base.view, id)
       const sum = entry.sum
+      pics.push(...sum.pics)
       if (query && !sum.text.toLowerCase().includes(query)) continue
       const pinned = !!(await base.view.get('pin/' + id))?.value?.on
       out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), pinned, tags, trashedAt: trashed ? trashed.at : null })
     }
     out.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated))
+    // Every own device keeps every picture, for offline use (wire protocol §6).
+    pictures.fetchAll(ctx, groupId, pics)
     return out
   },
 

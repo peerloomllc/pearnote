@@ -1,6 +1,6 @@
 // Markdown in and out for notes. Export is PearOffice's toMarkdown
 // (pearoffice/src/ui/doc/docFiles.js), cut down to the blocks a note has
-// (wire protocol §2): no pictures yet, no tables, columns or chips. Paste is
+// (wire protocol §2): no tables, columns or chips. Paste is
 // PearOffice's check for text that looks like Markdown, parsed with marked.
 
 import { marked } from 'marked'
@@ -15,12 +15,16 @@ function inlineText (nodes) {
 
 // The title of a linked note, or undefined when this device cannot open it.
 let linkTitle = () => undefined
+// Where a picture's file goes in an export, or undefined to leave it out.
+let pictureFile = () => undefined
 
 // GitHub-flavoured Markdown of a TipTap JSON document. A link to another note
 // is written [[Title]] (wire protocol §5), and dropped when titleOf does not
-// know the note.
-export function toMarkdown (json, titleOf) {
+// know the note. A picture is written ![alt](path) with the path pictureOf
+// gives, and left out when it gives none.
+export function toMarkdown (json, titleOf, pictureOf) {
   linkTitle = titleOf || (() => undefined)
+  pictureFile = pictureOf || (() => undefined)
   return mdBlocks((json && json.content) || []).join('\n\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
 }
 
@@ -72,7 +76,10 @@ function mdBlocks (nodes) {
     const a = n.attrs || {}
     if (n.type === 'heading') out.push('#'.repeat(Math.min(6, a.level || 1)) + ' ' + mdInline(n.content))
     else if (n.type === 'paragraph') out.push(mdInline(n.content).replace(/^(#{1,6}\s|[-+]\s)/, '\\$1').replace(/^(\d+)([.)]\s)/, '$1\\$2'))
-    else if (n.type === 'codeBlock') {
+    else if (n.type === 'image') {
+      const path = pictureFile(a)
+      if (path) out.push('![' + mdEscape(a.alt || '') + '](' + path + ')')
+    } else if (n.type === 'codeBlock') {
       const code = inlineText(n.content).replace(/\n$/, '')
       const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((x) => x[0].length + 1)))
       out.push(fence + (a.language || '') + '\n' + code + '\n' + fence)

@@ -13,6 +13,7 @@ import * as FileSystem from 'expo-file-system/legacy'
 import * as Haptics from 'expo-haptics'
 import * as Sharing from 'expo-sharing'
 import * as DocumentPicker from 'expo-document-picker'
+import * as ImagePicker from 'expo-image-picker'
 import * as SecureStore from 'expo-secure-store'
 
 // The recovery phrase lives in the OS keystore, as in PearCare: handed to the
@@ -237,6 +238,22 @@ export default function Shell () {
           return reply(id, { ok: true })
         }
         // Import: Markdown or text files, or a zip of them.
+        case 'shell:pickPicture': {
+          // A photo from the library through the system photo picker, which
+          // needs no permission. 'Compatible' has iOS hand over JPEG in place
+          // of HEIC (PearOffice's picker).
+          const res = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 1,
+            base64: true,
+            exif: false,
+            preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+          })
+          if (res.canceled || !res.assets || !res.assets[0]) return reply(id, { canceled: true })
+          const photo = res.assets[0]
+          const base64 = photo.base64 || await FileSystem.readAsStringAsync(photo.uri, { encoding: FileSystem.EncodingType.Base64 })
+          return reply(id, { mime: photo.mimeType || 'image/jpeg', base64 })
+        }
         case 'shell:pickFiles': {
           const res = await DocumentPicker.getDocumentAsync({ type: ['text/markdown', 'text/x-markdown', 'text/plain', 'application/zip', 'application/x-zip-compressed', 'application/octet-stream'], multiple: true, copyToCacheDirectory: true })
           if (res.canceled || !res.assets) return reply(id, { canceled: true })

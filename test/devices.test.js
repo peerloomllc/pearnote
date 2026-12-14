@@ -16,6 +16,7 @@ const { createGroupEngine } = require('@peerloom/core/engine')
 const { applyNotebookOp } = require('../src/notebookWire')
 const notes = require('../src/notes')
 const devices = require('../src/devices')
+const pictures = require('../src/pictures')
 
 function driver (dir, bootstrap) {
   const responses = []
@@ -26,7 +27,7 @@ function driver (dir, bootstrap) {
     corestore: new Corestore(dir),
     createSwarm: ({ keyPair }) => new Hyperswarm({ keyPair, bootstrap }),
     applyOps: applyNotebookOp,
-    methods: { ...notes, ...devices.methods },
+    methods: { ...notes, ...devices.methods, ...pictures.methods },
   })
   engine.start({
     read,
@@ -197,4 +198,62 @@ test('restoring with the phrase needs a tap on another device', { timeout: 24000
   assert.equal(await waitFor(async () => (await e.call('note:list')).some((n) => n.title === 'Kept'), 60000), true)
 
   await assert.rejects(d.call('device:restore', { words: 'not a real phrase at all' }), /not a PearNote recovery phrase/)
+})
+
+// An update adding a paragraph with a picture to a note (wire protocol §6).
+function addPicture (state, pic) {
+  const doc = new Y.Doc()
+  if (state) Y.applyUpdate(doc, Buffer.from(state, 'base64'))
+  const before = Y.encodeStateVector(doc)
+  const img = new Y.XmlElement('image')
+  img.setAttribute('src', pic.src)
+  img.setAttribute('hash', pic.hash)
+  doc.getXmlFragment('body').push([img])
+  return Buffer.from(Y.encodeStateAsUpdate(doc, before)).toString('base64')
+}
+
+const srcs = async (d, id) => {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, Buffer.from((await d.call('note:open', { id })).state, 'base64'))
+  return pictures.images(doc).map((p) => ({ src: p.src, hash: p.hash }))
+}
+
+test('pictures reach linked devices and move with the notebook; a removed device cannot read the new copies', { timeout: 240000 }, async (t) => {
+  const [a, b, c] = await linkedPair(t, 3)
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Photos']) })
+  const bytesA = Buffer.from('picture from A '.repeat(5000))
+  const picA = await a.call('picture:add', { base64: bytesA.toString('base64') })
+  const { state } = await a.call('note:open', { id })
+  await a.call('note:update', { id, data: addPicture(state, picA) })
+  await link(a, b)
+  await link(a, c)
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 3, 60000), true)
+  assert.equal(await waitFor(async () => (await c.call('note:list')).length === 1, 60000), true)
+  // B adds one of its own: its own picture core.
+  const bytesB = Buffer.from('picture from B '.repeat(3000))
+  const picB = await b.call('picture:add', { base64: bytesB.toString('base64') })
+  assert.notEqual(picB.src.split(':')[0], picA.src.split(':')[0])
+  await b.call('note:update', { id, data: addPicture((await b.call('note:open', { id })).state, picB) })
+  assert.equal(await waitFor(async () => (await srcs(c, id)).length === 2, 60000), true)
+  const got = await c.call('picture:get', picA)
+  assert.equal(Buffer.from(got.base64, 'base64').equals(bytesA), true)
+  await assert.rejects(c.call('picture:get', { src: picA.src, hash: 'ab'.repeat(32) }), /does not match/)
+
+  const cSelf = (await c.call('device:list')).find((d) => d.self).writerKey
+  const oldKeys = new Set((await srcs(a, id)).map((p) => p.src.split(':')[0]))
+  await a.call('device:remove', { writerKey: cSelf })
+  const after = (await status(a)).groupId
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await status(b)).groupId === after }, 90000), true)
+  const moved = await srcs(b, id)
+  assert.equal(moved.length, 2)
+  for (const p of moved) assert.equal(oldKeys.has(p.src.split(':')[0]), false)
+  const want = new Map([[picA.hash, bytesA], [picB.hash, bytesB]])
+  for (const p of moved) {
+    const ok = await waitFor(async () => { try { return Buffer.from((await b.call('picture:get', p)).base64, 'base64').equals(want.get(p.hash)) } catch { return false } }, 60000)
+    assert.equal(ok, true)
+  }
+  // C keeps the old notebook and cannot read the copies under the new key.
+  assert.equal(await waitFor(async () => { await c.call('note:list'); return (await status(c)).removed === true }, 60000), true)
+  await assert.rejects(c.call('picture:get', moved[0]))
 })

@@ -11,6 +11,7 @@ const { createGroupEngine } = require('@peerloom/core/engine')
 const { applyNotebookOp } = require('./notebookWire')
 const notes = require('./notes')
 const devices = require('./devices')
+const pictures = require('./pictures')
 
 // Bare aborts the whole worklet on an unhandled rejection or uncaught
 // exception. Log it and keep going (PearList, 2026-07-30).
@@ -36,7 +37,7 @@ const engine = createGroupEngine({
   mark,
   appId: 'pearnote',
   applyOps: applyNotebookOp,
-  methods: { ...notes, ...devices.methods },
+  methods: { ...notes, ...devices.methods, ...pictures.methods },
 })
 
 engine.start()
