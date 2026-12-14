@@ -225,3 +225,33 @@ test('pictures: stored, read back by hash, too big refused, listed in the summar
   doc.getXmlFragment('body').insert(0, [img])
   assert.deepEqual(notes._internal.summary(doc).pics, [{ src: pic.src, hash: pic.hash }])
 })
+
+test('version history: editing sessions, newest first, not the current one', () => {
+  const at = (ms) => ({ at: ms, data: 'x' })
+  const MIN = 60 * 1000
+  // Three sessions: 0-2 min, 20-21 min and 60 min (the note as it is now).
+  const times = notes._internal.versionTimes([at(0), at(MIN), at(2 * MIN), at(20 * MIN), at(21 * MIN), at(60 * MIN)])
+  assert.deepEqual(times, [21 * MIN, 2 * MIN])
+  assert.deepEqual(notes._internal.versionTimes([at(0), at(MIN)]), [])
+})
+
+test('version history: the note as it was at a given time', async (t) => {
+  const { call } = await setup(t)
+  const { id } = await call('note:create')
+  const { state } = await call('note:open', { id })
+  await call('note:update', { id, data: write(state, ['Plan', 'first draft']) })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const then = Date.now()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const now = await call('note:open', { id })
+  await call('note:update', { id, data: write(now.state, ['Plan', 'second draft']) })
+  const text = async (at) => {
+    const { state: s } = await call('note:version', { id, at })
+    const doc = new Y.Doc()
+    Y.applyUpdate(doc, Buffer.from(s, 'base64'))
+    return notes._internal.summary(doc).text
+  }
+  assert.equal(await text(then), 'Plan\nfirst draft')
+  assert.equal(await text(Date.now()), 'Plan\nsecond draft')
+  assert.ok(Array.isArray(await call('note:versions', { id })))
+})

@@ -2,10 +2,13 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CalendarBlank, CopySimple } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CalendarBlank, CopySimple, ClockCounterClockwise } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
-import Editor, { toB64 } from './Editor.jsx'
+import Editor, { toB64, fromB64, baseExtensions } from './Editor.jsx'
+import { generateHTML } from '@tiptap/core'
+import * as Y from 'yjs'
+import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { markdownOf, exportAll, importFiles, noteState, copyState } from './transfer.js'
 import DevicesScreen, { Sheet, nameSelfOnce } from './Devices.jsx'
 import { closeTop, onBackStackChange, backStackDepth } from './backStack.js'
@@ -433,14 +436,58 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       {linkAt && <LinkPicker id={id} onClose={() => setLinkAt(null)} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
       {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} alone={meta.alone} onClose={() => setSheet(null)} onShared={loadMeta} onLeft={() => { setSheet(null); onClose() }} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
+      {sheet === 'versions' && <VersionsSheet id={id} editorRef={editorRef} onClose={() => setSheet(null)} />}
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)}>
           <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
+          {canEdit && <button className='menu-item' onClick={() => setSheet('versions')}><ClockCounterClockwise size={22} /> Version history</button>}
           <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose(id) }}><Trash size={22} /> Move to trash</button>
         </Sheet>
       )}
     </div>
+  )
+}
+
+// Version history: earlier versions of the note (one per editing session),
+// a read-only look at one, and Restore, which puts that text back in the
+// editor as an ordinary edit, so it syncs and can itself be undone here.
+function VersionsSheet ({ id, editorRef, onClose }) {
+  const [list, setList] = useState(null)
+  const [pick, setPick] = useState(null) // { at, json }
+  useEffect(() => { editorRef.current?.flush(); call('note:versions', { id }).then(setList).catch(() => setList([])) }, [id])
+  const look = async (at) => {
+    const { state } = await call('note:version', { id, at })
+    const doc = new Y.Doc()
+    Y.applyUpdate(doc, fromB64(state))
+    setPick({ at, json: yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')) })
+  }
+  const restore = () => {
+    const ed = editorRef.current
+    if (ed && ed.editor) { ed.editor.commands.setContent(pick.json); ed.flush() }
+    onClose()
+  }
+  const label = (at) => new Date(at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  if (pick) {
+    let html = ''
+    try { html = generateHTML(pick.json, baseExtensions()) } catch {}
+    return (
+      <Sheet title={label(pick.at)} onClose={() => setPick(null)}>
+        <div className='note-body version-preview' style={{ minHeight: 0, maxHeight: '45vh', overflowY: 'auto', padding: '8px 12px', border: '1px solid var(--color-border)', borderRadius: 12 }} dangerouslySetInnerHTML={{ __html: html }} />
+        <p className='muted tight' style={{ marginTop: 12 }}>Restoring replaces the note's text. Undo in the toolbar brings it back.</p>
+        <div className='btn-pair'>
+          <button className='btn secondary' onClick={() => setPick(null)}>Back</button>
+          <button className='btn' data-haptic='success' onClick={restore}>Restore</button>
+        </div>
+      </Sheet>
+    )
+  }
+  return (
+    <Sheet title='Version history' onClose={onClose}>
+      {list && !list.length && <p className='muted tight'>No earlier versions yet. A version is kept each time you stop editing for a few minutes.</p>}
+      {list && list.map((v) => <button key={v.at} className='menu-item' onClick={() => look(v.at)}><ClockCounterClockwise size={22} /> {label(v.at)}</button>)}
+      <div className='btn-pair'><button className='btn secondary' onClick={onClose}>Close</button></div>
+    </Sheet>
   )
 }
 

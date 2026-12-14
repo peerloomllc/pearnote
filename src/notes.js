@@ -188,6 +188,33 @@ async function noteDoc (ctx, view, id) {
   return entry
 }
 
+// Version history: a note's saved updates with the time each was made,
+// oldest first (its notebook rows and, once shared, its note base's).
+// Updates from before the note last moved to new keys are not read.
+async function timedUpdates (ctx, view, id) {
+  const list = await rows(view, wire.yPrefix(id))
+  const nb = await noteBase(ctx, view, id)
+  if (nb) list.push(...await rows(nb.base.view, 'y/'))
+  return list.filter((e) => e.value && typeof e.value.data === 'string')
+    .map((e) => ({ at: Number(e.value.at) || 0, data: e.value.data }))
+    .sort((a, b) => a.at - b.at)
+}
+
+// Edits with less than this between them count as one version.
+const VERSION_GAP = 5 * 60 * 1000
+const MAX_VERSIONS = 100
+
+// The end of each editing session, newest first, without the last one
+// (that is the note as it is now).
+function versionTimes (updates) {
+  const ends = []
+  for (let i = 0; i < updates.length; i++) {
+    const next = updates[i + 1]
+    if (!next || next.at - updates[i].at > VERSION_GAP) ends.push(updates[i].at)
+  }
+  return ends.slice(0, -1).reverse().slice(0, MAX_VERSIONS)
+}
+
 // A shared note's note base, when it is open on this device.
 async function noteBase (ctx, view, id) {
   const row = (await view.get('shared/' + id))?.value
@@ -360,6 +387,26 @@ const methods = {
     return { id, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64'), shared: shared ? shared.role : null, editable: !restored && (!shared || (shared.role !== 'viewer' && shared.role !== 'removed')) }
   },
 
+  // { id } -> [{ at }]: earlier versions, newest first.
+  'note:versions': async ({ id }, ctx) => {
+    if (!wire.isId(id)) throw new Error('bad note id')
+    const { base } = await notebook(ctx)
+    return versionTimes(await timedUpdates(ctx, base.view, id)).map((at) => ({ at }))
+  },
+
+  // { id, at } -> { state }: the note as it was at `at` (every update made
+  // by then). Restoring is done by the editor, as an ordinary edit.
+  'note:version': async ({ id, at }, ctx) => {
+    if (!wire.isId(id) || typeof at !== 'number') throw new Error('bad version')
+    const { base } = await notebook(ctx)
+    const doc = new Y.Doc()
+    for (const u of await timedUpdates(ctx, base.view, id)) {
+      if (u.at > at) break
+      try { Y.applyUpdate(doc, b4a.from(u.data, 'base64')) } catch {}
+    }
+    return { state: b4a.toString(Y.encodeStateAsUpdate(doc), 'base64') }
+  },
+
   // { id, data }: one Yjs update (base64) from the editor.
   'note:update': async ({ id, data }, ctx) => {
     if (!wire.isId(id) || typeof data !== 'string' || !data) throw new Error('bad update')
@@ -447,4 +494,4 @@ async function useNotebook (ctx, groupId, { keepOld = false, since = Date.now() 
 
 module.exports = methods
 module.exports.own = { notebookId, notebookSince, hasNotes, useNotebook, notebook, append, noteDoc, purge }
-module.exports._internal = { blocks, links, summary, TRASH_DAYS }
+module.exports._internal = { blocks, links, summary, versionTimes, TRASH_DAYS }
