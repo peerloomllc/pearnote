@@ -13,7 +13,10 @@
       "buildNumber": "1",
       "infoPlist": {
         "NSCameraUsageDescription": "Used only to scan the code your other device shows when you link it. Nothing is recorded or sent."
-      }
+      },
+      "associatedDomains": [
+        "applinks:peerloomllc.com"
+      ]
     },
     "android": {
       "package": "com.peerloom.pearnote",
@@ -34,6 +37,23 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.RECORD_AUDIO"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "peerloomllc.com",
+              "pathPrefix": "/note/join"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
       ]
     },
     "plugins": [

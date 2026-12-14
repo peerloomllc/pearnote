@@ -3,7 +3,7 @@
 // PearCare's shell to what slice 1 needs: no reminders, links or phrase yet.
 
 import { useEffect, useRef, useState } from 'react'
-import { View, Platform, StatusBar, BackHandler, Share, Appearance, Keyboard, KeyboardAvoidingView, PermissionsAndroid } from 'react-native'
+import { View, Platform, StatusBar, BackHandler, Share, Appearance, Keyboard, KeyboardAvoidingView, PermissionsAndroid, Linking } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Worklet } from 'react-native-bare-kit'
@@ -142,6 +142,25 @@ async function loadUiHtml (bg: string) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" /><style>html,body,#root{height:100%;margin:0;padding:0;background:${bg}}body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}</style><script>window.__pearPlatform=${JSON.stringify(Platform.OS)};</script></head><body><div id="root"></div><script>${js}</script></body></html>`
 }
 
+// Invite links to a shared note (wire protocol §9): https://peerloomllc.com/note/join#...
+// (an app link) or pearnote://join#.... The UI takes the link when it is ready
+// ('shell:link:take'), so a link from a cold start waits for the UI to load,
+// and one that arrives while the app runs is also announced with a
+// 'link:invite' event.
+const JOIN_LINK_RE = /^(https:\/\/peerloomllc\.com\/note\/join|pearnote:\/\/join)#/i
+let _pendingLink: string | null = null
+// Read once per process: after a remount getInitialURL returns the same link,
+// which must not reopen the join sheet once the UI took it.
+let _initialLink: Promise<void> | null = null
+function readInitialLink () {
+  if (!_initialLink) {
+    _initialLink = Linking.getInitialURL()
+      .then((url) => { if (url && JOIN_LINK_RE.test(url)) _pendingLink = url })
+      .catch(() => {})
+  }
+  return _initialLink
+}
+
 export default function Shell () {
   const webViewRef = useRef<any>(null)
   const [html, setHtml] = useState<string | null>(null)
@@ -176,6 +195,17 @@ export default function Shell () {
       }
     })()
     return () => { cancelled = true }
+  }, [])
+
+  // Invite links: from a cold start and while the app runs.
+  useEffect(() => {
+    readInitialLink()
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      if (!url || !JOIN_LINK_RE.test(url)) return
+      _pendingLink = url
+      if (webViewLoaded.current) emitEvent('link:invite', { url })
+    })
+    return () => sub.remove()
   }, [])
 
   useEffect(() => {
@@ -231,6 +261,12 @@ export default function Shell () {
             if (await PermissionsAndroid.check(perm)) return reply(id, { granted: true })
             return reply(id, { granted: (await PermissionsAndroid.request(perm)) === PermissionsAndroid.RESULTS.GRANTED })
           } catch { return reply(id, { granted: false }) }
+        }
+        case 'shell:link:take': {
+          await readInitialLink()
+          const url = _pendingLink
+          _pendingLink = null
+          return reply(id, { url })
         }
         case 'shell:canBack':
           canBackRef.current = !!args?.can

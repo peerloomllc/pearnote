@@ -612,3 +612,24 @@ and no sealed entry, so it cannot find the new bases.
 (only their owner can move them), so a removed device of an editor could
 still ask another writer to admit it there. A viewer who leaves with no
 writer online is still listed until the owner removes them.
+
+## Amendment 2026-12-14: pictures and links in shared notes, as built
+
+Slice 5 step 3. No new ops or rows.
+
+**Pictures (§6).** A picture added to a shared note goes in the adding
+device's picture core for the note base, encrypted with the key derived from
+the note base's `encryptionKey`. Sharing a note, moving a note base and the
+replay of an own device's offline edits each store pictures again under the
+note base and point the nodes there, so a reference in a note base never
+needs a notebook key. A notebook move leaves a shared note's pictures alone.
+
+**Links to private notes (§5).** As written: the other person sees "Note not
+available". Nothing changed.
+
+**App links.** `https://peerloomllc.com/note/join#...` opens the app on
+Android (an App Link, listed in the website's `assetlinks.json`) and iOS (a
+Universal Link, in its `apple-app-site-association`). Without the app, the
+page forwards to `pearnote://join#...` with the same fragment, which the
+browser never sends to the website. This replaces the last sentence of
+"Limits" in "sharing one note, as built".

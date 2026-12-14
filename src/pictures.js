@@ -9,6 +9,11 @@
 //
 // Every own device downloads every picture its notes reference, for offline
 // use, 4 at a time, each given up after 60 s.
+//
+// A shared note's pictures live under its note base instead (wire protocol
+// §6), so the other people can read them and never get a notebook key. Each
+// device remembers which base a picture core belongs to (`where`), from the
+// cores it made and the notes it lists.
 
 const Y = require('yjs')
 const b4a = require('b4a')
@@ -71,7 +76,7 @@ function images (doc) {
 const states = new WeakMap()
 function stateFor (ctx) {
   let s = states.get(ctx.engine)
-  if (!s) { s = { open: new Map(), own: new Map(), fetched: new Set(), queue: [], running: 0 }; states.set(ctx.engine, s) }
+  if (!s) { s = { open: new Map(), own: new Map(), fetched: new Set(), queue: [], running: 0, where: new Map() }; states.set(ctx.engine, s) }
   return s
 }
 
@@ -96,6 +101,7 @@ function own (ctx, groupId) {
       await core.ready()
       const entry = { core, blobs: new Hyperblobs(core) }
       coresFor(s, groupId).set(hex(core.key), Promise.resolve(entry))
+      s.where.set(hex(core.key), groupId)
       return entry
     })()
     p.catch(() => s.own.delete(groupId))
@@ -145,7 +151,9 @@ function fetchAll (ctx, groupId, pics) {
   for (const { src } of pics) {
     const k = groupId + ' ' + src
     const r = parseRef(src)
-    if (s.fetched.has(k) || !r || !sizeOk(r)) continue
+    if (!r) continue
+    if (!s.where.has(r.key)) s.where.set(r.key, groupId)
+    if (s.fetched.has(k) || !sizeOk(r)) continue
     s.fetched.add(k)
     s.queue.push({ groupId, r })
   }
@@ -171,16 +179,26 @@ async function fetchOne (ctx, groupId, r) {
   if (!ok) { try { range.destroy() } catch {} }
 }
 
-// Copy the pictures of a note's doc from one notebook base into this
-// device's core for another, and point the nodes there (a move, wire
-// protocol amendment 2026-12-13). Pictures whose hash is in `skip` are left
-// alone. A picture this device cannot get keeps its old reference.
+// The base a picture core belongs to, as far as this device knows.
+function baseOf (ctx, src, fallback) {
+  const r = parseRef(src)
+  return (r && stateFor(ctx).where.get(r.key)) || fallback
+}
+
+// Copy the pictures of a note's doc from one base into this device's core
+// for another, and point the nodes there (a notebook move, sharing a note or
+// moving a note base). Each picture is read from the base it is known to
+// belong to, else `fromId`. Pictures already under `toId` or whose hash is in
+// `skip` are left alone. A picture this device cannot get keeps its old
+// reference.
 async function rehome (ctx, fromId, toId, doc, skip = new Set()) {
   const done = new Map() // old src -> new src
   for (const { node, src, hash } of images(doc)) {
     if (skip.has(hash)) continue
+    const from = baseOf(ctx, src, fromId)
+    if (from === toId) continue
     if (!done.has(src)) {
-      try { done.set(src, (await put(ctx, toId, await get(ctx, fromId, src, hash))).src) } catch { done.set(src, null) }
+      try { done.set(src, (await put(ctx, toId, await get(ctx, from, src, hash))).src) } catch { done.set(src, null) }
     }
     const to = done.get(src)
     if (to) doc.transact(() => node.setAttribute('src', to))
@@ -188,17 +206,20 @@ async function rehome (ctx, fromId, toId, doc, skip = new Set()) {
 }
 
 const methods = {
-  // { base64 } -> { src, hash, size }: store a picture the UI has shrunk.
-  'picture:add': async ({ base64 }, ctx) => {
+  // { base64, note } -> { src, hash, size }: store a picture the UI has
+  // shrunk, under the note's own base when the note is shared.
+  'picture:add': async ({ base64, note }, ctx) => {
     if (typeof base64 !== 'string' || !base64) throw new Error('No picture')
-    const { groupId } = await require('./notes').own.notebook(ctx)
-    return put(ctx, groupId, b4a.from(base64, 'base64'))
+    const { groupId, base } = await require('./notes').own.notebook(ctx)
+    const row = note ? (await base.view.get('shared/' + note))?.value : null
+    const to = row && (row.role === 'owner' || row.role === 'editor') && ctx.bases.get(row.baseId) ? row.baseId : groupId
+    return put(ctx, to, b4a.from(base64, 'base64'))
   },
   // { src, hash } -> { base64 }
   'picture:get': async ({ src, hash }, ctx) => {
     const { groupId } = await require('./notes').own.notebook(ctx)
-    return { base64: b4a.toString(await get(ctx, groupId, src, hash), 'base64') }
+    return { base64: b4a.toString(await get(ctx, baseOf(ctx, src, groupId), src, hash), 'base64') }
   },
 }
 
-module.exports = { methods, put, get, fetchAll, rehome, images, parseRef, hashOf, pictureKey, MAX_BYTES, TOO_BIG }
+module.exports = { methods, put, get, fetchAll, rehome, baseOf, images, parseRef, hashOf, pictureKey, MAX_BYTES, TOO_BIG }

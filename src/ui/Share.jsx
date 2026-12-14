@@ -152,9 +152,10 @@ export function ShareSheet ({ id, shared, alone, onClose, onShared, onLeft }) {
   )
 }
 
-// Open a shared note from a link: paste it or scan its code, then wait for
-// someone in the note to let this device in.
-export function JoinSheet ({ onClose, onJoined }) {
+// Open a shared note from a link: paste it or scan its code (or `link`, one
+// tapped outside the app), then wait for someone in the note to let this
+// device in.
+export function JoinSheet ({ link = null, onClose, onJoined }) {
   const [text, setText] = useState('')
   const [scan, setScan] = useState(false)
   const [waiting, setWaiting] = useState(null)
@@ -165,6 +166,7 @@ export function JoinSheet ({ onClose, onJoined }) {
     setError(null)
     try { setWaiting(await call('note:join', { url })) } catch (e) { setError(e.message) }
   }
+  useEffect(() => { if (link) join(link) }, [])
   const cancel = async () => { if (waiting) await call('note:cancelJoin', { baseId: waiting.baseId }).catch(() => {}); onClose() }
   if (scan) return <Scanner onClose={() => setScan(false)} onDecode={(t) => { setScan(false); join(t) }} />
   return (

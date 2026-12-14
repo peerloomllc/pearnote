@@ -112,7 +112,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
   const addPictures = async (list) => {
     for (const [blob, type] of list) {
       try {
-        const attrs = await storePicture(blob, type)
+        const attrs = await storePicture(blob, type, '', id)
         editorRef.current?.editor?.chain().focus().insertContent({ type: 'image', attrs }).run()
       } catch (e) { onNotice?.(e.message) }
     }

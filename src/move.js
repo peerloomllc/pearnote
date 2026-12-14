@@ -81,7 +81,8 @@ async function copyInto (ctx, fromView, groupId, fromId) {
     const note = n.key.slice(5)
     await ctx.append(groupId, op({ type: 'note', note, created: n.value.created }))
     const { doc, at } = await docOf(fromView, note)
-    if (fromId) await pictures.rehome(ctx, fromId, groupId, doc)
+    // A shared note's pictures stay under its note base.
+    if (fromId && !(await fromView.get('shared/' + note))) await pictures.rehome(ctx, fromId, groupId, doc)
     await ctx.append(groupId, op({ type: 'y', note, data: b4a.toString(Y.encodeStateAsUpdate(doc), 'base64'), ...(at ? { at } : {}) }))
     const pin = (await fromView.get('pin/' + note))?.value
     if (pin && pin.on) await ctx.append(groupId, op({ type: 'pin', note, on: true }))
@@ -111,7 +112,7 @@ async function carryOver (ctx, fromView, groupId, toView, fromId) {
     const exists = !!(await toView.get(wire.noteKey(note)))
     if (!exists) await ctx.append(groupId, op({ type: 'note', note, created: n.value.created }))
     const { doc: newDoc } = exists ? await docOf(toView, note) : { doc: new Y.Doc() }
-    if (fromId) await pictures.rehome(ctx, fromId, groupId, oldDoc, new Set(pictures.images(newDoc).map((p) => p.hash)))
+    if (fromId && !(await fromView.get('shared/' + note))) await pictures.rehome(ctx, fromId, groupId, oldDoc, new Set(pictures.images(newDoc).map((p) => p.hash)))
     const diff = Y.encodeStateAsUpdate(oldDoc, Y.encodeStateVector(newDoc))
     const empty = Y.encodeStateAsUpdate(new Y.Doc())
     if (!b4a.equals(diff, empty) && diff.length > 2) {

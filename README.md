@@ -20,8 +20,12 @@ taps a person to make them Can view or Can edit, or to remove them, and can
 Stop sharing; anyone else can Leave this note (amendment "people on a shared
 note, as built"). Removing someone or stopping moves the note to new keys the
 removed people do not get; they keep a read-only copy. Removing one of your
-devices moves every note you shared the same way. Pictures in shared notes
-come next.
+devices moves every note you shared the same way. A shared note's pictures
+live under its own base (wire protocol §6), so everyone in it can open them;
+sharing and moving store them again there. A tapped
+`https://peerloomllc.com/note/join#...` link opens the app on Android and
+iOS (`app/index.tsx`, `app/+native-intent.tsx`, the website's app link
+files); the website page forwards to `pearnote://join` otherwise.
 
 ## Desktop
 

@@ -14,6 +14,16 @@ const hex = (buf) => b4a.toString(buf, 'hex')
 const DEVICE_RESEND_MS = 5000
 
 const notesOwn = () => require('./notes').own
+const pictures = require('./pictures')
+
+// The note's state with its pictures stored again under `toId` (the note's
+// own base), so the people it is shared with can read them (wire protocol §6).
+async function stateFor (ctx, doc, fromId, toId) {
+  const scratch = new Y.Doc()
+  Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc))
+  await pictures.rehome(ctx, fromId, toId, scratch)
+  return Y.encodeStateAsUpdate(scratch)
+}
 const devices = () => require('./devices')
 
 // The person's identity key pair (the recovery phrase's), from device-link.
@@ -144,8 +154,9 @@ async function moveNote (ctx, id, keep) {
   if (!note || note.owner !== me) throw new Error('Only the person who shared this note can do that')
   if (await base.view.get('moved')) throw new Error('This note is moving. Try again in a moment.')
   if (!base.writable) throw new Error('This device is still being added to the note. Try again in a moment.')
-  const state = Y.encodeStateAsUpdate((await notes.noteDoc(ctx, nb.view, id)).doc)
+  const doc = (await notes.noteDoc(ctx, nb.view, id)).doc
   const g = await ctx.createGroup({ name: 'note' })
+  const state = await stateFor(ctx, doc, row.baseId, g.groupId)
   for (const op of w.foundingOps({ baseId: g.groupId, noteId: id, identity: ident, writerKey: hex(g.base.local.key) })) await ctx.append(g.groupId, op)
   const others = keep.filter((m) => m.identity !== me)
   for (const m of others) await ctx.append(g.groupId, w.memberOp({ baseId: g.groupId, owner: ident, identity: m.identity, role: m.role }))
@@ -206,9 +217,11 @@ const methods = {
     const had = await sharedRow(nb.view, id)
     if (had) return { baseId: had.baseId }
     const ident = await identity(ctx)
-    const state = Y.encodeStateAsUpdate((await notes.noteDoc(ctx, nb.view, id)).doc)
-    if (state.length * 4 / 3 > 4 * 1024 * 1024) throw new Error('This note is too big to share')
+    const doc = (await notes.noteDoc(ctx, nb.view, id)).doc
+    if (Y.encodeStateAsUpdate(doc).length * 4 / 3 > 4 * 1024 * 1024) throw new Error('This note is too big to share')
     const g = await ctx.createGroup({ name: 'note' })
+    const { groupId: nbId } = await notes.notebook(ctx)
+    const state = await stateFor(ctx, doc, nbId, g.groupId)
     for (const op of w.foundingOps({ baseId: g.groupId, noteId: id, identity: ident, writerKey: hex(g.base.local.key) })) await ctx.append(g.groupId, op)
     await ctx.append(g.groupId, { type: 'y', data: b4a.toString(state, 'base64'), at: Date.now(), v: wire.WIRE_VERSION })
     service(ctx).join.addBase(g.groupId)
