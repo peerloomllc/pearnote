@@ -57,3 +57,12 @@ test('a picture goes out as ![alt](path), or is left out when it has no file', a
   assert.equal(toMarkdown(doc, null, () => 'attachments/ab.jpg'), 'Walk\n\n![A dog](attachments/ab.jpg)\n')
   assert.equal(toMarkdown(doc), 'Walk\n')
 })
+
+test('a highlight goes out and comes back in as ==text==', async () => {
+  const { toMarkdown, markdownToHtml } = await load()
+  const doc = { type: 'doc', content: [p(text('Read '), text('this part', ['highlight']), text(' first'))] }
+  assert.equal(toMarkdown(doc), 'Read ==this part== first\n')
+  assert.match(markdownToHtml('Read ==this part== first'), /Read <mark>this part<\/mark> first/)
+  assert.match(markdownToHtml('==**both**== here'), /<mark><strong>both<\/strong><\/mark>/)
+  assert.equal(markdownToHtml('a == b and c'), null)
+})

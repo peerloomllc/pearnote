@@ -11,13 +11,13 @@ export const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace'
 const THEME_VARS = `
 :root, :root[data-theme="light"]{
   --color-primary:#3f6b1f; --color-primary-dark:#2f5216; --color-primary-tint:#e9f0df;
-  --color-error:#b3261e; --color-text-primary:#1d2118; --color-text-secondary:#5a6150; --color-text-muted:#6c7363; --color-text-on-primary:#ffffff;
+  --color-error:#b3261e; --color-highlight:#fbeb8c; --color-text-primary:#1d2118; --color-text-secondary:#5a6150; --color-text-muted:#6c7363; --color-text-on-primary:#ffffff;
   --color-surface-base:#ffffff; --color-surface-card:#ffffff; --color-surface-elevated:#f2f3ee; --color-surface-input:#f2f3ee;
   --color-border:#dfe1d8; --color-divider:#ecede6; --scrim:rgba(20,24,16,0.5); --shadow:0 6px 16px rgba(30,50,10,0.25);
 }
 :root[data-theme="dark"]{
   --color-primary:#a6d27c; --color-primary-dark:#8bbb5e; --color-primary-tint:#26321b;
-  --color-error:#f2948b; --color-text-primary:#eceee6; --color-text-secondary:#b2b8a8; --color-text-muted:#959c8c; --color-text-on-primary:#14200a;
+  --color-error:#f2948b; --color-highlight:#6b5d1c; --color-text-primary:#eceee6; --color-text-secondary:#b2b8a8; --color-text-muted:#959c8c; --color-text-on-primary:#14200a;
   --color-surface-base:#141712; --color-surface-card:#1c2019; --color-surface-elevated:#23271f; --color-surface-input:#23271f;
   --color-border:#353a30; --color-divider:#272b23; --scrim:rgba(0,0,0,0.6); --shadow:0 6px 18px rgba(0,0,0,0.5);
 }`
@@ -57,6 +57,7 @@ button.card:active{transform:none;background:var(--color-surface-elevated)}
 .card-title{display:flex;align-items:center;gap:6px;font-weight:700;font-size:17px;margin:0 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-snippet{color:var(--color-text-secondary);font-size:15px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card-meta{display:flex;gap:8px;align-items:center;margin-top:6px;color:var(--color-text-muted);font-size:13px}
+mark{background:var(--color-highlight);color:inherit;border-radius:3px;padding:0 1px}
 .muted{text-align:center;color:var(--color-text-secondary);font-size:15px}
 .muted.tight{margin:0 0 12px}
 .muted.error{color:var(--color-error)}

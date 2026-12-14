@@ -5,6 +5,20 @@
 
 import { marked } from 'marked'
 
+// ==text== is a highlight (Obsidian's syntax), read in as <mark>.
+marked.use({
+  extensions: [{
+    name: 'highlight',
+    level: 'inline',
+    start: (src) => src.indexOf('=='),
+    tokenizer (src) {
+      const m = /^==(?=\S)([^=\n]*?\S)==/.exec(src)
+      if (m) return { type: 'highlight', raw: m[0], tokens: this.lexer.inlineTokens(m[1]) }
+    },
+    renderer (token) { return '<mark>' + this.parser.parseInline(token.tokens) + '</mark>' },
+  }],
+})
+
 const marksOf = (n) => n.marks || []
 const hasMark = (n, type) => marksOf(n).some((m) => m.type === type)
 const markAttrs = (n, type) => (marksOf(n).find((m) => m.type === type) || {}).attrs || {}
@@ -28,7 +42,7 @@ export function toMarkdown (json, titleOf, pictureOf) {
   return mdBlocks((json && json.content) || []).join('\n\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
 }
 
-const MD_MARKS = [['link'], ['bold', '**'], ['italic', '_'], ['strike', '~~'], ['code', '`']]
+const MD_MARKS = [['link'], ['bold', '**'], ['italic', '_'], ['strike', '~~'], ['highlight', '=='], ['code', '`']]
 
 function mdEscape (s) {
   return s.replace(/([\\`*_[\]<>~|])/g, '\\$1')
@@ -108,7 +122,7 @@ function mdBlocks (nodes) {
 // code fence, or the text must hold **bold**, `code` or a [link](url): a lone
 // * or _ is too common in ordinary text to count (PearOffice's rule).
 const MD_LINE = /^ {0,3}(#{1,6} |[-*+] |\d+[.)] |> |```|~~~)/m
-const MD_INLINE = /\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)/
+const MD_INLINE = /\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)|==[^=\n]+==/
 export function markdownToHtml (text) {
   if (!MD_LINE.test(text) && !MD_INLINE.test(text)) return null
   return marked.parse(text, { gfm: true, async: false })
