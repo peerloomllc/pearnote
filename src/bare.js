@@ -41,3 +41,20 @@ const engine = createGroupEngine({
 })
 
 engine.start()
+
+// On the desktop the worklet is a child of Electron, talking over stdin. When
+// Electron goes away for any reason the pipe closes; close the stores and
+// exit, so the data folder is not left locked (as in PearOffice). Phones talk
+// over BareKit IPC and never get here.
+if (typeof BareKit === 'undefined') {
+  let closing = false
+  const shutdown = () => {
+    if (closing) return
+    closing = true
+    setTimeout(() => Bare.exit(0), 5000)
+    engine.close().catch(() => {}).then(() => Bare.exit(0))
+  }
+  const stdin = require('bare-process').stdin
+  stdin.on('end', shutdown)
+  stdin.on('close', shutdown)
+}

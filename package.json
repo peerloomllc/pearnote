@@ -14,7 +14,9 @@
     "test": "node --test test/*.test.js",
     "postinstall": "node scripts/sync-peerloom-packages.js",
     "verify": "node --test test/*.test.js && npm run build:bare && npm run build:bare:ios && npm run build:ui",
-    "build:ui": "node scripts/build-ui.mjs"
+    "build:ui": "node scripts/build-ui.mjs",
+    "build:worklet": "node scripts/build-worklet.js",
+    "desktop": "node scripts/run-desktop.js"
   },
   "license": "MIT",
   "engines": {
