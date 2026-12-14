@@ -119,7 +119,7 @@ function ShowCode ({ onClose, count }) {
 }
 
 // The new device reads the code (or a pasted link) and links.
-function LinkThis ({ onClose, onLinked }) {
+export function LinkThis ({ onClose, onLinked }) {
   const [scan, setScan] = useState(false)
   const [words, setWords] = useState(null)
   const [text, setText] = useState('')

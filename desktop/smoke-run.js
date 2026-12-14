@@ -16,7 +16,10 @@ async function until (what, fn, ms = 30000) {
   }
 }
 
-const PARTS = ['notes', 'links', 'files', 'devices', 'computer', 'share']
+const PARTS = ['notes', 'links', 'files', 'devices', 'computer', 'share', 'first']
+
+// Every part but "first" starts past the first-run welcome (src/ui/Onboarding.jsx).
+const SKIP_FIRST_RUN = "localStorage.getItem('pearnote:firstRun') ? false : (localStorage.setItem('pearnote:firstRun', 'done'), location.reload(), true)"
 
 async function runPart ({ app, win, dataDir, getTray }) {
   const part = process.env.PEARNOTE_SMOKE_PART
@@ -24,7 +27,9 @@ async function runPart ({ app, win, dataDir, getTray }) {
   try {
     if (!PARTS.includes(part)) throw new Error('PEARNOTE_SMOKE_PART must be one of ' + PARTS.join(', '))
     const t = { ...require('./smoke/common').helpers({ win, dataDir, result }), getTray }
-    await t.waitFor('the notes list', "!!document.querySelector('[aria-label=\"New note\"]')", 60000)
+    if (part !== 'first') await t.waitFor('the page', "document.readyState === 'complete'").then(() => t.js(SKIP_FIRST_RUN)).catch(() => {})
+    if (part === 'first') await t.waitFor('the welcome', "document.body.innerText.includes('Get started')", 60000)
+    else await t.waitFor('the notes list', "!!document.querySelector('[aria-label=\"New note\"]')", 60000)
     result.ok = !!(await require('./smoke/' + part)(t))
   } catch (err) {
     result.error = err && err.message
@@ -38,6 +43,8 @@ async function run ({ app, win, worklet, dataDir, getTray }) {
   if (process.env.PEARNOTE_SMOKE_PART) return runPart({ app, win, dataDir, getTray })
   const page = (js) => win.webContents.executeJavaScript(js)
   try {
+    await until('the page', () => page("document.readyState === 'complete'"))
+    await page(SKIP_FIRST_RUN).catch(() => {})
     await until('the notes list', () => page("!!document.querySelector('[aria-label=\"New note\"]')"))
     await page("document.querySelector('[aria-label=\"New note\"]').click()")
     await until('the editor', () => page("!!document.querySelector('.ProseMirror')"))

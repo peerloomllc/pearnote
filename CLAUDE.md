@@ -38,6 +38,9 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
 - `src/relay.js`, `src/seeders.js` - the blind relay and the opt-in seeder.
 - `src/ui/About.jsx`, `src/ui/donations.js` - About page; donations hidden on
   iOS by `SHOW_DONATIONS_IOS`.
+- `src/ui/Onboarding.jsx` - first run: welcome, a three-card tour and your
+  name (with Skip), once per install (`pearnote:firstRun` in localStorage);
+  the tour again from About.
 
 ## Canonical verify
 
@@ -106,13 +109,15 @@ the phones. Install it once with `npm install --prefix desktop`, then
 in Electron's folder, encrypted with the system keystore where there is one.
 
 `npm run smoke:desktop` (also the last step of `npm run verify`) drives the
-real UI in Electron with an offscreen window and real key events, in six
+real UI in Electron with an offscreen window and real key events, in seven
 parts, each its own launch with a throwaway data folder: `notes` (the list
 beside the note, search, pins, tags, trash), `links` (`[[`, Linked from),
 `files` (import, a picture, Share as Markdown, export, with the file dialogs
 answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
-recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere) and `share`
-(sharing a note, both invite links, People, a bad link refused). `--part
+recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`
+(sharing a note, both invite links, People, a bad link refused) and `first`
+(the first-run welcome, tour and name, and the tour again from About). The
+other parts start past first run. `--part
 notes,links` runs some. It skips on Linux without a display.
 
 Installers land in `desktop/dist/`. `scripts/stage-desktop.js` gathers the
