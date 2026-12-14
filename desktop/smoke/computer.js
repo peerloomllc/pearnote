@@ -13,6 +13,7 @@ module.exports = async function computer (t) {
   const pressed = (label, on) => `[...document.querySelectorAll('.sheet .menu-item')].some((b) => b.textContent === ${JSON.stringify(label)} && b.getAttribute('aria-pressed') === ${JSON.stringify(String(on))})`
 
   await click('Menu')
+  await click('Settings')
   await click('This computer')
   await waitFor('This computer settings', pressed(KEEP, false))
   if (await t.js("document.querySelector('.data-folder') !== null")) throw new Error('Data folder shown outside an installed Windows copy')
@@ -36,12 +37,14 @@ module.exports = async function computer (t) {
   const ANY = 'Connect anywhere'
   await t.js("document.querySelector('.scrim').click()")
   await click('Menu')
+  await click('Settings')
   await click('Connection')
   await waitFor('Connect anywhere on by default', pressed(ANY, true))
   await click(ANY)
   await waitFor('Connect anywhere off', pressed(ANY, false))
   await t.js("document.querySelector('.scrim').click()")
   await click('Menu')
+  await click('Settings')
   await click('Connection')
   await waitFor('Connect anywhere still off', pressed(ANY, false))
   await click(ANY)

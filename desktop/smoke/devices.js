@@ -9,6 +9,7 @@ module.exports = async function devices (t) {
   const { js, step, waitFor, click, dataDir } = t
 
   await click('Menu')
+  await click('Settings')
   await click('Your devices')
   await waitFor('only this device', "document.querySelector('.pane-main').textContent.includes('Only this device has your notes.')")
   step('device list')

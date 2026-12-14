@@ -24,7 +24,7 @@ async function runPart ({ app, win, dataDir, getTray }) {
   try {
     if (!PARTS.includes(part)) throw new Error('PEARNOTE_SMOKE_PART must be one of ' + PARTS.join(', '))
     const t = { ...require('./smoke/common').helpers({ win, dataDir, result }), getTray }
-    await t.waitFor('the notes list', "document.body.innerText.includes('New note')", 60000)
+    await t.waitFor('the notes list', "!!document.querySelector('[aria-label=\"New note\"]')", 60000)
     result.ok = !!(await require('./smoke/' + part)(t))
   } catch (err) {
     result.error = err && err.message
@@ -38,8 +38,8 @@ async function run ({ app, win, worklet, dataDir, getTray }) {
   if (process.env.PEARNOTE_SMOKE_PART) return runPart({ app, win, dataDir, getTray })
   const page = (js) => win.webContents.executeJavaScript(js)
   try {
-    await until('the notes list', () => page("document.body.innerText.includes('New note')"))
-    await page("[...document.querySelectorAll('button')].find((b) => b.textContent.includes('New note')).click()")
+    await until('the notes list', () => page("!!document.querySelector('[aria-label=\"New note\"]')"))
+    await page("document.querySelector('[aria-label=\"New note\"]').click()")
     await until('the editor', () => page("!!document.querySelector('.ProseMirror')"))
     await page("(() => { const ed = document.querySelector('.ProseMirror'); ed.focus(); document.execCommand('insertText', false, 'Smoke test note') })()")
     const notes = await until('the note in the worklet', async () => {

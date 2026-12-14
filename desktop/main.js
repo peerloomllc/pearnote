@@ -260,7 +260,7 @@ async function shellCall (method, args) {
       if (!updates) throw new Error('Update checks are off')
       return updates.apply()
     case 'shell:openUrl':
-      if (/^https:\/\//i.test(String(args?.url))) shell.openExternal(String(args.url))
+      if (/^(https:\/\/|mailto:|lightning:)/i.test(String(args?.url))) shell.openExternal(String(args.url))
       return { ok: true }
     case 'shell:camera:allow': return { granted: true }
     case 'shell:canBack': canBack = !!args?.can; return { ok: true }
