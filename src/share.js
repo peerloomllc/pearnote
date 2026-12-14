@@ -12,6 +12,8 @@ const { createJoinService } = require('./join')
 
 const hex = (buf) => b4a.toString(buf, 'hex')
 const DEVICE_RESEND_MS = 5000
+// A leave no writer has taken yet is given up after this long.
+const LEFT_GIVE_UP_MS = 30 * 24 * 60 * 60 * 1000
 
 const notesOwn = () => require('./notes').own
 const pictures = require('./pictures')
@@ -44,7 +46,7 @@ function service (ctx) {
     onJoined: (baseId, welcome) => onJoined(ctx, baseId, welcome),
     log: (t) => { try { console.warn('[pearnote trace] join: ' + t) } catch {} }
   })
-  s = { join, deviceSent: new Map(), rekeySent: new Map() }
+  s = { join, deviceSent: new Map(), rekeySent: new Map(), leftSent: new Map() }
   services.set(ctx.engine, s)
   ctx.swarm.on('connection', (conn) => join.onConnection(conn))
   for (const conn of ctx.swarm.connections || []) join.onConnection(conn)
@@ -77,10 +79,13 @@ async function ensureShared (ctx, view) {
   const ids = new Set(list.map((x) => x.id))
   for await (const { key, value } of ctx.localDb.createReadStream({ gt: 'shared:seen:', lt: 'shared:seen:~' })) {
     if (ids.has(key.slice('shared:seen:'.length))) continue
+    await ctx.localDb.del(key)
+    // Left here, and still telling a writer (resendLefts closes it).
+    if ((await ctx.localDb.get('left:pending:' + value.baseId))?.value) continue
     await ctx.localDb.del('groups:joined:' + value.baseId).catch(() => {})
     if (ctx.bases.get(value.baseId)) { try { await ctx.destroyGroup(value.baseId) } catch {} }
-    await ctx.localDb.del(key)
   }
+  await resendLefts(ctx, s)
   for (let { id, row } of list) {
     const seen = (await ctx.localDb.get('shared:seen:' + id))?.value
     if (!seen || seen.baseId !== row.baseId) await ctx.localDb.put('shared:seen:' + id, { baseId: row.baseId })
@@ -107,6 +112,27 @@ async function ensureShared (ctx, view) {
     s.deviceSent.set(row.baseId, Date.now())
     const ident = await identity(ctx).catch(() => null)
     if (ident) s.join.sendDevice(row.baseId, w.deviceProof({ baseId: row.baseId, identity: ident, writerKey: hex(base.local.key) }))
+  }
+}
+
+// A viewer (or an editor not yet admitted) who left: their device keeps the
+// note base open and sends `left` until a writer has appended it, then
+// closes the base.
+async function resendLefts (ctx, s) {
+  for await (const { key, value } of ctx.localDb.createReadStream({ gt: 'left:pending:', lt: 'left:pending:~' })) {
+    const baseId = key.slice('left:pending:'.length)
+    const base = ctx.bases.get(baseId)
+    const member = base && (await base.view.get('member/' + value.left.identity))?.value
+    if (!member || (member.v || 1) !== value.left.v || (await base.view.get('moved')) || Date.now() - value.at > LEFT_GIVE_UP_MS) {
+      await ctx.localDb.del(key)
+      await ctx.localDb.del('groups:joined:' + baseId).catch(() => {})
+      if (base) { try { await ctx.destroyGroup(baseId) } catch {} }
+      continue
+    }
+    const last = s.leftSent.get(baseId)
+    if (last && Date.now() - last < REKEY_RESEND_MS) continue
+    s.leftSent.set(baseId, Date.now())
+    s.join.sendLeft(baseId, value.left)
   }
 }
 
@@ -363,6 +389,7 @@ const methods = {
     if (!row) throw new Error('This note is not shared')
     if (row.role === 'owner') throw new Error('You shared this note. Stop sharing it instead.')
     const base = ctx.bases.get(row.baseId)
+    let waiting = false
     if (base && row.role !== 'removed') {
       const ident = await identity(ctx)
       const member = (await base.view.get('member/' + hex(ident.publicKey)))?.value
@@ -371,16 +398,16 @@ const methods = {
         // An editor's device appends it; a viewer's asks a writer online now.
         if (base.writable && row.role === 'editor') await ctx.append(row.baseId, op)
         else {
-          // Tried for a few seconds; with nobody online the owner still
-          // lists them until they remove them.
           for (let i = 0; i < 15 && !service(ctx).join.sendLeft(row.baseId, op.left); i++) await new Promise((resolve) => setTimeout(resolve, 200))
-          await new Promise((resolve) => setTimeout(resolve, 300))
+          // Sent again from note:list until a writer has appended it.
+          await ctx.localDb.put('left:pending:' + row.baseId, { left: op.left, at: Date.now() })
+          waiting = true
         }
       }
     }
     await notes.purge(ctx, id)
     seeders().dropBase(ctx, row.bootstrap).catch(() => {})
-    if (base) {
+    if (base && !waiting) {
       await ctx.localDb.del('groups:joined:' + row.baseId).catch(() => {})
       try { await ctx.destroyGroup(row.baseId) } catch {}
     }
