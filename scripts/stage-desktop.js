@@ -31,6 +31,10 @@ const runtimeVersion = require(path.join(root, 'node_modules', 'bare-runtime', '
 const runtimeDir = path.join(root, 'node_modules', 'bare-runtime-' + host)
 if (!fs.existsSync(runtimeDir)) {
   execFileSync('npm', ['install', '--no-save', '--force', 'bare-runtime-' + host + '@' + runtimeVersion], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' })
+  // That install unpacks this machine's runtime again without its run
+  // permission, which breaks the dev run (spawn EACCES).
+  const own = path.join(root, 'node_modules', 'bare-runtime-' + process.platform + '-' + process.arch, 'bin', 'bare')
+  if (process.platform !== 'win32' && fs.existsSync(own)) fs.chmodSync(own, 0o755)
 }
 const bareName = platform === 'win32' ? 'bare.exe' : 'bare'
 fs.copyFileSync(path.join(runtimeDir, 'bin', bareName), path.join(out, 'bare', bareName))
@@ -43,8 +47,7 @@ if (platform === 'linux' && process.platform === 'linux') {
 // 2. The worklet bundle with the target's native addons beside it. Every
 //    addon it loads must be there, or the app fails only on the user's
 //    machine.
-execFileSync(process.execPath, [path.join(root, 'scripts', 'build-worklet.js')], { cwd: root, stdio: 'inherit', env: { ...process.env, BARE_HOST: host } })
-fs.cpSync(path.join(root, 'dist', 'worklet'), path.join(out, 'worklet'), { recursive: true })
+execFileSync(process.execPath, [path.join(root, 'scripts', 'build-worklet.js')], { cwd: root, stdio: 'inherit', env: { ...process.env, BARE_HOST: host, WORKLET_OUT: path.join(out, 'worklet', 'worklet.bundle') } })
 require('./check-addons').assertAddons(path.join(out, 'worklet', 'worklet.bundle'), host)
 
 // 3. The UI, minified, as one file.
