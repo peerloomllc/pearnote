@@ -224,6 +224,19 @@ const methods = {
     const to = row && (row.role === 'owner' || row.role === 'editor') && ctx.bases.get(row.baseId) ? row.baseId : groupId
     return put(ctx, to, b4a.from(base64, 'base64'))
   },
+  // { note, state } -> { state }: a note state (an earlier version, or a
+  // template) with its pictures stored again under the base `note` lives in,
+  // so everyone who can open the note can open them (wire protocol §6).
+  'picture:rehome': async ({ note, state }, ctx) => {
+    if (typeof state !== 'string') throw new Error('bad state')
+    const { groupId, base } = await require('./notes').own.notebook(ctx)
+    const row = note ? (await base.view.get('shared/' + note))?.value : null
+    const to = row && (row.role === 'owner' || row.role === 'editor') && ctx.bases.get(row.baseId) ? row.baseId : groupId
+    const doc = new Y.Doc()
+    Y.applyUpdate(doc, b4a.from(state, 'base64'))
+    await rehome(ctx, groupId, to, doc)
+    return { state: b4a.toString(Y.encodeStateAsUpdate(doc), 'base64') }
+  },
   // { src, hash } -> { base64 }
   'picture:get': async ({ src, hash }, ctx) => {
     const { groupId } = await require('./notes').own.notebook(ctx)

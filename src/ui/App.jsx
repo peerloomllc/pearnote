@@ -251,7 +251,7 @@ function TemplatesSheet ({ tags, onClose, onOpen }) {
   const use = async (from) => {
     const { state } = await call('note:open', { id: from })
     const { id } = await call('note:create')
-    if (state) await call('note:update', { id, data: toB64(copyState(state)) })
+    if (state) await call('note:update', { id, data: toB64(copyState((await call('picture:rehome', { note: id, state })).state)) })
     onOpen(id)
   }
   return (
@@ -469,11 +469,16 @@ function VersionsSheet ({ id, editorRef, onClose }) {
     const { state } = await call('note:version', { id, at })
     const doc = new Y.Doc()
     Y.applyUpdate(doc, fromB64(state))
-    setPick({ at, json: yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')) })
+    setPick({ at, state, json: yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')) })
   }
-  const restore = () => {
+  // Pictures from before the note was shared or moved are stored again
+  // under the base it lives in now, so everyone in it can open them.
+  const restore = async () => {
+    const { state } = await call('picture:rehome', { note: id, state: pick.state })
+    const doc = new Y.Doc()
+    Y.applyUpdate(doc, fromB64(state))
     const ed = editorRef.current
-    if (ed && ed.editor) { ed.editor.commands.setContent(pick.json); ed.flush() }
+    if (ed && ed.editor) { ed.editor.commands.setContent(yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body'))); ed.flush() }
     onClose()
   }
   const label = (at) => new Date(at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
