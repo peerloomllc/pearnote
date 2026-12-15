@@ -175,8 +175,11 @@ the latest `vX.Y.Z` tag. `scripts/release/bump.js` sets the version in
 (Android `versionCode` = major * 1000000 + minor * 1000 + patch, iOS
 `buildNumber` + 1). `scripts/build-android-release.sh` builds the arm64 APK
 and app bundle into `dist/android/` and refuses one not signed with the
-PearNote key. The App Store step stays "not configured" until `ASC_APP_ID` is
-in `scripts/.env`, and it needs `scripts/ios-appstore.sh` (not written yet).
+PearNote key. The App Store step needs `ASC_APP_ID` in `scripts/.env` (app
+6847651915, "PearNote: Private Notes"). `scripts/ios-appstore.sh` builds on the
+Mac Mini, exports with the "PearNote App Store" profile installed there, stops
+if Associated Domains is missing, has Apple check the IPA and uploads it
+(`SKIP_UPLOAD=1` stops before the upload).
 `--check-versions` shows what each place has published; `--help` lists the
 flags.
 
