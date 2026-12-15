@@ -293,3 +293,47 @@ test('pictures reach linked devices and move with the notebook; a removed device
   assert.equal(await waitFor(async () => { await c.call('note:list'); return (await status(c)).removed === true }, 60000), true)
   await assert.rejects(c.call('picture:get', moved[0]))
 })
+
+test('the notes list keeps up while two devices edit at once and the view is reordered', { timeout: 180000 }, async (t) => {
+  const testnet = await createTestnet(3)
+  const dirs = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'pearnote-dev-')))
+  const a = driver(dirs[0], testnet.bootstrap)
+  const b = driver(dirs[1], testnet.bootstrap)
+  t.after(async () => {
+    await a.engine.close().catch(() => {})
+    await b.engine.close().catch(() => {})
+    await testnet.destroy()
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
+  })
+  await a.call('init', { dataDir: dirs[0] })
+  await b.call('init', { dataDir: dirs[1] })
+  await a.call('device:provisionMnemonic', { mnemonic: null })
+  await b.call('device:provisionMnemonic', { mnemonic: null })
+  const ids = []
+  for (let i = 0; i < 10; i++) {
+    const { id } = await a.call('note:create')
+    ids.push(id)
+    await a.call('note:update', { id, data: write(null, ['N' + i]) })
+  }
+  const { url } = await a.call('device:startPairing')
+  await b.call('device:consumePairLink', { url })
+  assert.equal(await waitFor(async () => (await b.call('note:list')).length === 10), true)
+  // Both write and list at once, so Autobase reorders and cuts the view back.
+  const go = async (d, k) => {
+    for (let r = 0; r < 40; r++) {
+      await d.call('note:update', { id: ids[r % 10], data: write(null, [k + r]) })
+      if (r % 5 === 0) await d.call('note:list')
+    }
+  }
+  await Promise.all([go(a, 'a'), go(b, 'b')])
+  const titles = async (d) => (await d.call('note:list')).map((n) => n.title).sort().join()
+  assert.equal(await waitFor(async () => (await titles(a)) === (await titles(b))), true, 'both lists agree')
+  for (const d of [a, b]) {
+    for (const n of await d.call('note:list')) {
+      const { state } = await d.call('note:open', { id: n.id })
+      const doc = new Y.Doc()
+      Y.applyUpdate(doc, Buffer.from(state, 'base64'))
+      assert.equal(n.title, notes._internal.summary(doc).title, 'the list matches the note')
+    }
+  }
+})
