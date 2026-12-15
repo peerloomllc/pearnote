@@ -12,7 +12,12 @@
       "bundleIdentifier": "com.peerloom.pearnote",
       "buildNumber": "1",
       "infoPlist": {
-        "NSCameraUsageDescription": "Used only to scan the code your other device shows when you link it. Nothing is recorded or sent."
+        "NSCameraUsageDescription": "Used only to scan the code your other device shows when you link it. Nothing is recorded or sent.",
+        "NSLocalNetworkUsageDescription": "PearNote connects directly to your own devices, and to the people you share a note with, on your Wi-Fi.",
+        "NSBonjourServices": [
+          "_hyperswarm._udp",
+          "_pearnotelan._tcp"
+        ]
       },
       "associatedDomains": [
         "applinks:peerloomllc.com"

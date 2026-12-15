@@ -16,6 +16,7 @@ import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import * as SecureStore from 'expo-secure-store'
 import { excludeFromBackup } from '../modules/backup-exclusion'
+import { requestLocalNetworkPermission } from '../modules/local-network'
 
 // The worklet keeps everything under <documents>/pearnote (appId in src/bare.js).
 const APP_STORE_DIR = 'pearnote'
@@ -132,6 +133,10 @@ async function startWorkletOnce (): Promise<string | null> {
   // is set before any data lands in it.
   try { await FileSystem.makeDirectoryAsync(FileSystem.documentDirectory! + APP_STORE_DIR, { intermediates: true }) } catch {}
   await excludeFromBackup(`${dataDir}/${APP_STORE_DIR}`)
+  // Have iOS show the Local Network prompt, so your devices on the same Wi-Fi
+  // connect directly; without it first connects took minutes in PearList
+  // (modules/local-network, from PearPetal). Fire-and-forget; no-op off iOS.
+  requestLocalNetworkPermission()
   const initRes = await callRaw('init', { dataDir })
   try {
     const stored = await loadStoredMnemonic()
