@@ -3,13 +3,15 @@
 // ==highlight==, Mentioned in, the Outline and Ctrl+O / Ctrl+N.
 
 module.exports = async function links (t) {
-  const { js, step, waitFor, type, newNote, openNote, sleep } = t
+  const { js, step, waitFor, type, key, newNote, openNote, sleep } = t
 
   await newNote('Target\nthe linked note')
   await newNote('Source\nsee ')
   await type('[[')
-  await waitFor('link picker', "!!document.querySelector('.sheet[aria-label=\"Link to a note\"]') && [...document.querySelectorAll('.sheet .card-title')].some((c) => c.textContent === 'Target')")
-  await js("[...document.querySelectorAll('.sheet .card')].find((c) => c.textContent === 'Target').click()")
+  await waitFor('link picker, typed into', "!!document.querySelector('.sheet[aria-label=\"Link to a note\"]') && document.activeElement && document.activeElement.getAttribute('aria-label') === 'Search notes'")
+  await type('targ')
+  await waitFor('Target marked', "(() => { const c = document.querySelector('.sheet .card[aria-current]'); return !!c && c.textContent === 'Target' })()")
+  await key('Enter')
   await waitFor('link in the note', "(() => { const l = document.querySelector('.pane-main .ProseMirror .note-link'); return !!l && l.textContent.includes('Target') && !document.querySelector('.pane-main .ProseMirror').textContent.includes('[[') })()")
   step('[[ makes a link')
 
