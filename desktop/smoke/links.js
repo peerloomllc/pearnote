@@ -62,6 +62,16 @@ module.exports = async function links (t) {
   await waitFor('one match', "document.querySelectorAll('.sheet .card').length === 1")
   await t.key('Enter')
   await waitFor('Diary open', "!document.querySelector('.sheet') && document.querySelector('.pane-main .ProseMirror').textContent.startsWith('Diary')")
+  // Enter straight after typing opens what was typed, not the first note of
+  // an earlier search still on screen. Longer note lists are answered later
+  // here, so replies to earlier searches arrive late and out of order.
+  await js("(() => { const r = window.__pearResponse; window.__smokeResponse = r; window.__pearResponse = (m) => Array.isArray(m.result) && m.result.length && 'snippet' in m.result[0] ? setTimeout(() => r(m), m.result.length * 150) : r(m) })()")
+  ctrl('O')
+  await waitFor('switcher again', "!!document.querySelector('.sheet[aria-label=\"Go to a note\"]') && document.activeElement && document.activeElement.getAttribute('aria-label') === 'Search notes'")
+  await type('sour')
+  await t.key('Enter')
+  await waitFor('Source open', "!document.querySelector('.sheet') && document.querySelector('.pane-main .ProseMirror').textContent.startsWith('Source')")
+  await js("{ window.__pearResponse = window.__smokeResponse; true }")
   const before = await js("document.querySelectorAll('.pane-list .card').length")
   ctrl('N')
   await waitFor('a new note', "!!document.querySelector('.pane-main .ProseMirror') && document.querySelector('.pane-main .ProseMirror').textContent === ''")

@@ -27,14 +27,19 @@ const when = (ms) => {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })
 }
 
+// A reply to an older call is dropped, so typing fast never leaves the list
+// showing an earlier search. `q` is the search the list shown is for.
 function useNotes ({ trash, tag, q }) {
   const [notes, setNotes] = useState(null)
+  const [shown, setShown] = useState(null)
   const [error, setError] = useState(null)
+  const last = useRef(0)
   const load = useCallback(() => {
-    call('note:list', { trash, tag, q }).then((n) => { setNotes(n); setError(null) }).catch((e) => setError(e.message))
+    const n = ++last.current
+    call('note:list', { trash, tag, q }).then((r) => { if (n !== last.current) return; setNotes(r); setShown(q); setError(null) }).catch((e) => { if (n === last.current) setError(e.message) })
   }, [trash, tag, q])
   useEffect(() => { load(); return on('group:updated', load) }, [load])
-  return { notes, error, reload: load }
+  return { notes, error, reload: load, q: shown }
 }
 
 function useTags () {
@@ -368,16 +373,20 @@ function Connection () {
 }
 
 // Pick a note to link to (wire protocol §5).
-// quick: the Ctrl+O switcher, typed into straight away; Enter takes the first.
+// quick: the Ctrl+O switcher, typed into straight away; Enter takes the first
+// note found for what was typed, waiting for that search if it is not back yet.
 function LinkPicker ({ id, onPick, onClose, title = 'Link to a note', quick = false }) {
   const [q, setQ] = useState('')
-  const { notes } = useNotes({ trash: false, tag: null, q })
+  const [enter, setEnter] = useState(false)
+  const { notes, q: shownQ } = useNotes({ trash: false, tag: null, q })
   const list = (notes || []).filter((n) => n.id !== id)
+  const ready = !!notes && shownQ === q
+  useEffect(() => { if (enter && ready) { setEnter(false); if (list[0]) onPick(list[0].id) } }, [enter, ready, list[0] && list[0].id])
   return (
     <Sheet title={title} onClose={onClose}>
       <label className='search'>
         <MagnifyingGlass size={20} />
-        <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' autoFocus={quick} onKeyDown={quick ? (e) => { if (e.key === 'Enter' && list[0]) onPick(list[0].id) } : undefined} />
+        <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' autoFocus={quick} onKeyDown={quick ? (e) => { if (e.key === 'Enter') setEnter(true) } : undefined} />
       </label>
       {notes && !list.length && <p className='empty' style={{ padding: 16 }}>{q ? 'No notes match.' : 'No other notes yet.'}</p>}
       {list.map((n) => <button key={n.id} className='card' onClick={() => onPick(n.id)}><div className='card-title'>{n.title || 'Untitled'}</div></button>)}
