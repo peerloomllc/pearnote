@@ -10,7 +10,10 @@ Part of the [PeerLoom](https://peerloomllc.com) suite of account-free, peer-to-p
 
 ## Download
 
-Coming soon for Android, iOS, Windows, macOS and Linux. Releases will appear on [GitHub Releases](../../releases).
+- **Android:** [Zapstore](https://zapstore.dev/apps/com.peerloom.pearnote) or the APK from [GitHub Releases](../../releases)
+- **Windows, macOS and Linux:** [GitHub Releases](../../releases)
+- **Google Play:** in early testing. [Join the tester list](https://groups.google.com/g/pearnote-testers) with the Google account you use on the Play Store
+- **iOS:** coming soon
 
 The Windows installer is not code-signed, so Windows shows "Windows protected your PC" the first time you run it. Click **More info**, then **Run anyway**.
 
@@ -26,6 +29,7 @@ The Windows installer is not code-signed, so Windows shows "Windows protected yo
 - **All your devices** - link your other phones and computers and your notes stay in step
 - **Recovery phrase** - 12 words bring your notes back on a new device
 - **Share one note** - send a single-use link so someone can read or edit one note. You can change what they can do, remove them or stop sharing any time
+- **Version history** - look back at earlier versions of a note and restore one
 - **Trash** - deleted notes wait 30 days before they are gone
 - **Your notes are yours** - export every note as Markdown files, and import Markdown notes from other apps such as Obsidian, Joplin or Bear
 - **Desktop extras** - keep syncing from the tray when the window is closed, start with the computer and open invite links straight from the browser
@@ -73,6 +77,8 @@ You share a note by a one-time link or QR code. Invites last 24 hours and work o
 ## Permissions
 
 - **Camera** - only to scan a QR code when you link a device or open a shared note. Nothing is recorded or sent.
+- **Photos** - only the pictures you choose to add to a note or use as your profile photo.
+- **Local network (iPhone)** - to find your own devices on the same Wi-Fi.
 - **Network** - only for peer-to-peer connections to your own devices and the people you share with, plus the relay when devices cannot connect directly.
 
 ---
