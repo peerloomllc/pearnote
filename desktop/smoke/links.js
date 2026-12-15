@@ -1,5 +1,6 @@
 // Smoke test part "links": typing [[ links to another note, the link opens
-// it, and that note lists the one linking to it. Then the / insert menu,
+// it, and that note lists the one linking to it. Enter on a new name makes
+// that note. Then the / insert menu,
 // ==highlight==, Mentioned in, the Outline and Ctrl+O / Ctrl+N.
 
 module.exports = async function links (t) {
@@ -14,6 +15,15 @@ module.exports = async function links (t) {
   await key('Enter')
   await waitFor('link in the note', "(() => { const l = document.querySelector('.pane-main .ProseMirror .note-link'); return !!l && l.textContent.includes('Target') && !document.querySelector('.pane-main .ProseMirror').textContent.includes('[[') })()")
   step('[[ makes a link')
+
+  // No note has the typed name: Enter makes one and links to it.
+  await type('[[')
+  await waitFor('link picker again', "document.activeElement && document.activeElement.getAttribute('aria-label') === 'Search notes'")
+  await type('Brand new')
+  await waitFor('New note marked', "(() => { const c = document.querySelector('.sheet .card[aria-current]'); return !!c && c.textContent.includes('New note') && c.textContent.includes('Brand new') })()")
+  await key('Enter')
+  await waitFor('link to the new note', "!document.querySelector('.sheet') && [...document.querySelectorAll('.pane-main .ProseMirror .note-link')].some((l) => l.textContent.includes('Brand new')) && [...document.querySelectorAll('.pane-list .card-title')].some((c) => c.textContent === 'Brand new')")
+  step('[[ + Enter makes the note')
 
   await js("document.querySelector('.pane-main .ProseMirror .note-link').click()")
   await waitFor('Target open from the link', "!!document.querySelector('.pane-main .ProseMirror') && document.querySelector('.pane-main .ProseMirror').textContent.startsWith('Target')")

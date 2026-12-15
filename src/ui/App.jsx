@@ -390,23 +390,37 @@ function Connection () {
 // quick: typed into straight away (Ctrl+O, and [[ on a computer); the arrow
 // keys move through the notes found, Enter takes the marked one, waiting for
 // the search for what was typed if it is not back yet, and Escape closes.
-function LinkPicker ({ id, onPick, onClose, title = 'Link to a note', quick = false }) {
+// The first note whose title has what was typed is marked to start with.
+// onCreate(title): when no note has the typed title, a last row makes one;
+// it starts marked when no title has what was typed.
+function LinkPicker ({ id, onPick, onClose, onCreate, title = 'Link to a note', quick = false }) {
   const [q, setQ] = useState('')
   const [enter, setEnter] = useState(false)
-  const [sel, setSel] = useState(0)
+  const [sel, setSel] = useState(null)
   const { notes, q: shownQ } = useNotes({ trash: false, tag: null, q })
   const list = (notes || []).filter((n) => n.id !== id)
   const ready = !!notes && shownQ === q
-  const marked = list[Math.min(sel, list.length - 1)]
-  useEffect(() => setSel(0), [q])
-  useEffect(() => { if (enter && ready) { setEnter(false); if (marked) onPick(marked.id) } }, [enter, ready, marked && marked.id])
-  useEffect(() => { if (quick) document.querySelector('.sheet .card[aria-current]')?.scrollIntoView({ block: 'nearest' }) }, [sel])
+  const typed = (shownQ || '').trim()
+  const lower = typed.toLowerCase()
+  const create = !!onCreate && !!typed && !(notes || []).some((n) => (n.title || '').trim().toLowerCase() === lower)
+  const count = list.length + (create ? 1 : 0)
+  const start = list.findIndex((n) => (n.title || '').toLowerCase().includes(lower))
+  const at = Math.min(sel ?? (start >= 0 ? start : create ? list.length : 0), count - 1)
+  const marked = list[at]
+  useEffect(() => setSel(null), [q])
+  useEffect(() => {
+    if (!enter || !ready) return
+    setEnter(false)
+    if (marked) onPick(marked.id)
+    else if (create && at === list.length) onCreate(typed)
+  }, [enter, ready, at, marked && marked.id])
+  useEffect(() => { if (quick) document.querySelector('.sheet .card[aria-current]')?.scrollIntoView({ block: 'nearest' }) }, [at])
   const onKeyDown = (e) => {
     if (e.key === 'Enter') setEnter(true)
     else if (e.key === 'Escape') { e.preventDefault(); onClose() }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      setSel((i) => Math.max(0, Math.min(list.length - 1, Math.min(i, list.length - 1) + (e.key === 'ArrowDown' ? 1 : -1))))
+      setSel(Math.max(0, Math.min(count - 1, at + (e.key === 'ArrowDown' ? 1 : -1))))
     }
   }
   return (
@@ -415,8 +429,9 @@ function LinkPicker ({ id, onPick, onClose, title = 'Link to a note', quick = fa
         <MagnifyingGlass size={20} />
         <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' autoFocus={quick} onKeyDown={quick ? onKeyDown : undefined} />
       </label>
-      {notes && !list.length && <p className='empty' style={{ padding: 16 }}>{q ? 'No notes match.' : 'No other notes yet.'}</p>}
+      {notes && !list.length && !create && <p className='empty' style={{ padding: 16 }}>{q ? 'No notes match.' : 'No other notes yet.'}</p>}
       {list.map((n) => <button key={n.id} className='card' aria-current={quick && n === marked ? 'true' : undefined} onClick={() => onPick(n.id)}><div className='card-title'>{n.title || 'Untitled'}</div></button>)}
+      {create && <button className='card' aria-current={quick && at === list.length ? 'true' : undefined} onClick={() => onCreate(typed)}><div className='card-title'><Plus size={16} /> New note “{typed}”</div></button>}
     </Sheet>
   )
 }
@@ -488,7 +503,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
           {mentions.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
         </div>
       )} />}
-      {linkAt && <LinkPicker id={id} quick={isDesktop()} onClose={() => { const r = linkAt; setLinkAt(null); if (isDesktop()) editorRef.current?.editor?.commands.focus(r.to) }} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
+      {linkAt && <LinkPicker id={id} quick={isDesktop()} onCreate={isDesktop() ? (t) => newNoteWith(toB64(noteState('# ' + t + '\n', ''))).then((to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }).catch((e) => setNotice(e.message)) : undefined} onClose={() => { const r = linkAt; setLinkAt(null); if (isDesktop()) editorRef.current?.editor?.commands.focus(r.to) }} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
       {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} alone={meta.alone} onClose={() => setSheet(null)} onShared={loadMeta} onLeft={() => { setSheet(null); onClose() }} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
       {sheet === 'outline' && <OutlineSheet editorRef={editorRef} onClose={() => setSheet(null)} />}
