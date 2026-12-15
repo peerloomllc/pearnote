@@ -2,7 +2,7 @@
   "expo": {
     "name": "PearNote",
     "slug": "pearnote",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "newArchEnabled": true,
     "orientation": "portrait",
     "scheme": "pearnote",
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.peerloom.pearnote",
-      "versionCode": 1,
+      "versionCode": 1000000,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "monochromeImage": "./assets/images/monochrome-icon.png",
