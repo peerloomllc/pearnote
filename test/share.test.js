@@ -427,6 +427,41 @@ test('pictures in a shared note open for the other person, also after a move', {
   assert.equal(await waitFor(async () => (await getsAll(c)) === 2, 60000), true, 'C opens both after the move')
 })
 
+test('a version from before sharing and a template copy get pictures the note\'s people can open', { timeout: 240000 }, async (t) => {
+  const [a, b] = await people(t, 2)
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Before']) })
+  const pic = await a.call('picture:add', { base64: Buffer.from('picture before sharing').toString('base64'), note: id })
+  await a.call('note:update', { id, data: withPicture((await a.call('note:open', { id })).state, null, pic) })
+  const before = (await a.call('note:open', { id })).state
+  await a.call('note:share', { id })
+  const inv = await a.call('note:invite', { id, role: 'editor' })
+  await b.call('note:join', { url: inv.url })
+  assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined' && e.data.id === id)), true)
+  // Restoring the old version: its picture still points at A's notebook
+  // until it is stored again under the note base.
+  const { state } = await a.call('picture:rehome', { note: id, state: before })
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, Buffer.from(state, 'base64'))
+  const [restored] = pictures.images(doc).map((p) => ({ src: p.src, hash: p.hash }))
+  assert.notEqual(restored.src, pic.src)
+  assert.equal(restored.src.split(':')[0], (await srcsOf(a, id))[0].src.split(':')[0], 'stored in the note base\'s core')
+  await assert.rejects(b.call('picture:get', { src: pic.src, hash: pic.hash }), 'B cannot open the notebook\'s copy')
+  // Restore puts it in the note as an edit; B then opens it.
+  await a.call('note:update', { id, data: withPicture((await a.call('note:open', { id })).state, null, restored) })
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await b.call('picture:get', restored)).base64.length > 0 }, 60000), true, 'B opens the restored picture')
+  // A template copy of the shared note goes back under A's notebook.
+  const { id: copy } = await a.call('note:create')
+  const shared = (await srcsOf(a, id))[0]
+  const back = new Y.Doc()
+  Y.applyUpdate(back, Buffer.from((await a.call('picture:rehome', { note: copy, state: (await a.call('note:open', { id })).state })).state, 'base64'))
+  const [copied] = pictures.images(back).map((p) => ({ src: p.src, hash: p.hash }))
+  assert.equal(copied.src.split(':')[0], pic.src.split(':')[0], 'stored in the notebook\'s core')
+  assert.notEqual(copied.src, shared.src)
+  assert.equal(copied.hash, shared.hash)
+  assert.ok((await a.call('picture:get', copied)).base64.length > 0)
+})
+
 // proposals/2026-12-14-removed-device-shared-notes.md
 
 for (const role of ['editor', 'viewer']) {
