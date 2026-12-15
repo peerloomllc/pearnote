@@ -199,12 +199,16 @@ async function noteDoc (ctx, view, id) {
 }
 
 // Version history: a note's saved updates with the time each was made,
-// oldest first (its notebook rows and, once shared, its note base's).
-// Updates from before the note last moved to new keys are not read.
+// oldest first (its notebook rows and, once shared, the rows of every note
+// base it has been in that is still open here, so edits from before a move
+// to new keys are kept).
 async function timedUpdates (ctx, view, id) {
   const list = await rows(view, wire.yPrefix(id))
-  const nb = await noteBase(ctx, view, id)
-  if (nb) list.push(...await rows(nb.base.view, 'y/'))
+  for (const base of ctx.bases.values()) {
+    if (base.view === view) continue
+    const note = (await base.view.get('note').catch(() => null))?.value
+    if (note && note.noteId === id) list.push(...await rows(base.view, 'y/'))
+  }
   return list.filter((e) => e.value && typeof e.value.data === 'string')
     .map((e) => ({ at: Number(e.value.at) || 0, data: e.value.data }))
     .sort((a, b) => a.at - b.at)
@@ -223,6 +227,31 @@ function versionTimes (updates) {
     if (!next || next.at - updates[i].at > VERSION_GAP) ends.push(updates[i].at)
   }
   return ends.slice(0, -1).reverse().slice(0, MAX_VERSIONS)
+}
+
+// The note as it was at `at`: every update made by then. A device whose clock
+// is behind can stamp an edit earlier than an edit it was made on top of;
+// Yjs then holds the early one back and its text would be missing, so the
+// later updates it needs are brought in too.
+function versionAt (updates, at) {
+  const doc = new Y.Doc()
+  const apply = (u) => { try { Y.applyUpdate(doc, b4a.from(u.data, 'base64')) } catch {} }
+  const rest = []
+  for (const u of updates) {
+    if (u.at <= at) apply(u)
+    else rest.push(u)
+  }
+  while (doc.store.pendingStructs && rest.length) {
+    const missing = [...doc.store.pendingStructs.missing]
+    const i = rest.findIndex((u) => {
+      let meta
+      try { meta = Y.parseUpdateMeta(b4a.from(u.data, 'base64')) } catch { return false }
+      return missing.some(([client, clock]) => meta.from.has(client) && meta.from.get(client) <= clock && clock < meta.to.get(client))
+    })
+    if (i === -1) break
+    apply(rest.splice(i, 1)[0])
+  }
+  return doc
 }
 
 // A shared note's note base, when it is open on this device.
@@ -443,11 +472,7 @@ const methods = {
   'note:version': async ({ id, at }, ctx) => {
     if (!wire.isId(id) || typeof at !== 'number') throw new Error('bad version')
     const { base } = await notebook(ctx)
-    const doc = new Y.Doc()
-    for (const u of await timedUpdates(ctx, base.view, id)) {
-      if (u.at > at) break
-      try { Y.applyUpdate(doc, b4a.from(u.data, 'base64')) } catch {}
-    }
+    const doc = versionAt(await timedUpdates(ctx, base.view, id), at)
     return { state: b4a.toString(Y.encodeStateAsUpdate(doc), 'base64') }
   },
 
@@ -538,4 +563,4 @@ async function useNotebook (ctx, groupId, { keepOld = false, since = Date.now() 
 
 module.exports = methods
 module.exports.own = { notebookId, notebookSince, hasNotes, useNotebook, notebook, append, noteDoc, purge }
-module.exports._internal = { blocks, links, summary, versionTimes, TRASH_DAYS }
+module.exports._internal = { blocks, links, summary, versionTimes, versionAt, TRASH_DAYS }
