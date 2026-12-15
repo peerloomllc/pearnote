@@ -42,6 +42,11 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   in `src/notes.js` rebuild earlier versions from the timed `y/` rows, one
   per editing session (5 minutes apart); restoring is an ordinary edit made
   by the editor, so Undo reverses it. No data change.
+- Backups: `plugins/with-android-backup-exclusion.js` keeps `files/pearnote`
+  out of Google's cloud backup (device-to-device transfer still allowed) and
+  `modules/backup-exclusion` marks `<Documents>/pearnote` excluded from iCloud
+  Backup on every start (from PearCare). The recovery phrase is in the
+  keystore, this device only.
 - `src/ui/Onboarding.jsx` - first run: welcome, a three-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.
