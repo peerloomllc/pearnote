@@ -180,6 +180,32 @@ in `scripts/.env`, and it needs `scripts/ios-appstore.sh` (not written yet).
 `--check-versions` shows what each place has published; `--help` lists the
 flags.
 
+## Store screenshots and text
+
+Store screenshot mode (`src/ui/screenshot.js`) runs the UI on made-up notes
+with a frozen clock and the light theme, opening one of six scenes. The
+phone shell turns it on when its documents folder holds `screenshot-scene`
+(only the capture scripts write it; no worklet starts). The garden plan
+picture is drawn from `design/screenshots/garden-plan.svg`.
+
+- `scripts/android-screenshots.sh [serial]`: debug build on an emulator
+  (Pixel_8a), demo status bar, `metadata/android/screenshots/<avd>/light/`
+  plus 2:1 copies for Play in `<avd>_Play/`.
+- `scripts/ios-screenshots.sh`: `scripts/ios-sim.sh` then each scene on the
+  PearCare-iOS27 Simulator (iPhone 17 Pro Max) into
+  `metadata/ios/screenshots/iPhone-17-Pro-Max/`. Erase the Simulator after
+  (rule 20).
+- `node scripts/desktop-screenshots.js [scenes]`: the desktop app at
+  1440 x 900 (scenes 2, 3 and 5 by default) into
+  `metadata/desktop/screenshots/`; a window opens while it runs.
+- `node scripts/feature-graphic.mjs`: Play's 1024 x 500 banner from the
+  first Android scene.
+
+Store text: `metadata/listing-play.md`, `metadata/listing-appstore.md`,
+`metadata/ios/app-info/` and `metadata/ios/version/default/` (the release
+script uploads these two) and `metadata/ios/review_notes.txt`. Zapstore's
+pictures are `metadata/zapstore/*.webp`, 720 wide, from the Android scenes.
+
 ## Branch strategy
 
 Feature branches, merged through a GitHub PR.

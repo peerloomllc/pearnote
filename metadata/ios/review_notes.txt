@@ -1,0 +1,22 @@
+PURPOSE AND AUDIENCE
+PearNote is a notes app for anyone who wants quick notes on their phone and computer without an account or a cloud service. A person writes notes with checklists, tags, pictures and links between notes, finds them with search, and can link their own devices so the notes are the same on each. They can also share one note with another person to read or edit.
+
+HOW TO USE IT
+No login, credentials or sample files are needed.
+1. Open the app. The welcome and a short tour can be skipped; the name asked for at the end is optional.
+2. Tap + to write a note. The first line is the title. Try a checklist from the toolbar, or type [[ to link to another note.
+3. Back on the list, search, pin a note or give it a tag.
+4. Menu > Settings > Your devices links a second device with a code or QR code. This needs a second device running PearNote; the two then connect directly.
+5. A note's menu (three dots) > Share with someone makes a single-use invite link. Opening it needs a second device running PearNote.
+
+EXTERNAL SERVICES
+PearNote uses no accounts, analytics, ads, AI, payment or data-provider services. Notes are stored on the device. For the optional linking and sharing features, devices find each other through the public Hyperswarm/HyperDHT peer-to-peer network (open source, by Holepunch) and connect directly, end-to-end encrypted. If a direct connection is blocked, a PeerLoom relay forwards the still-encrypted traffic and cannot read it; the user can turn this off with Settings > Connection > Connect anywhere. A user can also choose to pair their own PeerLoom Seeder for backup; it stores only encrypted data and is off unless the user sets one up.
+
+LOCAL NETWORK
+PearNote asks for Local Network access so two of the person's own devices on the same Wi-Fi can find each other and sync directly.
+
+REGIONS
+PearNote works the same in every region. There are no regional differences in features or content.
+
+PRICE
+PearNote is free: no in-app purchases, no ads and no donation options on iOS.
