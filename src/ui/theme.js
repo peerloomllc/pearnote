@@ -51,7 +51,7 @@ button:active{transform:scale(0.97)}
 .split .app{height:100%}
 .pane-list{position:relative;width:340px;flex:none;border-right:1px solid var(--color-divider)}
 .pane-list .fab{position:absolute}
-.pane-list .card[aria-current]{background:var(--color-surface-elevated)}
+.pane-list .card[aria-current],.sheet .card[aria-current]{background:var(--color-surface-elevated)}
 .pane-main{flex:1;min-width:0}
 .pane-main .scroll>*{max-width:760px;margin-left:auto;margin-right:auto}
 .pane-empty{margin:auto}

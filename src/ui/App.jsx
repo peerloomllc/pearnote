@@ -387,23 +387,36 @@ function Connection () {
 }
 
 // Pick a note to link to (wire protocol §5).
-// quick: the Ctrl+O switcher, typed into straight away; Enter takes the first
-// note found for what was typed, waiting for that search if it is not back yet.
+// quick: typed into straight away (Ctrl+O, and [[ on a computer); the arrow
+// keys move through the notes found, Enter takes the marked one, waiting for
+// the search for what was typed if it is not back yet, and Escape closes.
 function LinkPicker ({ id, onPick, onClose, title = 'Link to a note', quick = false }) {
   const [q, setQ] = useState('')
   const [enter, setEnter] = useState(false)
+  const [sel, setSel] = useState(0)
   const { notes, q: shownQ } = useNotes({ trash: false, tag: null, q })
   const list = (notes || []).filter((n) => n.id !== id)
   const ready = !!notes && shownQ === q
-  useEffect(() => { if (enter && ready) { setEnter(false); if (list[0]) onPick(list[0].id) } }, [enter, ready, list[0] && list[0].id])
+  const marked = list[Math.min(sel, list.length - 1)]
+  useEffect(() => setSel(0), [q])
+  useEffect(() => { if (enter && ready) { setEnter(false); if (marked) onPick(marked.id) } }, [enter, ready, marked && marked.id])
+  useEffect(() => { if (quick) document.querySelector('.sheet .card[aria-current]')?.scrollIntoView({ block: 'nearest' }) }, [sel])
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter') setEnter(true)
+    else if (e.key === 'Escape') { e.preventDefault(); onClose() }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      setSel((i) => Math.max(0, Math.min(list.length - 1, Math.min(i, list.length - 1) + (e.key === 'ArrowDown' ? 1 : -1))))
+    }
+  }
   return (
     <Sheet title={title} onClose={onClose}>
       <label className='search'>
         <MagnifyingGlass size={20} />
-        <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' autoFocus={quick} onKeyDown={quick ? (e) => { if (e.key === 'Enter') setEnter(true) } : undefined} />
+        <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' autoFocus={quick} onKeyDown={quick ? onKeyDown : undefined} />
       </label>
       {notes && !list.length && <p className='empty' style={{ padding: 16 }}>{q ? 'No notes match.' : 'No other notes yet.'}</p>}
-      {list.map((n) => <button key={n.id} className='card' onClick={() => onPick(n.id)}><div className='card-title'>{n.title || 'Untitled'}</div></button>)}
+      {list.map((n) => <button key={n.id} className='card' aria-current={quick && n === marked ? 'true' : undefined} onClick={() => onPick(n.id)}><div className='card-title'>{n.title || 'Untitled'}</div></button>)}
     </Sheet>
   )
 }
@@ -475,7 +488,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
           {mentions.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
         </div>
       )} />}
-      {linkAt && <LinkPicker id={id} onClose={() => setLinkAt(null)} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
+      {linkAt && <LinkPicker id={id} quick={isDesktop()} onClose={() => { const r = linkAt; setLinkAt(null); if (isDesktop()) editorRef.current?.editor?.commands.focus(r.to) }} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
       {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} alone={meta.alone} onClose={() => setSheet(null)} onShared={loadMeta} onLeft={() => { setSheet(null); onClose() }} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
       {sheet === 'outline' && <OutlineSheet editorRef={editorRef} onClose={() => setSheet(null)} />}
