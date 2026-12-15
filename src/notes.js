@@ -26,7 +26,7 @@ function newId () {
 const states = new WeakMap()
 function stateFor (ctx) {
   let s = states.get(ctx.engine)
-  if (!s) { s = { creating: null, docs: new Map(), dirty: new Set(), saveTimer: null }; states.set(ctx.engine, s) }
+  if (!s) { s = { creating: null, docs: new Map(), dirty: new Set(), stale: new Set(), listSeen: null, saveTimer: null }; states.set(ctx.engine, s) }
   return s
 }
 
@@ -162,6 +162,7 @@ function scheduleSave (ctx, s, id, entry) {
 // merging an update twice changes nothing.
 async function noteDoc (ctx, view, id) {
   const s = stateFor(ctx)
+  s.stale.delete(id)
   let entry = s.docs.get(id)
   if (!entry) {
     entry = { doc: new Y.Doc(), marks: {}, baseMarks: {}, updated: 0, sum: null }
@@ -196,6 +197,38 @@ async function noteDoc (ctx, view, id) {
   }
   if (!entry.sum || !entry.sum.links || !entry.sum.pics) entry.sum = summary(entry.doc)
   return entry
+}
+
+// Notes with notebook rows added since the last list, or null when that
+// cannot be told (the first list, another notebook, a failed read). Autobase
+// truncates the view when it reorders, so the diff starts from the lowest
+// length the view was cut back to since then; every cut is counted and must
+// match the change in the core's fork, or every note is read again.
+const cuts = new WeakMap()
+async function changedNotes (s, view) {
+  const core = view.core
+  let log = cuts.get(core)
+  if (!log) {
+    log = { start: 0, tos: [] }
+    core.on('truncate', (to) => log.tos.push(to))
+    cuts.set(core, log)
+  }
+  const seen = s.listSeen
+  const since = log.tos
+  const now = { view, version: view.version, fork: core.fork, cut: log.start + since.length }
+  s.listSeen = now
+  log.start = now.cut
+  log.tos = []
+  if (!seen || seen.view !== view || seen.cut !== now.cut - since.length || now.fork - seen.fork !== since.length) return null
+  const from = Math.min(seen.version, ...since)
+  if (from > now.version) return null
+  const ids = new Set()
+  try {
+    for await (const d of view.createDiffStream(from, wire.range('y/'))) {
+      ids.add((d.left || d.right).key.slice(2).split('/')[0])
+    }
+  } catch { return null }
+  return ids
 }
 
 // Version history: a note's saved updates with the time each was made,
@@ -374,13 +407,21 @@ const methods = {
       if (!tagRows.has(id)) tagRows.set(id, [])
       tagRows.get(id).push(t)
     }
-    for (const e of await rows(base.view, 'note/')) {
+    // Only notes with new rows are read again (each read is about 1 ms).
+    const s = stateFor(ctx)
+    const noteRows = await rows(base.view, 'note/')
+    const changed = await changedNotes(s, base.view)
+    for (const e of changed ? [] : noteRows) s.stale.add(e.key.slice('note/'.length))
+    for (const id of changed || []) s.stale.add(id)
+    for (const e of noteRows) {
       const id = e.key.slice('note/'.length)
       const trashed = trashRows.get(id)
       if (!!trashed !== !!trash) continue
       const tags = tagRows.get(id) || []
       if (tag && !tags.includes(tag)) continue
-      const entry = await noteDoc(ctx, base.view, id)
+      const cached = s.docs.get(id)
+      const fresh = cached && cached.sum && cached.sum.links && cached.sum.pics && !s.stale.has(id) && !sharedRows.has(id)
+      const entry = fresh ? cached : await noteDoc(ctx, base.view, id)
       const nb = await noteBase(ctx, base.view, id)
       if (nb) await replay(ctx, id, entry, nb).catch(() => {})
       const sum = entry.sum
