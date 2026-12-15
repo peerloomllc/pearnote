@@ -3,6 +3,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
+import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
 import Editor, { toB64, fromB64, baseExtensions } from './Editor.jsx'
@@ -127,7 +128,7 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   )
 }
 
-function ListMenu ({ onToday, onTemplates, onTrash, onTags, onJoin, onSettings, onAbout, onClose }) {
+function ListMenu ({ onToday, onTemplates, onTrash, onTags, onJoin, onSettings, onAbout, onClose, nudge }) {
   return (
     <Sheet title='PearNote' onClose={onClose}>
       <button className='menu-item' onClick={onToday}><CalendarBlank size={22} /> Today's note</button>
@@ -135,7 +136,7 @@ function ListMenu ({ onToday, onTemplates, onTrash, onTags, onJoin, onSettings, 
       <button className='menu-item' onClick={onTags}><Tag size={22} /> Tags</button>
       <button className='menu-item' onClick={onTrash}><Trash size={22} /> Trash</button>
       <button className='menu-item' onClick={onJoin}><Link size={22} /> Open a shared note</button>
-      <button className='menu-item' onClick={onSettings}><Gear size={22} /> Settings</button>
+      <button className='menu-item' onClick={onSettings}><Gear size={22} /> Settings{nudge && <span className='nudge-dot' aria-label='Write down your recovery phrase' />}</button>
       <button className='menu-item' onClick={onAbout}><Info size={22} /> About</button>
     </Sheet>
   )
@@ -215,7 +216,8 @@ function SettingsScreen ({ onBack, onDevices }) {
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         <ProfileSection onNotice={setNotice} />
         <div className='section'>Devices and sync</div>
-        {row(<Devices size={22} />, 'Your devices', onDevices)}
+        {row(<Devices size={22} />, <>Your devices{!phraseShown() && <span className='nudge-dot' style={{ display: 'inline-block', marginLeft: 8 }} aria-hidden='true' />}</>, onDevices)}
+        {!phraseShown() && <p className='muted tight' style={{ margin: '0 16px 8px' }}>Write down your recovery phrase, so you can get your notes back if you lose this device.</p>}
         {row(<Globe size={22} />, 'Connection', () => setSheet('connection'))}
         {isDesktop() && row(<Desktop size={22} />, 'This computer', () => setSheet('computer'))}
         <div className='section'>Your notes</div>
@@ -275,6 +277,8 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, tras
   const [notice, setNotice] = useState(null)
   const { tags, reload: reloadTags } = useTags()
   const { notes, error, reload } = useNotes({ trash: false, tag, q })
+  // Once there is a note to lose (src/ui/phraseNudge.js).
+  const nudge = !phraseShown() && !!notes && notes.length > 0
   const [restored, setRestored] = useState(false)
   useEffect(() => { call('notebook:status').then((r) => { if (r && r.removed) setNotice('This device was removed from your notebook. It keeps the notes it had but gets no new changes.') }).catch(() => {}) }, [])
   // Checked again whenever the notes reload: a restore from a seeder happens
@@ -284,7 +288,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, tras
     <div className='app'>
       <div className='bar'>
         <h1>Notes</h1>
-        <button className='icon-btn' aria-label='Menu' onClick={() => setMenu('main')}><DotsThreeVertical size={24} weight='bold' /></button>
+        <button className='icon-btn' aria-label='Menu' onClick={() => setMenu('main')}><DotsThreeVertical size={24} weight='bold' />{nudge && <span className='nudge-dot' aria-hidden='true' />}</button>
       </div>
       <div className='scroll'>
         <label className='search'>
@@ -322,7 +326,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, tras
         ))}
       </div>
       <button className='fab' aria-label='New note' onClick={onNew}><Plus size={26} weight='bold' /></button>
-      {menu === 'main' && <ListMenu onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
+      {menu === 'main' && <ListMenu nudge={nudge} onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
       {menu === 'templates' && <TemplatesSheet tags={tags} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}

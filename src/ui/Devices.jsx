@@ -8,6 +8,7 @@ import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash, PencilSimple } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
+import { phraseShown, markPhraseShown } from './phraseNudge.js'
 import { useBackClose } from './backStack.js'
 
 export function QrImage ({ text, size = 220 }) {
@@ -134,7 +135,7 @@ export function LinkThis ({ onClose, onLinked }) {
   const restore = async () => {
     setBusy(true)
     setError(null)
-    try { await call('device:restore', { words }); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try { await call('device:restore', { words }); markPhraseShown(); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   if (scan) return <Scanner onClose={() => setScan(false)} onDecode={link} />
   if (words !== null) {
@@ -201,7 +202,7 @@ function RemoveDevice ({ device, onClose, onRemoved }) {
 function Phrase ({ onClose }) {
   const [words, setWords] = useState(null)
   const [error, setError] = useState(null)
-  const show = () => call('device:phrase').then((r) => setWords(r.words)).catch((e) => setError(e.message))
+  const show = () => call('device:phrase').then((r) => { setWords(r.words); markPhraseShown() }).catch((e) => setError(e.message))
   return (
     <Sheet title='Recovery phrase' onClose={onClose}>
       <p className='muted tight'>These 12 words are who you are in PearNote. Write them down and keep them somewhere safe. Anyone with them can read your notes.</p>
@@ -270,7 +271,7 @@ export default function DevicesScreen ({ onBack, onLinked }) {
           <button className='btn' onClick={() => setSheet('show')}><QrCode size={20} /> Link another</button>
           <button className='btn secondary' onClick={() => setSheet('scan')}><Camera size={20} /> Link this one</button>
         </div>
-        <button className='menu-item' style={{ marginTop: 16 }} onClick={() => setSheet('phrase')}><Key size={22} /> Recovery phrase</button>
+        <button className='menu-item' style={{ marginTop: 16 }} onClick={() => setSheet('phrase')}><Key size={22} /> Recovery phrase{!phraseShown() && <span className='nudge-dot' aria-label='Write down your recovery phrase' />}</button>
       </div>
       {sheet === 'show' && <ShowCode count={list ? list.filter((d) => !d.self).length : 0} onClose={(linked) => { setSheet(null); if (linked) setNotice('Linked. Your notes are now on both devices.'); load() }} />}
       {sheet === 'scan' && <LinkThis onClose={() => setSheet(null)} onLinked={() => { setSheet(null); onLinked() }} />}
