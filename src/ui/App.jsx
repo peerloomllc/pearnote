@@ -240,26 +240,34 @@ function SettingsScreen ({ onBack, onDevices }) {
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }
 
 // Opens today's note, making it first if there is none.
+// A new note with this content. The content is ready before the note is
+// made, and a note whose content could not be saved is removed again, so a
+// failure leaves no empty note behind.
+async function newNoteWith (data) {
+  const { id } = await call('note:create')
+  try { await call('note:update', { id, data }) } catch (e) { await call('note:purge', { id }).catch(() => {}); throw e }
+  return id
+}
+
 async function openToday (onOpen) {
   const title = today()
   const found = (await call('note:list')).find((n) => n.title === title)
   if (found) return onOpen(found.id)
-  const { id } = await call('note:create')
-  await call('note:update', { id, data: toB64(noteState('# ' + title + '\n', '')) })
-  onOpen(id)
+  onOpen(await newNoteWith(toB64(noteState('# ' + title + '\n', ''))))
 }
 
 // Templates are notes tagged Template. Picking one makes a new note with a
 // copy of its content (not its tags) and opens it.
-function TemplatesSheet ({ tags, onClose, onOpen }) {
+function TemplatesSheet ({ tags, onClose, onOpen, onError }) {
   const tag = tags.find((t) => t.name.trim().toLowerCase() === 'template')
   const [list, setList] = useState(tag ? null : [])
   useEffect(() => { if (tag) call('note:list', { tag: tag.id }).then(setList).catch(() => setList([])) }, [tag && tag.id])
+  // The copy's pictures go under the notebook, where a new note lives.
   const use = async (from) => {
-    const { state } = await call('note:open', { id: from })
-    const { id } = await call('note:create')
-    if (state) await call('note:update', { id, data: toB64(copyState((await call('picture:rehome', { note: id, state })).state)) })
-    onOpen(id)
+    try {
+      const { state } = await call('note:open', { id: from })
+      onOpen(await newNoteWith(toB64(copyState((await call('picture:rehome', { note: null, state })).state))))
+    } catch (e) { onError('Could not copy the template. ' + e.message) }
   }
   return (
     <Sheet title='New from template' onClose={onClose}>
@@ -328,7 +336,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, tras
       <button className='fab' aria-label='New note' onClick={onNew}><Plus size={26} weight='bold' /></button>
       {menu === 'main' && <ListMenu nudge={nudge} onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
-      {menu === 'templates' && <TemplatesSheet tags={tags} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} />}
+      {menu === 'templates' && <TemplatesSheet tags={tags} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} onError={(m) => { setMenu(null); setNotice(m) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
     </div>
   )

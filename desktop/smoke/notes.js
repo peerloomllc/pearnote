@@ -78,6 +78,18 @@ module.exports = async function notes (t) {
   await click('Template')
   await waitFor('only the template tagged', count('Meeting') + ' === 1')
   await click('All')
+  // A copy whose content cannot be saved leaves no empty note and says so.
+  // Every { ok: true } reply is answered with an error for this one copy.
+  await js("(() => { const r = window.__pearResponse; window.__smokeResponse = r; window.__pearResponse = (m) => r(m.result && m.result.ok === true ? { id: m.id, error: 'disk full' } : m); return true })()")
+  const notes = await js("document.querySelectorAll('.pane-list .card').length")
+  await click('Menu')
+  await click('New from template')
+  await click('Meeting')
+  await waitFor('the copy failed', "!!document.querySelector('.notice') && document.querySelector('.notice').textContent.includes('Could not copy the template. disk full')")
+  await js("{ window.__pearResponse = window.__smokeResponse; true }")
+  await t.sleep(500)
+  if (await js("document.querySelectorAll('.pane-list .card').length") !== notes) throw new Error('a failed copy left a note')
+  await click('Could not copy the template. disk full')
   step('new from template')
 
   // Version history opens; one editing session has no earlier version yet.
