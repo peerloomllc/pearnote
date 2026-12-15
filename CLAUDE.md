@@ -163,6 +163,23 @@ plain text there, since another computer's keystore could not read it.
   built, signed and notarized on the Mac Mini over SSH
   (`scripts/build-desktop-mac.sh`), checked there.
 
+## Releasing
+
+`./scripts/release.sh` on main, ported from PearOffice's (the suite's steps in
+`/home/tim/peerloomllc/RELEASE-PIPELINE.md`, checked by
+`../check-release-pipeline.sh pearnote`; settings in `scripts/app.conf`,
+secrets in `scripts/.env`, helpers from `../peerloom-release`). The first
+release is the version in `package.json` (1.0.0); later ones count up from
+the latest `vX.Y.Z` tag. `scripts/release/bump.js` sets the version in
+`package.json`, `desktop/package.json`, both lock files and `app.json`
+(Android `versionCode` = major * 1000000 + minor * 1000 + patch, iOS
+`buildNumber` + 1). `scripts/build-android-release.sh` builds the arm64 APK
+and app bundle into `dist/android/` and refuses one not signed with the
+PearNote key. The App Store step stays "not configured" until `ASC_APP_ID` is
+in `scripts/.env`, and it needs `scripts/ios-appstore.sh` (not written yet).
+`--check-versions` shows what each place has published; `--help` lists the
+flags.
+
 ## Branch strategy
 
 Feature branches, merged through a GitHub PR.
