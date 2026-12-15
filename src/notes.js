@@ -333,11 +333,23 @@ const methods = {
     const readOnly = !base.writable && !!(await ctx.localDb.get('restore:readonly').catch(() => null))?.value
     const query = String(q || '').trim().toLowerCase()
     const out = []
+    // One read each of trash, pins, shared and tags, rather than four per note.
+    const byNote = async (prefix) => new Map((await rows(base.view, prefix)).map((r) => [r.key.slice(prefix.length), r.value]))
+    const trashRows = await byNote('trash/')
+    const pinRows = await byNote('pin/')
+    const sharedRows = await byNote('shared/')
+    const tagRows = new Map()
+    for (const r of await rows(base.view, 'tagged/')) {
+      if (!r.value.on) continue
+      const [id, t] = r.key.slice('tagged/'.length).split('/')
+      if (!tagRows.has(id)) tagRows.set(id, [])
+      tagRows.get(id).push(t)
+    }
     for (const e of await rows(base.view, 'note/')) {
       const id = e.key.slice('note/'.length)
-      const trashed = (await base.view.get('trash/' + id))?.value
+      const trashed = trashRows.get(id)
       if (!!trashed !== !!trash) continue
-      const tags = await tagsOf(base.view, id)
+      const tags = tagRows.get(id) || []
       if (tag && !tags.includes(tag)) continue
       const entry = await noteDoc(ctx, base.view, id)
       const nb = await noteBase(ctx, base.view, id)
@@ -346,8 +358,8 @@ const methods = {
       if (nb) pictures.fetchAll(ctx, nb.row.baseId, sum.pics)
       else pics.push(...sum.pics)
       if (query && !sum.text.toLowerCase().includes(query)) continue
-      const pinned = !!(await base.view.get('pin/' + id))?.value?.on
-      const shared = (await base.view.get('shared/' + id))?.value
+      const pinned = !!pinRows.get(id)?.on
+      const shared = sharedRows.get(id)
       // A note you shared that nobody else is in now (you stopped sharing).
       let alone = false
       if (shared && shared.role === 'owner' && nb) {
