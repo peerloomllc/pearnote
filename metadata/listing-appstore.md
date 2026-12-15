@@ -7,10 +7,10 @@
 ## Name (30 char max)
 
 ```
-PearNote
+PearNote: Private Notes
 ```
 
-If "PearNote" is taken on the App Store, use "PearNote: Private Notes" (23 chars) and change `metadata/ios/app-info/en-US.json` to match. The icon on the phone still says PearNote.
+"PearNote" is taken on the App Store, so the record (app id 6847651915, created 2026-12-15) uses this name. The icon on the phone still says PearNote.
 
 ## Subtitle (30 char max)
 
