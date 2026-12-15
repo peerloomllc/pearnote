@@ -304,6 +304,10 @@ test('removing someone moves the note: the others carry on, they get nothing new
 
 test('stopping sharing leaves the note with the owner alone', { timeout: 180000 }, async (t) => {
   const { ds: [a, b], id } = await sharedWith(t, ['viewer'])
+  await edit(a, id, ['People', 'while shared'])
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const shared = Date.now()
+  await new Promise((resolve) => setTimeout(resolve, 20))
   await a.call('note:stopSharing', { id })
   const mine = (await a.call('note:list')).find((n) => n.id === id)
   assert.equal(mine.shared, 'owner')
@@ -311,6 +315,11 @@ test('stopping sharing leaves the note with the owner alone', { timeout: 180000 
   assert.equal(await waitFor(async () => (await roleOf(b, id)) === 'removed'), true)
   await edit(a, id, ['People', 'mine again'])
   assert.equal((await titleOf(a, id) || '').includes('mine again'), true)
+  // Version history still has the edit made in the note base before the move.
+  const { state } = await a.call('note:version', { id, at: shared })
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, Buffer.from(state, 'base64'))
+  assert.match(notes._internal.summary(doc).text, /while shared/)
 })
 
 test('an editor and a viewer leave and the owner sees them go', { timeout: 240000 }, async (t) => {

@@ -235,6 +235,30 @@ test('version history: editing sessions, newest first, not the current one', () 
   assert.deepEqual(notes._internal.versionTimes([at(0), at(MIN)]), [])
 })
 
+test('version history: an edit stamped early by a slow clock keeps the text it was made on', () => {
+  // A's clock is ahead: it stamps its edit at 30 min. B's is right: it adds
+  // to A's text at 10 min, so B's edit sorts first but needs A's.
+  const a = new Y.Doc()
+  a.clientID = 1
+  a.getText('t').insert(0, 'from A')
+  const fromA = Y.encodeStateAsUpdate(a)
+  const b = new Y.Doc()
+  b.clientID = 2
+  Y.applyUpdate(b, fromA)
+  const before = Y.encodeStateVector(b)
+  b.getText('t').insert(6, ' and B')
+  const fromB = Y.encodeStateAsUpdate(b, before)
+  const later = new Y.Doc()
+  later.clientID = 3
+  later.getText('x').insert(0, 'unrelated')
+  const MIN = 60 * 1000
+  const u = (at, bytes) => ({ at, data: Buffer.from(bytes).toString('base64') })
+  const updates = [u(10 * MIN, fromB), u(30 * MIN, fromA), u(40 * MIN, Y.encodeStateAsUpdate(later))]
+  const doc = notes._internal.versionAt(updates, 10 * MIN)
+  assert.equal(doc.getText('t').toString(), 'from A and B')
+  assert.equal(doc.getText('x').toString(), '', 'updates it does not need stay out')
+})
+
 test('version history: the note as it was at a given time', async (t) => {
   const { call } = await setup(t)
   const { id } = await call('note:create')
