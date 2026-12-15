@@ -1,0 +1,44 @@
+repository: https://github.com/peerloomllc/pearnote
+
+name: PearNote
+summary: Quick, private notes on your phone and computer - no account, no cloud copy, no ads
+description: |
+  PearNote is a private notes app for your phone and computer. Open it, type,
+  close it. Your notes stay on your own devices, with no account and no
+  cloud copy.
+
+  Link your phone, tablet and computer and your notes stay the same on all of
+  them. Share a single note with someone to read or edit, only when you want to.
+
+  Features:
+  - The first line is the title, so a new note is one tap away
+  - Checklists, headings, lists, highlights and Markdown shortcuts
+  - Search every note as you type, pins and coloured tags
+  - Pictures in notes, and [[links]] between notes with Linked from
+  - Today's note, templates and version history
+  - Link your own devices; 12 words bring your notes back
+  - Share one note by link, to read or to edit
+  - Export to Markdown, import from Markdown, Obsidian, Joplin or Bear
+  - End-to-end encrypted peer-to-peer sync; no account, no ads, no tracking
+
+tags:
+  - notes
+  - productivity
+  - markdown
+  - privacy
+  - p2p
+  - nostr
+
+license: MIT
+website: https://peerloomllc.com/pearnote/
+
+images:
+  - metadata/zapstore/01-scene-1.webp
+  - metadata/zapstore/02-scene-2.webp
+  - metadata/zapstore/03-scene-3.webp
+  - metadata/zapstore/04-scene-4.webp
+  - metadata/zapstore/05-scene-5.webp
+  - metadata/zapstore/06-scene-6.webp
+
+metadata_sources:
+  - github
