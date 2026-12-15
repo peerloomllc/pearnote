@@ -35,6 +35,9 @@ button:active{transform:scale(0.97)}
 .bar h1{flex:1;font-size:28px;font-weight:700;letter-spacing:-0.4px;margin:0 8px}
 .icon-btn{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;border-radius:22px;background:transparent;color:var(--color-text-primary)}
 .icon-btn.on{background:var(--color-primary-tint);color:var(--color-primary)}
+.nudge-dot{flex:none;width:8px;height:8px;border-radius:4px;background:var(--color-primary)}
+.icon-btn .nudge-dot{position:absolute;top:8px;right:8px}
+.icon-btn{position:relative}
 .scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 calc(var(--pear-safe-right) + 12px) calc(var(--pear-safe-bottom) + 96px) calc(var(--pear-safe-left) + 12px)}
 .search{display:flex;align-items:center;gap:10px;margin:4px 8px 12px;padding:0 14px;height:46px;border-radius:10px;background:var(--color-surface-elevated);color:var(--color-text-secondary)}
 .search input{flex:1;border:0;background:transparent;color:var(--color-text-primary);font:inherit;outline:none}
