@@ -12,6 +12,8 @@ Part of the [PeerLoom](https://peerloomllc.com) suite of account-free, peer-to-p
 
 Coming soon for Android, iOS, Windows, macOS and Linux. Releases will appear on [GitHub Releases](../../releases).
 
+The Windows installer is not code-signed, so Windows shows "Windows protected your PC" the first time you run it. Click **More info**, then **Run anyway**.
+
 ---
 
 ## Features
