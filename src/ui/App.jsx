@@ -409,18 +409,30 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   const { tags, reload: reloadTags } = useTags()
   const editorRef = useRef(null)
   useEffect(() => { call('note:open', { id }).then((r) => { setEditable(r.editable !== false); setState(r.state) }).catch((e) => setError(e.message)) }, [id])
-  const loadMeta = useCallback(() => { call('note:list').then((all) => setMeta(all.find((n) => n.id === id) || null)).catch(() => {}) }, [id])
-  useEffect(() => { loadMeta(); return on('group:updated', loadMeta) }, [loadMeta])
+  // Linked from and Mentioned in read every note, so they are asked for only
+  // when another note changed, was added or went, or this one's title changed;
+  // typing in this note alone does not ask again.
+  const seen = useRef(null)
+  const loadMeta = useCallback(() => {
+    call('note:list').then((all) => {
+      const me = all.find((n) => n.id === id) || null
+      setMeta(me)
+      const key = (me ? me.title : '') + '|' + all.filter((n) => n.id !== id).map((n) => n.id + '@' + n.rev).sort().join(',')
+      if (key === seen.current) return
+      seen.current = key
+      loadBacklinks()
+      loadMentions()
+    }).catch(() => {})
+  }, [id])
+  useEffect(() => { seen.current = null; loadMeta(); return on('group:updated', loadMeta) }, [loadMeta])
 
   const [linkAt, setLinkAt] = useState(null)
   const [notice, setNotice] = useState(null)
   const [backlinks, setBacklinks] = useState([])
   const loadBacklinks = useCallback(() => { call('note:backlinks', { id }).then(setBacklinks).catch(() => {}) }, [id])
-  useEffect(() => { loadBacklinks(); return on('group:updated', loadBacklinks) }, [loadBacklinks])
   // Notes that name this one without linking it.
   const [mentions, setMentions] = useState([])
   const loadMentions = useCallback(() => { call('note:mentions', { id }).then(setMentions).catch(() => {}) }, [id])
-  useEffect(() => { loadMentions(); return on('group:updated', loadMentions) }, [loadMentions])
   const open = (to) => { editorRef.current?.flush(); onOpen(to) }
   useEffect(() => { setOpener(open); return () => setOpener(null) }, [id])
 

@@ -124,6 +124,16 @@ function applyRows (entry, id, list, prefix, marks) {
     if (e.value.at > entry.updated) entry.updated = e.value.at
   }
 }
+// Changes whenever a note gets a new saved edit, whatever its clock says, so
+// the UI can tell which notes changed (Linked from and Mentioned in are only
+// asked for again then).
+function rev (entry) {
+  let n = 0
+  for (const v of Object.values(entry.marks)) n += v
+  for (const v of Object.values(entry.baseMarks)) n += v
+  return n + ':' + (entry.baseId || '')
+}
+
 // Each device keeps a copy of every note in its localDb (never synced):
 // the note's state, the marks it covers and its summary, so opening the app
 // reads only edits made since (wire protocol §2, local snapshot).
@@ -345,7 +355,7 @@ const methods = {
         for await (const m of nb.base.view.createReadStream({ ...wire.range('member/'), limit: 2 })) if (m) n++
         alone = n < 2
       }
-      out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), pinned, tags, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone, ...(readOnly ? { readOnly } : {}) })
+      out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), rev: rev(entry), pinned, tags, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone, ...(readOnly ? { readOnly } : {}) })
     }
     out.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated))
     // Every own device keeps every picture, for offline use (wire protocol §6).

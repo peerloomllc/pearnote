@@ -267,3 +267,17 @@ test('mentions: notes naming the title as a whole word, not the note itself', as
   const short = await make(['Ox', 'x'])
   assert.equal((await call('note:mentions', { id: short })).length, 0)
 })
+
+test('a note\'s rev changes with each saved edit, and only that note\'s', async (t) => {
+  const { call } = await setup(t)
+  const { id: a } = await call('note:create')
+  const { id: b } = await call('note:create')
+  await call('note:update', { id: a, data: write(null, ['A']) })
+  await call('note:update', { id: b, data: write(null, ['B']) })
+  const revs = async () => Object.fromEntries((await call('note:list')).map((n) => [n.id, n.rev]))
+  const before = await revs()
+  await call('note:update', { id: a, data: write((await call('note:open', { id: a })).state, ['A', 'more']) })
+  const after = await revs()
+  assert.notEqual(after[a], before[a])
+  assert.equal(after[b], before[b])
+})
