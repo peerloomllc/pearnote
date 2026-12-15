@@ -18,6 +18,7 @@ import { markdownToHtml, taskify } from './markdown.js'
 import { NoteLink, setTitles } from './noteLink.js'
 import { Picture, isPicture, storePicture } from './pictures.js'
 import { Sheet } from './Devices.jsx'
+import { isDesktop } from './Desktop.jsx'
 
 const SAVE_DELAY_MS = 400
 
@@ -128,9 +129,9 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     addPictures([[new Blob([bytes], { type: r.mime }), r.mime]])
   }
 
-  // The keyboard closes while the list of notes is open, so it does not
-  // cover the list.
-  const askLink = (range) => { setTimeout(() => editor.commands.blur(), 0); onLinkPicker?.(range) }
+  // On a phone the keyboard closes while the list of notes is open, so it
+  // does not cover the list. A computer types into the list's search.
+  const askLink = (range) => { if (!isDesktop()) setTimeout(() => editor.commands.blur(), 0); onLinkPicker?.(range) }
 
   // Typing [[ asks for a note to link to. Typing / at the start of a line
   // or after a space opens the insert menu (Obsidian's slash commands).
