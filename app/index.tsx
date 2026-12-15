@@ -3,7 +3,7 @@
 // PearCare's shell to what slice 1 needs: no reminders, links or phrase yet.
 
 import { useEffect, useRef, useState } from 'react'
-import { View, Platform, StatusBar, BackHandler, Share, Appearance, Keyboard, KeyboardAvoidingView, PermissionsAndroid, Linking } from 'react-native'
+import { View, Platform, StatusBar, BackHandler, Share, Appearance, Keyboard, KeyboardAvoidingView, PermissionsAndroid, Linking, AppState, NativeModules } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Worklet } from 'react-native-bare-kit'
@@ -193,6 +193,23 @@ export default function Shell () {
   }, [])
 
   useEffect(() => { _webViewRef = webViewRef })
+
+  // GrapheneOS: Vanadium's renderer, frozen while the app is in the
+  // background, does not paint again after a resume (PearPetal, 2026-07-19).
+  // After 20 s away, end it and let onRenderProcessGone load a fresh one
+  // (plugins/with-android-webview-recovery.js; it does nothing on other
+  // WebViews). Short trips to the share sheet or a picker stay under 20 s.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !NativeModules.WebViewRecovery) return
+    let leftAt = 0
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') { if (!leftAt) leftAt = Date.now(); return }
+      const away = leftAt ? Date.now() - leftAt : 0
+      leftAt = 0
+      if (away >= 20000) NativeModules.WebViewRecovery.terminateRenderer().catch(() => {})
+    })
+    return () => sub.remove()
+  }, [])
 
   useEffect(() => {
     let cancelled = false
