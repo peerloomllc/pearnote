@@ -225,7 +225,7 @@ function SettingsScreen ({ onBack, onDevices }) {
         <button className='menu-item' onClick={doExport}><Export size={22} /> Export all notes</button>
         <button className='menu-item' onClick={doImport}><DownloadSimple size={22} /> Import Markdown notes</button>
         <div className='section'>Appearance</div>
-        <div className='btn-pair' style={{ margin: '8px 8px 0' }}>
+        <div className='btn-pair' style={{ marginTop: 8, padding: '0 8px' }}>
           {[['phone', 'Phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (
             <button key={k} className={'btn' + (theme === k ? '' : ' secondary')} onClick={() => pick(k)}>{label}</button>
           ))}
