@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+  <rect width="1200" height="800" fill="#f6f1e4"/>
+  <g stroke="#e3dccb" stroke-width="2">
+    <path d="M0 100H1200M0 200H1200M0 300H1200M0 400H1200M0 500H1200M0 600H1200M0 700H1200M100 0V800M200 0V800M300 0V800M400 0V800M500 0V800M600 0V800M700 0V800M800 0V800M900 0V800M1000 0V800M1100 0V800"/>
+  </g>
+  <rect x="60" y="60" width="1080" height="680" rx="24" fill="none" stroke="#7a6a4f" stroke-width="6" stroke-dasharray="18 12"/>
+  <g font-family="Manrope, DejaVu Sans, sans-serif" font-weight="700" font-size="40" fill="#2f3a24" text-anchor="middle">
+    <rect x="130" y="130" width="420" height="220" rx="18" fill="#a8cf86" stroke="#4f7a2c" stroke-width="5"/>
+    <text x="340" y="255">Tomatoes</text>
+    <rect x="650" y="130" width="420" height="220" rx="18" fill="#c3dea0" stroke="#4f7a2c" stroke-width="5"/>
+    <text x="860" y="255">Beans and peas</text>
+    <rect x="130" y="450" width="260" height="220" rx="18" fill="#d9e8b8" stroke="#4f7a2c" stroke-width="5"/>
+    <text x="260" y="575">Herbs</text>
+    <rect x="470" y="450" width="600" height="220" rx="18" fill="#b7d68f" stroke="#4f7a2c" stroke-width="5"/>
+    <text x="770" y="575">Squash and courgettes</text>
+  </g>
+  <circle cx="600" cy="400" r="34" fill="#f0b43c" stroke="#b07a12" stroke-width="5"/>
+</svg>

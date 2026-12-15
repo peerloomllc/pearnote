@@ -41,8 +41,11 @@ ssh "$MAC_MINI" "bash -lc '
   PATH=\"\$XCODE_PATH\" xcodebuild -workspace PearNote.xcworkspace -scheme PearNote \
     -configuration Release -sdk iphonesimulator \
     -destination \"platform=iOS Simulator,name=$SIM_NAME\" \
-    -derivedDataPath /tmp/PearNote-sim CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build 2>&1 \
-    | grep -E \"^error:|BUILD FAILED|BUILD SUCCEEDED\" || true
+    -derivedDataPath /tmp/PearNote-sim CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build \
+    > /tmp/PearNote-sim.log 2>&1 || true
+  grep -E \"^error:|BUILD FAILED|BUILD SUCCEEDED\" /tmp/PearNote-sim.log || true
+  # Never install the last good build when this one failed.
+  grep -q \"BUILD SUCCEEDED\" /tmp/PearNote-sim.log || { tail -5 /tmp/PearNote-sim.log; exit 1; }
   APP=/tmp/PearNote-sim/Build/Products/Release-iphonesimulator/PearNote.app
   test -d \$APP
   xcrun simctl boot \"$SIM_NAME\" 2>/dev/null || true

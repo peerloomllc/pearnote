@@ -152,11 +152,24 @@ function errorHtml (err: string, bg: string) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" /></head><body style="margin:0;background:${bg};color:#1f2419;font:18px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:32px 24px"><h2 style="margin:0 0 12px">PearNote could not start</h2><p>Your notes are still on this device. Close the app completely and open it again. If it keeps happening, send us the text below.</p><pre style="white-space:pre-wrap;word-break:break-word;background:#eee;border-radius:12px;padding:12px;font:13px/1.5 ui-monospace,monospace">${escapeHtml(err)}</pre></body></html>`
 }
 
-async function loadUiHtml (bg: string) {
+async function loadUiHtml (bg: string, scene: number | null = null) {
   const asset = Asset.fromModule(require('../assets/app-ui.bundle'))
   await asset.downloadAsync()
   const js = await FileSystem.readAsStringAsync(asset.localUri!, { encoding: FileSystem.EncodingType.UTF8 })
-  return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" /><style>html,body,#root{height:100%;margin:0;padding:0;background:${bg}}body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}</style><script>window.__pearPlatform=${JSON.stringify(Platform.OS)};</script></head><body><div id="root"></div><script>${js}</script></body></html>`
+  return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" /><style>html,body,#root{height:100%;margin:0;padding:0;background:${bg}}body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}</style><script>window.__pearPlatform=${JSON.stringify(Platform.OS)};${scene != null ? `window.__PEARNOTE_SCREENSHOT_SCENE=${scene};` : ''}</script></head><body><div id="root"></div><script>${js}</script></body></html>`
+}
+
+// Store screenshot mode (src/ui/screenshot.js): a file named
+// screenshot-scene in the documents folder holds a scene number. Only the
+// capture scripts write it, through `adb shell run-as` (debug builds only) or
+// `xcrun simctl` (Simulator). The UI then runs on made-up notes, and the
+// shell starts no worklet.
+async function readScreenshotScene (): Promise<number | null> {
+  try {
+    const txt = await FileSystem.readAsStringAsync(FileSystem.documentDirectory + 'screenshot-scene')
+    const n = parseInt(String(txt).trim(), 10)
+    return Number.isInteger(n) ? n : null
+  } catch { return null }
 }
 
 // Invite links to a shared note (wire protocol §9): https://peerloomllc.com/note/join#...
@@ -220,6 +233,11 @@ export default function Shell () {
     let cancelled = false
     ;(async () => {
       const bg = BG[phoneTheme()]
+      const scene = await readScreenshotScene()
+      if (scene != null) {
+        if (!cancelled) { setTheme('light'); setHtml(await loadUiHtml(BG.light, scene)) }
+        return
+      }
       try {
         const err = await startWorklet()
         const page = err ? errorHtml(err, bg) : await loadUiHtml(bg)

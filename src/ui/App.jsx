@@ -20,6 +20,7 @@ import { SeederSection } from './Seeder.jsx'
 import AboutScreen from './About.jsx'
 import FirstRun, { firstRunDone } from './Onboarding.jsx'
 import { Avatar, makeAvatar } from './Avatar.jsx'
+import { ROUTE } from './screenshot.js'
 
 const when = (ms) => {
   const d = new Date(ms)
@@ -279,7 +280,8 @@ function TemplatesSheet ({ tags, onClose, onOpen, onError }) {
 }
 
 function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, trashed, onTrashedDone }) {
-  const [q, setQ] = useState('')
+  // Store screenshot mode can start with a search typed (screenshot.js).
+  const [q, setQ] = useState(ROUTE?.q || '')
   const [tag, setTag] = useState(null)
   const [menu, setMenu] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -412,7 +414,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   const [state, setState] = useState(null)
   const [editable, setEditable] = useState(true)
   const [meta, setMeta] = useState(null)
-  const [sheet, setSheet] = useState(null)
+  const [sheet, setSheet] = useState(ROUTE?.sheet || null)
   const [error, setError] = useState(null)
   const { tags, reload: reloadTags } = useTags()
   const editorRef = useRef(null)
@@ -607,7 +609,7 @@ function useWide () {
 }
 
 export default function App () {
-  const [screen, setScreen] = useState({ name: 'list' })
+  const [screen, setScreen] = useState(ROUTE?.screen || { name: 'list' })
   // First run (Onboarding.jsx): 'welcome', 'tour' or 'name', or null once over.
   // `tour` is the tour again from About.
   const [first, setFirst] = useState(() => (firstRunDone() ? null : 'welcome'))
