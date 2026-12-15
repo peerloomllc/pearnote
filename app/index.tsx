@@ -15,6 +15,10 @@ import * as Sharing from 'expo-sharing'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import * as SecureStore from 'expo-secure-store'
+import { excludeFromBackup } from '../modules/backup-exclusion'
+
+// The worklet keeps everything under <documents>/pearnote (appId in src/bare.js).
+const APP_STORE_DIR = 'pearnote'
 
 // The recovery phrase lives in the OS keystore, as in PearCare: handed to the
 // worklet at boot, and written here when the worklet makes or receives one.
@@ -123,6 +127,11 @@ async function startWorkletOnce (): Promise<string | null> {
   })
 
   const dataDir = FileSystem.documentDirectory!.replace(/^file:\/\//, '').replace(/\/$/, '')
+  // Keep the notes out of iCloud Backup (Android does this declaratively, see
+  // plugins/with-android-backup-exclusion.js). Create the folder first so the flag
+  // is set before any data lands in it.
+  try { await FileSystem.makeDirectoryAsync(FileSystem.documentDirectory! + APP_STORE_DIR, { intermediates: true }) } catch {}
+  await excludeFromBackup(`${dataDir}/${APP_STORE_DIR}`)
   const initRes = await callRaw('init', { dataDir })
   try {
     const stored = await loadStoredMnemonic()
