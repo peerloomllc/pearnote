@@ -389,3 +389,58 @@ test('vaults: a note moves to another vault with its pin and id; its tags stay b
   await call('vault:open', { vault: 'main' })
   assert.equal((await call('note:list'))[0].snippet, 'socks and a hat')
 })
+
+test('vaults: deleting one puts its notes in the Trash, restoring brings it back, after 30 days it is closed', async (t) => {
+  const dir = tmp()
+  const { engine, call } = driver(dir)
+  await call('init', { dataDir: dir })
+  t.after(async () => { await engine.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }) })
+  const { id: work } = await call('vault:create', { name: 'Work' })
+  const a = await call('note:create')
+  await call('note:update', { id: a.id, data: write(null, ['Budget']) })
+  const b = await call('note:create')
+  await call('note:update', { id: b.id, data: write(null, ['Rota']) })
+  await assert.rejects(call('vault:delete', { vault: 'main' }), /cannot be deleted/)
+
+  await call('vault:delete', { vault: work })
+  assert.deepEqual((await call('vault:list')).map((v) => [v.id, v.current]), [['main', true]])
+  assert.equal((await call('note:list')).length, 0)
+  const [gone] = await call('vault:trash')
+  assert.equal(gone.name, 'Work')
+  assert.deepEqual(gone.notes.map((n) => n.title).sort(), ['Budget', 'Rota'])
+
+  // One note is restored into Notes; then the whole vault comes back.
+  await call('note:move', { id: a.id, vault: 'main' })
+  await call('note:restore', { id: a.id })
+  assert.deepEqual((await call('note:list')).map((n) => n.title), ['Budget'])
+  await call('vault:restore', { vault: work })
+  await call('vault:open', { vault: work })
+  assert.deepEqual((await call('note:list')).map((n) => n.title), ['Rota'])
+  assert.equal((await call('vault:trash')).length, 0)
+
+  // Deleted over 30 days ago: closed, not listed anywhere.
+  const baseId = (await call('vault:list')).find((v) => v.id === work).baseId
+  const ctx = { engine, localDb: engine.localDb, bases: engine.bases, append: engine.append }
+  await notes.own.append(ctx, { type: 'vault', vault: work, deleted: { at: Date.now() - 31 * 24 * 60 * 60 * 1000 } })
+  await call('note:list')
+  assert.equal((await call('vault:trash')).length, 0)
+  assert.deepEqual((await call('vault:list')).map((v) => v.id), ['main'])
+  assert.equal(engine.bases.has(baseId), false)
+})
+
+test('vaults: titles for links cover every vault', async (t) => {
+  const { call } = await setup(t)
+  const a = await call('note:create')
+  await call('note:update', { id: a.id, data: write(null, ['Home note']) })
+  const { id: work } = await call('vault:create', { name: 'Work' })
+  const b = await call('note:create')
+  await call('note:update', { id: b.id, data: write(null, ['Work note']) })
+  const list = await call('note:titles')
+  assert.deepEqual(list.map((n) => [n.title, n.vaultName, n.here]).sort(), [['Home note', 'Notes', false], ['Work note', 'Work', true]])
+  assert.deepEqual((await call('note:list', { vault: 'main' })).map((n) => n.title), ['Home note'])
+  const c = await call('note:create', { vault: 'main' })
+  await call('note:update', { id: c.id, data: write(null, ['Made from Work']) })
+  assert.deepEqual((await call('note:list')).map((n) => n.title), ['Work note'])
+  assert.equal((await call('note:open', { id: c.id })).vault, 'main')
+  assert.equal(work.length, 32)
+})

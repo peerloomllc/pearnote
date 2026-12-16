@@ -55,8 +55,8 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   keys stay in the notebook and `filed/` says its vault. Built so far:
   making, switching, renaming, each vault's theme, Move to vault, sharing
   from any vault, and removing a device and the seeder (`moveVaults`,
-  `carryVaults` in `src/move.js`). Deleting a vault and `Vault name:` links
-  come next (TODO.md).
+  `carryVaults` in `src/move.js`), deleting a vault (30 days in the Trash)
+  and `Vault name:` links (`note:titles`).
 - `src/ui/Onboarding.jsx` - first run: welcome, a three-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.
@@ -136,7 +136,7 @@ answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
 recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`
 (sharing a note, both invite links, People, a bad link refused), `first`
 (the first-run welcome, tour and name, and the tour again from About) and
-`vaults` (a new vault, its own notes, name and theme, switching back, Move to vault). The
+`vaults` (a new vault, its own notes, name and theme, switching back, Move to vault, a `Vault:` link, deleting and restoring a vault). The
 other parts start past first run. `--part
 notes,links` runs some. It skips on Linux without a display.
 

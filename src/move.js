@@ -265,9 +265,10 @@ async function openVault (ctx, row) {
 // `groupId`. A vault this device cannot open keeps its keys. When another
 // device already moved the same vault (both repairing an old build's move),
 // the first `vault` op stands and this copy is dropped.
+const GONE_MS = 30 * 24 * 60 * 60 * 1000 // a deleted vault past its 30 days in the Trash
 async function moveVaults (ctx, list, groupId) {
   for (const { vault, row } of list) {
-    const old = await openVault(ctx, row)
+    const old = row.deleted && Date.now() - row.deleted.at > GONE_MS ? null : await openVault(ctx, row)
     if (!old) { await ctx.append(groupId, op({ type: 'vault', vault, ...row })); continue }
     await old.update()
     const g = await ctx.createGroup({ name: 'vault' })

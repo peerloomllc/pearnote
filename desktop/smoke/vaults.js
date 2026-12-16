@@ -1,6 +1,7 @@
 // Smoke test part "vaults" (proposals/2026-12-16-vaults.md): a new vault
 // from the list's title, its own notes, switching back to Notes, and each
-// vault keeping its own name and theme, and Move to vault.
+// vault keeping its own name and theme, Move to vault, a link into another
+// vault, and deleting and restoring a vault.
 
 module.exports = async function vaults (t) {
   const { js, step, waitFor, click, type, newNote } = t
@@ -51,5 +52,36 @@ module.exports = async function vaults (t) {
   await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Notes').click()")
   await waitFor('both in Notes', `${vaultTitle} === 'Notes' && ${titles}.slice().sort().join() === 'Budget plan,Grocery list'`)
   step('move to vault')
+
+  // [[Job:Rota + Enter makes Rota in Job and links to it as "Job: Rota".
+  await t.openNote('Grocery list')
+  await js("(() => { const pm = document.querySelector('.pane-main .ProseMirror'); pm.focus(); const r = document.createRange(); r.selectNodeContents(pm); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r) })()")
+  await new Promise((r) => setTimeout(r, 200))
+  await type(' [[')
+  await waitFor('link picker', "document.activeElement && document.activeElement.getAttribute('aria-label') === 'Search notes'")
+  await type('jo:Rota')
+  await waitFor('New note in Job marked', "(() => { const c = document.querySelector('.sheet .card[aria-current]'); return !!c && c.textContent.includes('Rota') && c.textContent.includes('in Job') })()")
+  await t.key('Enter')
+  await waitFor('link into Job', "[...document.querySelectorAll('.pane-main .ProseMirror .note-link')].some((l) => l.textContent.includes('Job: Rota'))")
+  step('link into another vault')
+
+  // Delete Job from Settings; its note shows in the Trash; restore it.
+  await js("document.querySelector('.vault-title').click()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Job').click()")
+  await waitFor('in Job', `${vaultTitle} === 'Job' && JSON.stringify(${titles}) === '["Rota"]'`)
+  await click('Menu')
+  await click('Settings')
+  await click('Delete this vault')
+  await waitFor('confirm', "!!document.querySelector('.sheet[aria-label=\"Delete Job?\"]')")
+  await js("[...document.querySelectorAll('.sheet .btn')].find((b) => b.textContent === 'Delete').click()")
+  await waitFor('back in Notes', `${vaultTitle} === 'Notes'`)
+  await click('Menu')
+  await click('Trash')
+  await waitFor('Job in the Trash', "document.querySelector('.pane-main').textContent.includes('From Job, a deleted vault') && document.querySelector('.pane-main').textContent.includes('Rota')")
+  await click('Restore Job')
+  await waitFor('restored', "!document.querySelector('.pane-main').textContent.includes('a deleted vault')")
+  await js("document.querySelector('.vault-title').click()")
+  await waitFor('Job back', "[...document.querySelectorAll('.sheet .menu-item')].some((b) => b.textContent === 'Job')")
+  step('delete and restore a vault')
   return true
 }
