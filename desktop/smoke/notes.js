@@ -98,5 +98,25 @@ module.exports = async function notes (t) {
   await waitFor('version history', "document.querySelector('.sheet') && document.querySelector('.sheet').textContent.includes('No earlier versions yet')")
   await click('Close')
   step('version history')
+
+  // Focus mode: with a note open the list and the bars hide, and the
+  // pointer over the list brings it back.
+  await click('Menu')
+  await click('Settings')
+  await click('Focus mode')
+  await js("document.querySelector('.pane-list .card').click()")
+  await waitFor('a note open', "!!document.querySelector('.pane-main .ProseMirror')")
+  const op = (sel) => `getComputedStyle(document.querySelector('${sel}').firstElementChild).opacity`
+  await waitFor('hidden', `document.documentElement.classList.contains('focus-mode') && ${op('.pane-list')} === '0' && ${op('.pane-main .bar')} === '0'`)
+  await js("document.querySelector('.pane-list').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
+  await waitFor('list shown', `${op('.pane-list')} === '1' && ${op('.pane-list .bar')} === '1' && ${op('.pane-main .bar')} === '0'`)
+  await js("document.querySelector('.pane-main .ProseMirror').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
+  await waitFor('list hidden again', `${op('.pane-list')} === '0'`)
+  await js("document.querySelector('.pane-list').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
+  await click('Menu')
+  await click('Settings')
+  await click('Focus mode')
+  await waitFor('focus off', "!document.documentElement.classList.contains('focus-mode')")
+  step('focus mode')
   return true
 }

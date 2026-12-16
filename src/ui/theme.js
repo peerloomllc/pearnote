@@ -66,6 +66,15 @@ button:active{transform:scale(0.97)}
 .pane-list .fab{position:absolute}
 .pane-list .card[aria-current],.sheet .card[aria-current]{background:var(--color-surface-elevated)}
 .pane-main{flex:1;min-width:0}
+.focus-mode .bar>*,.focus-mode .toolbar>*{opacity:0;pointer-events:none;transition:opacity 200ms}
+.focus-mode .bar.revealed>*,.focus-mode .toolbar.revealed>*{opacity:1;pointer-events:auto}
+.focus-mode .toolbar{border-top-color:transparent}.focus-mode .toolbar.revealed{border-top-color:var(--color-divider)}
+.focus-mode .split{position:relative}
+.focus-mode .pane-list{position:absolute;top:0;bottom:0;left:0;z-index:5;background:var(--color-surface-base);transform:translateX(calc(16px - 100%));transition:transform 200ms}
+.focus-mode .pane-list>*{opacity:0;pointer-events:none;transition:opacity 200ms}
+.focus-mode .pane-list.revealed{transform:none;box-shadow:var(--shadow)}.focus-mode .pane-list.revealed>*{opacity:1;pointer-events:auto}
+.focus-mode .pane-list.revealed .bar>*{opacity:1;pointer-events:auto}
+.focus-mode .pane-main{margin-left:16px}
 .pane-main .scroll>*{max-width:760px;margin-left:auto;margin-right:auto}
 .pane-empty{margin:auto}
 button.card:active{transform:none;background:var(--color-surface-elevated)}
