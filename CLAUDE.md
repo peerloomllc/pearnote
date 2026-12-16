@@ -53,9 +53,10 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   `settings` row. `space` and `spaceOf` in `src/notes.js` give the open
   vault and a note's vault; the open one is kept in localDb. A shared note's
   keys stay in the notebook and `filed/` says its vault. Built so far:
-  making, switching, renaming, each vault's theme, Move to vault and sharing
-  from any vault. Deleting a vault, removing a device, the seeder and
-  `Vault name:` links come next (TODO.md).
+  making, switching, renaming, each vault's theme, Move to vault, sharing
+  from any vault, and removing a device and the seeder (`moveVaults`,
+  `carryVaults` in `src/move.js`). Deleting a vault and `Vault name:` links
+  come next (TODO.md).
 - `src/ui/Onboarding.jsx` - first run: welcome, a three-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.

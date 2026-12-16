@@ -107,6 +107,13 @@ async function copySeeders (ctx, fromView, groupId, toView = null) {
   // Your name and picture (proposals/2026-12-14-profiles.md).
   const profile = (await fromView.get('profile'))?.value
   if (profile && !(toView && await toView.get('profile'))) await ctx.append(groupId, op({ type: 'profile', name: profile.name, avatar: profile.avatar, at: profile.at }))
+  // A vault's name and theme, and the vault each shared note is filed in
+  // (proposals/2026-12-16-vaults.md).
+  const settings = (await fromView.get('settings'))?.value
+  if (settings && !(toView && await toView.get('settings'))) await ctx.append(groupId, op({ type: 'settings', name: settings.name, theme: settings.theme }))
+  for (const r of await rows(fromView, 'filed/')) {
+    if (!toView || !(await toView.get(r.key))) await ctx.append(groupId, op({ type: 'filed', note: r.key.slice('filed/'.length), vault: r.value.vault }))
+  }
 }
 
 // A shared note's keys (its note base stays as it is).
@@ -181,6 +188,9 @@ async function moveNotebook (ctx, notes, stay) {
   await oldBase.update()
   const g = await ctx.createGroup({ name: 'notebook' })
   await copyInto(ctx, oldBase.view, g.groupId, oldId)
+  // Every vault moves too, its new keys only in the new notebook. (Called
+  // through the exports so a test can play a 1.0.0 build, which does not.)
+  await module.exports.moveVaults(ctx, await vaultRows(oldBase.view), g.groupId)
   // How far the copy got, so a device that follows can tell what it missed.
   await g.base.update()
   const copied = g.base.view.version
@@ -227,9 +237,84 @@ async function followMove (ctx, notes) {
     await carryOver(ctx, oldBase.view, nb.groupId, base.view, oldId)
     await notes.useNotebook(ctx, nb.groupId, { keepOld: true })
     require('./seeders').dropBase(ctx, oldBase.key).catch(() => {})
+    await followVaults(ctx, oldBase.view, nb.groupId, base)
     return 'moved'
   } finally {
     following.delete(ctx.engine)
+  }
+}
+
+// Vaults (proposals/2026-12-16-vaults.md §5). Each vault moves to new keys
+// with the notebook; the new keys are only in the new notebook. A device
+// carries what it wrote to an old vault into the new one once it can write
+// there, then closes the old one.
+const CARRY = 'vault:carry:'
+
+async function vaultRows (view) {
+  return (await rows(view, 'vault/')).map((e) => ({ vault: e.key.slice('vault/'.length), row: e.value }))
+}
+
+async function openVault (ctx, row) {
+  if (!ctx.bases.get(row.baseId)) {
+    await ctx.joinGroup({ inviteKey: defaultEncodeInvite({ groupId: row.baseId, groupKey: row.topicKey, encryptionKey: row.encryptionKey, bootstrap: row.bootstrap, name: 'vault' }) }).catch(() => {})
+  }
+  return ctx.bases.get(row.baseId) || null
+}
+
+// Copy each vault into a new base and add its keys to the notebook
+// `groupId`. A vault this device cannot open keeps its keys. When another
+// device already moved the same vault (both repairing an old build's move),
+// the first `vault` op stands and this copy is dropped.
+async function moveVaults (ctx, list, groupId) {
+  for (const { vault, row } of list) {
+    const old = await openVault(ctx, row)
+    if (!old) { await ctx.append(groupId, op({ type: 'vault', vault, ...row })); continue }
+    await old.update()
+    const g = await ctx.createGroup({ name: 'vault' })
+    await copyInto(ctx, old.view, g.groupId, row.baseId)
+    const rec = await joinedRecord(ctx, g.groupId)
+    await ctx.append(groupId, op({ type: 'vault', vault, baseId: g.groupId, topicKey: rec.groupKey, bootstrap: rec.bootstrap, encryptionKey: rec.encryptionKey }))
+    await ctx.localDb.put(CARRY + vault, { from: row.baseId })
+    const nb = ctx.bases.get(groupId)
+    if (nb) {
+      await nb.update()
+      const won = (await nb.view.get('vault/' + vault))?.value
+      if (won && won.baseId !== g.groupId) { try { await ctx.destroyGroup(g.groupId) } catch {} }
+    }
+  }
+}
+
+// After following a notebook move: the vaults that moved with it are carried
+// over; any the new notebook lacks (an old build moved it, or a vault made
+// in the old one after the copy) are moved here.
+async function followVaults (ctx, oldView, groupId, base) {
+  const missing = []
+  for (const v of await vaultRows(oldView)) {
+    const now = (await base.view.get('vault/' + v.vault))?.value
+    if (!now) missing.push(v)
+    else if (now.baseId !== v.row.baseId && ctx.bases.get(v.row.baseId)) await ctx.localDb.put(CARRY + v.vault, { from: v.row.baseId })
+  }
+  if (missing.length) await moveVaults(ctx, missing, groupId)
+}
+
+async function carryVaults (ctx, notes) {
+  const { base: nb } = await notes.notebook(ctx)
+  const pending = []
+  for await (const e of ctx.localDb.createReadStream({ gt: CARRY, lt: CARRY + '~' })) pending.push(e)
+  for (const e of pending) {
+    const vault = e.key.slice(CARRY.length)
+    const row = (await nb.view.get('vault/' + vault))?.value
+    const old = ctx.bases.get(e.value.from)
+    if (!row || row.baseId === e.value.from || !old) { await ctx.localDb.del(e.key); continue }
+    const to = await openVault(ctx, row)
+    if (!to) continue
+    await to.update()
+    if (!to.writable) continue
+    await old.update()
+    await carryOver(ctx, old.view, row.baseId, to.view, e.value.from)
+    await ctx.localDb.del(e.key)
+    require('./seeders').dropBase(ctx, old.key).catch(() => {})
+    try { await ctx.destroyGroup(e.value.from) } catch {}
   }
 }
 
@@ -237,4 +322,4 @@ async function isRemoved (ctx) {
   return !!(await ctx.localDb.get(REMOVED).catch(() => null))?.value
 }
 
-module.exports = { seal, unseal, moveNotebook, followMove, isRemoved, copyInto, carryOver, joinedRecord }
+module.exports = { seal, unseal, moveNotebook, followMove, isRemoved, copyInto, carryOver, joinedRecord, moveVaults, vaultRows, carryVaults }

@@ -248,6 +248,11 @@ test('with no own device online, the 12 words restore the notes from the seeder;
   const a = await start()
   const { id } = await a.call('note:create')
   await a.call('note:update', { id, data: write(null, ['Kept on the seeder']) })
+  // A vault, backed up too (proposals/2026-12-16-vaults.md §5).
+  const { id: work } = await a.call('vault:create', { name: 'Work' })
+  const { id: wid } = await a.call('note:create')
+  await a.call('note:update', { id: wid, data: write(null, ['Work note on the seeder']) })
+  await a.call('vault:open', { vault: 'main' })
   await a.call('note:list')
   const words = a.events.filter((e) => e.event === 'deviceLink:mnemonic').pop().data.mnemonic
   const nbA = await notes.own.notebookId(a.engine)
@@ -261,6 +266,14 @@ test('with no own device online, the 12 words restore the notes from the seeder;
     await core.close()
     return ok
   }), true, 'the seeder holds the notebook')
+  const vaultA = a.engine.bases.get((await a.call('vault:list')).find((v) => v.id === work).baseId)
+  assert.equal(await waitFor(async () => {
+    const core = seeder.peer.store.get({ key: vaultA.local.key })
+    await core.ready()
+    const ok = core.contiguousLength >= vaultA.local.length
+    await core.close()
+    return ok
+  }), true, 'the seeder holds the vault')
   await stop(a)
 
   // R: a new device with the 12 words and no own device online.
@@ -271,6 +284,10 @@ test('with no own device online, the 12 words restore the notes from the seeder;
   assert.equal((await r.call('notebook:status')).restored, true)
   assert.equal((await r.call('note:open', { id })).editable, false, 'read-only until let in or copied')
   assert.equal(r.events.filter((e) => e.event === 'deviceLink:mnemonic').pop().data.mnemonic, words, 'the 12 words are now this device\'s')
+  assert.equal(await waitFor(async () => { await r.call('note:list'); return (await r.call('vault:list')).some((v) => v.id === work && v.name === 'Work') }), true, 'the vault came back')
+  await r.call('vault:open', { vault: work })
+  assert.equal(await waitFor(async () => (await r.call('note:list')).some((n) => n.id === wid)), true, 'its note came back')
+  await r.call('vault:open', { vault: 'main' })
 
   // Edit here: a new notebook R can write, and the keyring follows it.
   const { groupId: nbR } = await r.call('restore:editHere')
@@ -281,6 +298,14 @@ test('with no own device online, the 12 words restore the notes from the seeder;
   await r.call('note:update', { id, data: write(opened.state, ['Kept on the seeder', 'edited after the restore']) })
   assert.match((await r.call('note:list')).find((n) => n.id === id).snippet, /edited after the restore/)
   assert.equal(await waitFor(async () => (await stored(words))?.notebook?.groupId === nbR), true, 'the keyring names the copy')
+  // The vault was copied too, and can be written here.
+  await r.call('note:list')
+  await r.call('vault:open', { vault: work })
+  const w = await r.call('note:open', { id: wid })
+  assert.equal(w.editable, true)
+  await r.call('note:update', { id: wid, data: write(w.state, ['Work note on the seeder', 'and edited']) })
+  assert.match((await r.call('note:list')).find((n) => n.id === wid).snippet, /and edited/)
+  await r.call('vault:open', { vault: 'main' })
 
   // Turning it off (as removing a device does) wipes the keys on the seeder.
   await notes.own.append({ engine: r.engine, localDb: r.engine.localDb, bases: r.engine.bases, append: r.engine.append }, { type: 'keyring', off: true })
