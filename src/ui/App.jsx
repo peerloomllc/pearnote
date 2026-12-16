@@ -2,7 +2,7 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
@@ -515,8 +515,9 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   const [error, setError] = useState(null)
   const { tags, reload: reloadTags } = useTags()
   const editorRef = useRef(null)
-  // Sharing is only from Notes for now (vaults, part 1).
+  // The vault the note is in, for Move to vault.
   const [vault, setVault] = useState('main')
+  const { vaults } = useVaults()
   useEffect(() => { call('note:open', { id }).then((r) => { setEditable(r.editable !== false); setVault(r.vault || 'main'); setState(r.state) }).catch((e) => setError(e.message)) }, [id])
   // Linked from and Mentioned in read every note, so they are asked for only
   // when another note changed, was added or went, or this one's title changed;
@@ -579,12 +580,24 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
       {sheet === 'outline' && <OutlineSheet editorRef={editorRef} onClose={() => setSheet(null)} />}
       {sheet === 'versions' && <VersionsSheet id={id} editorRef={editorRef} onClose={() => setSheet(null)} />}
+      {sheet === 'move' && (
+        <Sheet title='Move to vault' onClose={() => setSheet(null)}>
+          {!(meta && meta.shared) && <p className='muted tight' style={{ textAlign: 'center' }}>Its version history stays behind.</p>}
+          {vaults.filter((v) => v.id !== vault).map((v) => (
+            <button key={v.id} className='menu-item' onClick={async () => {
+              editorRef.current?.flush()
+              try { await call('note:move', { id, vault: v.id }); onClose() } catch (e) { setSheet(null); setNotice(e.message) }
+            }}><FolderSimple size={22} /> {v.name || 'Vault'}</button>
+          ))}
+        </Sheet>
+      )}
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)}>
-          {vault === 'main' && <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>}
+          <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
           <button className='menu-item' onClick={() => setSheet('outline')}><TextAlignLeft size={22} /> Outline</button>
           {canEdit && <button className='menu-item' onClick={() => setSheet('versions')}><ClockCounterClockwise size={22} /> Version history</button>}
+          {vaults.length > 1 && <button className='menu-item' onClick={() => setSheet('move')}><FolderSimple size={22} /> Move to vault</button>}
           <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose(id) }}><Trash size={22} /> Move to trash</button>
         </Sheet>
       )}
