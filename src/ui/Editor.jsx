@@ -107,7 +107,8 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
 
   // Titles for the links in this note, kept up to date.
   useEffect(() => {
-    const load = () => call('note:list').then(setTitles).catch(() => {})
+    // A link into another vault shows that vault's name too.
+    const load = () => call('note:titles').then((list) => setTitles(list.map((n) => ({ id: n.id, title: n.here ? n.title : n.vaultName + ': ' + (n.title || 'Untitled') })))).catch(() => {})
     load()
     return on('group:updated', load)
   }, [])

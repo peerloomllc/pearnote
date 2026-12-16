@@ -32,7 +32,8 @@ export async function exportAll () {
   const notes = await call('note:list')
   const files = {}
   const taken = new Set()
-  const titles = new Map(notes.map((n) => [n.id, n.title || 'Untitled']))
+  // A link into another vault is written [[Vault name:Title]].
+  const titles = new Map((await call('note:titles')).map((n) => [n.id, n.here ? n.title || 'Untitled' : n.vaultName + ':' + (n.title || 'Untitled')]))
   const titleOf = (id) => titles.get(id)
   const pics = new Map() // path -> bytes, or null when this device cannot get them
   for (const n of notes) {
@@ -144,7 +145,8 @@ export async function importFiles (files) {
     } else if (TEXT.test(f.name)) texts.push({ name: f.name, text: strFromU8(bytes) })
   }
   // Every note is made first, so links between the imported files work.
-  const ids = new Map((await call('note:list')).map((n) => [n.title, n.id]))
+  // [[Vault name:Title]] links into another vault; [[Title]] into this one.
+  const ids = new Map((await call('note:titles')).map((n) => [n.here ? n.title : n.vaultName + ':' + n.title, n.id]))
   for (const t of texts) {
     t.text = t.text.replace(/^﻿/, '')
     t.id = (await call('note:create')).id

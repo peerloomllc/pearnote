@@ -91,7 +91,12 @@ function notebookDecision (op, { noteExists = false, tagExists = false, moved = 
     case 'profile':
       return isProfileName(op.name) && validAvatar(op.avatar) && isTime(op.at) ? 'accept' : 'skip'
     case 'vault':
-      return isId(op.vault) && !vaultExists && isGroupId(op.baseId) && isHex64(op.topicKey) && isHex64(op.bootstrap) && isHex64(op.encryptionKey) ? 'accept' : 'skip'
+      // Made once with its keys; after that only `deleted` changes ({ at },
+      // or null to restore it).
+      if (!isId(op.vault)) return 'skip'
+      if (op.deleted !== undefined && op.deleted !== null && !(op.deleted && typeof op.deleted === 'object' && isTime(op.deleted.at))) return 'skip'
+      if (vaultExists) return op.deleted !== undefined ? 'accept' : 'skip'
+      return isGroupId(op.baseId) && isHex64(op.topicKey) && isHex64(op.bootstrap) && isHex64(op.encryptionKey) ? 'accept' : 'skip'
     case 'settings':
       return isVaultName(op.name) && THEMES.includes(op.theme) ? 'accept' : 'skip'
     case 'filed':
@@ -121,7 +126,8 @@ async function applyNotebookOp (op, ctx) {
   const tagRow = tag ? (await view.get(tagKey(tag)))?.value : null
   const tagExists = !!tagRow && !tagRow.deleted
   const moved = op && op.type === 'move' ? !!(await view.get('moved')) : false
-  const vaultExists = op && op.type === 'vault' && isId(op.vault) ? !!(await view.get('vault/' + op.vault)) : false
+  const vaultRow = op && op.type === 'vault' && isId(op.vault) ? (await view.get('vault/' + op.vault))?.value : null
+  const vaultExists = !!vaultRow
   const decision = notebookDecision(op, { noteExists, tagExists, moved, vaultExists })
   if (decision === 'future') { if (emit) emit('notebook:future', { type: op.type, v: op.v }); return }
   if (decision !== 'accept') return
@@ -174,9 +180,12 @@ async function applyNotebookOp (op, ctx) {
     case 'profile':
       await view.put('profile', { name: op.name, avatar: op.avatar, at: op.at })
       break
-    case 'vault':
-      await view.put('vault/' + op.vault, { baseId: op.baseId, topicKey: op.topicKey, bootstrap: op.bootstrap, encryptionKey: op.encryptionKey })
+    case 'vault': {
+      const k = vaultRow || op
+      const deleted = op.deleted !== undefined ? op.deleted : vaultRow && vaultRow.deleted
+      await view.put('vault/' + op.vault, { baseId: k.baseId, topicKey: k.topicKey, bootstrap: k.bootstrap, encryptionKey: k.encryptionKey, ...(deleted ? { deleted: { at: deleted.at } } : {}) })
       break
+    }
     case 'settings':
       await view.put('settings', { name: op.name, theme: op.theme })
       break

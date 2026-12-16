@@ -85,7 +85,7 @@ async function vaultSpace (ctx, vault) {
   const nb = await notebook(ctx)
   if (!vault || vault === 'main') return { ...nb, vault: 'main' }
   const row = (await nb.base.view.get('vault/' + vault))?.value
-  if (!row) throw new Error('no such vault')
+  if (!row || gone(row)) throw new Error('no such vault')
   if (!ctx.bases.get(row.baseId)) {
     await ctx.joinGroup({ inviteKey: defaultEncodeInvite({ groupId: row.baseId, groupKey: row.topicKey, encryptionKey: row.encryptionKey, bootstrap: row.bootstrap, name: 'vault' }) })
   }
@@ -93,12 +93,20 @@ async function vaultSpace (ctx, vault) {
   if (!base) throw new Error('vault not open yet')
   return { groupId: row.baseId, base, vault }
 }
+// A deleted vault stays in the Trash for 30 days, then is closed for good.
+const gone = (row) => !!row.deleted && Date.now() - row.deleted.at > TRASH_DAYS * DAY
 async function currentVault (ctx) {
   return (await ctx.localDb.get(CURRENT).catch(() => null))?.value?.vault || 'main'
 }
-// The vault open on this device; Notes when that one cannot be opened.
+// The vault open on this device; Notes when that one cannot be opened or
+// was deleted.
 async function space (ctx) {
-  try { return await vaultSpace(ctx, await currentVault(ctx)) } catch { return vaultSpace(ctx, 'main') }
+  const v = await currentVault(ctx)
+  if (v !== 'main') {
+    const row = (await (await notebook(ctx)).base.view.get('vault/' + v))?.value
+    if (row && !row.deleted) { try { return await vaultSpace(ctx, v) } catch {} }
+  }
+  return vaultSpace(ctx, 'main')
 }
 // The vault a note is in: a shared note's is its `filed/` row in the
 // notebook (Notes without one); else the open vault, else whichever holds it.
@@ -119,9 +127,22 @@ async function spaceOf (ctx, id) {
   }
   return cur
 }
-// Every vault's base open here, so each syncs while the app is open.
+// Every vault's base open here, so each syncs while the app is open. A vault
+// deleted over 30 days ago is closed and dropped from the seeders, and the
+// shared notes filed in it go to Notes.
 async function ensureVaults (ctx) {
-  for (const r of await vaultRows(ctx)) await vaultSpace(ctx, r.id).catch(() => {})
+  const nb = await notebook(ctx)
+  for (const r of await vaultRows(ctx)) {
+    if (!gone(r)) { await vaultSpace(ctx, r.id).catch(() => {}); continue }
+    for (const f of await rows(nb.base.view, 'filed/')) {
+      if (f.value.vault === r.id) await append(ctx, { type: 'filed', note: f.key.slice('filed/'.length), vault: 'main' }).catch(() => {})
+    }
+    const base = ctx.bases.get(r.baseId)
+    if (base) {
+      require('./seeders').dropBase(ctx, base.key).catch(() => {})
+      try { await ctx.destroyGroup(r.baseId) } catch {}
+    }
+  }
 }
 
 async function rows (view, prefix) {
@@ -443,14 +464,15 @@ const methods = {
   },
 
   // { trash, tag, q } -> notes, pinned first, then most recently changed.
-  'note:list': async ({ trash = false, tag = null, q = '' } = {}, ctx) => {
+  'note:list': async ({ trash = false, tag = null, q = '', vault = null } = {}, ctx) => {
     await move.followMove(ctx, module.exports.own).catch(() => {})
     await move.carryVaults(ctx, module.exports.own).catch(() => {})
     const nb = await notebook(ctx)
     await nb.base.update()
     await require('./share').ensureShared(ctx, nb.base.view).catch(() => {})
     await ensureVaults(ctx)
-    const sp = await space(ctx)
+    // `vault`: another vault's notes (the `Vault name:` search in the [[ picker).
+    const sp = vault ? await vaultSpace(ctx, vault) : await space(ctx)
     const { groupId, base } = sp
     if (base !== nb.base) await base.update()
     await sweepTrash(ctx, sp, Date.now())
@@ -549,9 +571,9 @@ const methods = {
     return out
   },
 
-  'note:create': async (args, ctx) => {
+  'note:create': async ({ vault = null } = {}, ctx) => {
     const id = newId()
-    await appendIn(ctx, await space(ctx), { type: 'note', note: id, created: Date.now() })
+    await appendIn(ctx, vault ? await vaultSpace(ctx, vault) : await space(ctx), { type: 'note', note: id, created: Date.now() })
     return { id }
   },
 
@@ -685,7 +707,7 @@ const methods = {
   'vault:list': async (_args, ctx) => {
     const cur = (await space(ctx)).vault
     const out = []
-    for (const id of ['main', ...(await vaultRows(ctx)).map((r) => r.id)]) {
+    for (const id of ['main', ...(await vaultRows(ctx)).filter((r) => !r.deleted).map((r) => r.id)]) {
       const sp = await vaultSpace(ctx, id).catch(() => null)
       const st = sp ? (await sp.base.view.get('settings'))?.value : null
       out.push({ id, name: st ? st.name : (id === 'main' ? 'Notes' : ''), theme: st ? st.theme : null, current: id === cur, baseId: sp ? sp.groupId : null })
@@ -718,6 +740,60 @@ const methods = {
     await appendIn(ctx, sp, { type: 'settings', ...next })
     try { ctx.emit('group:updated', { groupId: sp.groupId }) } catch {}
     return { ok: true }
+  },
+  // Delete a vault (§4): it leaves the switcher and its notes show in the
+  // Trash for 30 days. Restoring it within them brings it all back.
+  'vault:delete': async ({ vault } = {}, ctx) => {
+    if (!wire.isId(vault)) throw new Error('Notes cannot be deleted')
+    await vaultSpace(ctx, vault)
+    await append(ctx, { type: 'vault', vault, deleted: { at: Date.now() } })
+    if ((await currentVault(ctx)) === vault) await ctx.localDb.put(CURRENT, { vault: 'main' })
+    try { ctx.emit('group:updated', {}) } catch {}
+    return { ok: true }
+  },
+  'vault:restore': async ({ vault } = {}, ctx) => {
+    if (!wire.isId(vault)) throw new Error('bad vault')
+    await vaultSpace(ctx, vault)
+    await append(ctx, { type: 'vault', vault, deleted: null })
+    try { ctx.emit('group:updated', {}) } catch {}
+    return { ok: true }
+  },
+  // Deleted vaults still in the Trash: [{ id, name, at, notes: [{ id, title, snippet }] }].
+  'vault:trash': async (_args, ctx) => {
+    const out = []
+    for (const r of await vaultRows(ctx)) {
+      if (!r.deleted || gone(r)) continue
+      const sp = await vaultSpace(ctx, r.id).catch(() => null)
+      if (!sp) continue
+      const st = (await sp.base.view.get('settings'))?.value
+      const list = []
+      for (const e of await rows(sp.base.view, 'note/')) {
+        const id = e.key.slice('note/'.length)
+        const sum = (await noteDoc(ctx, sp.base.view, id)).sum
+        list.push({ id, title: sum.title, snippet: sum.snippet })
+      }
+      out.push({ id: r.id, name: st ? st.name : 'Vault', at: r.deleted.at, notes: list })
+    }
+    return out
+  },
+  // Every note's title in every vault, for links (wire protocol §5): a link
+  // into another vault shows that vault's name too. [{ id, title, vault,
+  // vaultName, here }]
+  'note:titles': async (_args, ctx) => {
+    const cur = (await space(ctx)).vault
+    const nb = await notebook(ctx)
+    const out = []
+    for (const id of ['main', ...(await vaultRows(ctx)).filter((r) => !r.deleted).map((r) => r.id)]) {
+      const sp = await vaultSpace(ctx, id).catch(() => null)
+      if (!sp) continue
+      const name = (await sp.base.view.get('settings'))?.value?.name || (id === 'main' ? 'Notes' : 'Vault')
+      for (const e of await rows(sp.base.view, 'note/')) {
+        const note = e.key.slice('note/'.length)
+        if (id === 'main' && await nb.base.view.get('shared/' + note) && ((await nb.base.view.get('filed/' + note))?.value?.vault || 'main') !== 'main') continue
+        out.push({ id: note, title: (await noteDoc(ctx, sp.base.view, note)).sum.title, vault: id, vaultName: name, here: id === cur })
+      }
+    }
+    return out
   },
 }
 

@@ -31,15 +31,15 @@ const when = (ms) => {
 
 // A reply to an older call is dropped, so typing fast never leaves the list
 // showing an earlier search. `q` is the search the list shown is for.
-function useNotes ({ trash, tag, q }) {
+function useNotes ({ trash, tag, q, vault = null }) {
   const [notes, setNotes] = useState(null)
   const [shown, setShown] = useState(null)
   const [error, setError] = useState(null)
   const last = useRef(0)
   const load = useCallback(() => {
     const n = ++last.current
-    call('note:list', { trash, tag, q }).then((r) => { if (n !== last.current) return; setNotes(r); setShown(q); setError(null) }).catch((e) => { if (n === last.current) setError(e.message) })
-  }, [trash, tag, q])
+    call('note:list', vault ? { trash, tag, q, vault } : { trash, tag, q }).then((r) => { if (n !== last.current) return; setNotes(r); setShown(q); setError(null) }).catch((e) => { if (n === last.current) setError(e.message) })
+  }, [trash, tag, q, vault])
   useEffect(() => { load(); return on('group:updated', load) }, [load])
   return { notes, error, reload: load, q: shown }
 }
@@ -233,7 +233,7 @@ function SettingsScreen ({ onBack, onDevices }) {
   const [notice, setNotice] = useState(null)
   const [theme, setThemeChoice] = useState(loadTheme())
   // The open vault's name and theme (proposals/2026-12-16-vaults.md).
-  const { current: vault, reload: reloadVaults } = useVaults()
+  const { vaults, current: vault, reload: reloadVaults } = useVaults()
   const [vaultName, setVaultName] = useState(null)
   // Saved on Enter and again on leaving the box: sent once.
   const sentName = useRef(null)
@@ -281,7 +281,9 @@ function SettingsScreen ({ onBack, onDevices }) {
         <div className='section'>This vault</div>
         <div style={{ marginTop: 8, padding: '0 8px' }}>
           <input className='field' aria-label='Vault name' placeholder='Vault name' value={vaultName ?? ''} maxLength={60} onChange={(e) => setVaultName(e.target.value)} onBlur={saveVaultName} onKeyDown={(e) => { if (e.key === 'Enter') { saveVaultName(); e.target.blur() } }} style={{ width: '100%' }} />
+          {vaults.length > 1 && <p className='muted tight' style={{ margin: '6px 0 0' }}>Devices still on PearNote 1.0.0 show only Notes.</p>}
         </div>
+        {vault && vault.id !== 'main' && <button className='menu-item danger' data-haptic='warn' onClick={() => setSheet('deleteVault')}><Trash size={22} /> Delete this vault</button>}
         <div className='section'>Appearance</div>
         <div className='btn-pair' style={{ marginTop: 8, padding: '0 8px' }}>
           {[['phone', 'Phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (
@@ -289,6 +291,15 @@ function SettingsScreen ({ onBack, onDevices }) {
           ))}
         </div>
       </div>
+      {sheet === 'deleteVault' && vault && (
+        <Sheet title={'Delete ' + (vault.name || 'this vault') + '?'} onClose={() => setSheet(null)}>
+          <p style={{ textAlign: 'center' }}>Its notes go to the trash on all your devices. You can restore the vault from there for 30 days.</p>
+          <div className='btn-pair'>
+            <button className='btn secondary' onClick={() => setSheet(null)}>Keep</button>
+            <button className='btn danger' data-haptic='warn' onClick={async () => { setSheet(null); await call('vault:delete', { vault: vault.id }).catch((e) => setNotice(e.message)); reloadVaults() }}>Delete</button>
+          </div>
+        </Sheet>
+      )}
       {sheet === 'computer' && <Sheet title='This computer' onClose={() => setSheet(null)}><ThisComputer /></Sheet>}
       {sheet === 'connection' && <Sheet title='Connection' onClose={() => setSheet(null)}><Connection /><SeederSection /></Sheet>}
     </div>
@@ -302,8 +313,8 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 // A new note with this content. The content is ready before the note is
 // made, and a note whose content could not be saved is removed again, so a
 // failure leaves no empty note behind.
-async function newNoteWith (data) {
-  const { id } = await call('note:create')
+async function newNoteWith (data, vault = null) {
+  const { id } = await call('note:create', vault ? { vault } : undefined)
   try { await call('note:update', { id, data }) } catch (e) { await call('note:purge', { id }).catch(() => {}); throw e }
   return id
 }
@@ -466,9 +477,16 @@ function LinkPicker ({ id, onPick, onClose, onCreate, title = 'Link to a note', 
   const [q, setQ] = useState('')
   const [enter, setEnter] = useState(false)
   const [sel, setSel] = useState(null)
-  const { notes, q: shownQ } = useNotes({ trash: false, tag: null, q })
+  // `Vault name:` first searches that vault (proposals/2026-12-16-vaults.md
+  // §6): the first other vault whose name starts with what was typed.
+  const { vaults } = useVaults()
+  const m = /^([^:]+):(.*)$/.exec(q)
+  const pre = m ? m[1].trim().toLowerCase() : ''
+  const target = pre ? vaults.find((v) => !v.current && (v.name || '').toLowerCase().startsWith(pre)) || null : null
+  const query = target ? m[2].trim() : q
+  const { notes, q: shownQ } = useNotes({ trash: false, tag: null, q: query, vault: target ? target.id : null })
   const list = (notes || []).filter((n) => n.id !== id)
-  const ready = !!notes && shownQ === q
+  const ready = !!notes && shownQ === query
   const typed = (shownQ || '').trim()
   const lower = typed.toLowerCase()
   const create = !!onCreate && !!typed && !(notes || []).some((n) => (n.title || '').trim().toLowerCase() === lower)
@@ -481,7 +499,7 @@ function LinkPicker ({ id, onPick, onClose, onCreate, title = 'Link to a note', 
     if (!enter || !ready) return
     setEnter(false)
     if (marked) onPick(marked.id)
-    else if (create && at === list.length) onCreate(typed)
+    else if (create && at === list.length) onCreate(typed, target ? target.id : null)
   }, [enter, ready, at, marked && marked.id])
   useEffect(() => { if (quick) document.querySelector('.sheet .card[aria-current]')?.scrollIntoView({ block: 'nearest' }) }, [at])
   const onKeyDown = (e) => {
@@ -499,8 +517,8 @@ function LinkPicker ({ id, onPick, onClose, onCreate, title = 'Link to a note', 
         <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' autoFocus={quick} onKeyDown={quick ? onKeyDown : undefined} />
       </label>
       {notes && !list.length && !create && <p className='empty' style={{ padding: 16 }}>{q ? 'No notes match.' : 'No other notes yet.'}</p>}
-      {list.map((n) => <button key={n.id} className='card' aria-current={quick && n === marked ? 'true' : undefined} onClick={() => onPick(n.id)}><div className='card-title'>{n.title || 'Untitled'}</div></button>)}
-      {create && <button className='card' aria-current={quick && at === list.length ? 'true' : undefined} onClick={() => onCreate(typed)}><div className='card-title'><Plus size={16} /> New note “{typed}”</div></button>}
+      {list.map((n) => <button key={n.id} className='card' aria-current={quick && n === marked ? 'true' : undefined} onClick={() => onPick(n.id)}><div className='card-title'>{target ? target.name + ': ' : ''}{n.title || 'Untitled'}</div></button>)}
+      {create && <button className='card' aria-current={quick && at === list.length ? 'true' : undefined} onClick={() => onCreate(typed, target ? target.id : null)}><div className='card-title'><Plus size={16} /> New note “{typed}”{target ? ' in ' + target.name : ''}</div></button>}
     </Sheet>
   )
 }
@@ -575,7 +593,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
           {mentions.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
         </div>
       )} />}
-      {linkAt && <LinkPicker id={id} quick={isDesktop()} onCreate={isDesktop() ? (t) => newNoteWith(toB64(noteState('# ' + t + '\n', ''))).then((to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }).catch((e) => setNotice(e.message)) : undefined} onClose={() => { const r = linkAt; setLinkAt(null); if (isDesktop()) editorRef.current?.editor?.commands.focus(r.to) }} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
+      {linkAt && <LinkPicker id={id} quick={isDesktop()} onCreate={isDesktop() ? (t, v) => newNoteWith(toB64(noteState('# ' + t + '\n', '')), v).then((to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }).catch((e) => setNotice(e.message)) : undefined} onClose={() => { const r = linkAt; setLinkAt(null); if (isDesktop()) editorRef.current?.editor?.commands.focus(r.to) }} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
       {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} alone={meta.alone} onClose={() => setSheet(null)} onShared={loadMeta} onLeft={() => { setSheet(null); onClose() }} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
       {sheet === 'outline' && <OutlineSheet editorRef={editorRef} onClose={() => setSheet(null)} />}
@@ -671,8 +689,14 @@ function OutlineSheet ({ editorRef, onClose }) {
 }
 
 function TrashScreen ({ onBack }) {
-  const { notes, reload } = useNotes({ trash: true, tag: null, q: '' })
+  const { notes, reload: reloadNotes } = useNotes({ trash: true, tag: null, q: '' })
   const [confirm, setConfirm] = useState(null)
+  // Deleted vaults (proposals/2026-12-16-vaults.md §4): restore the whole
+  // vault, or one note into Notes.
+  const [gone, setGone] = useState([])
+  const loadGone = useCallback(() => { call('vault:trash').then(setGone).catch(() => {}) }, [])
+  useEffect(() => { loadGone() }, [loadGone])
+  const reload = () => { reloadNotes(); loadGone() }
   return (
     <div className='app'>
       <div className='bar'>
@@ -681,7 +705,7 @@ function TrashScreen ({ onBack }) {
       </div>
       <div className='scroll'>
         <p className='muted' style={{ margin: '0 4px 12px', textAlign: 'left' }}>Notes here are deleted for good after 30 days.</p>
-        {notes && !notes.length && <p className='empty'>The trash is empty.</p>}
+        {notes && !notes.length && !gone.length && <p className='empty'>The trash is empty.</p>}
         {notes && notes.map((n) => (
           <div key={n.id} className='card'>
             <div className='card-title'>{n.title || 'Untitled'}</div>
@@ -691,6 +715,24 @@ function TrashScreen ({ onBack }) {
               <button className='btn danger' data-haptic='warn' onClick={() => setConfirm(n)}><Trash size={18} /> Delete</button>
             </div>
           </div>
+        ))}
+        {gone.map((v) => (
+          <Fragment key={v.id}>
+            <div className='section'>From {v.name}, a deleted vault</div>
+            <div className='btn-pair' style={{ marginTop: 8, padding: '0 8px' }}>
+              <button className='btn secondary' data-haptic='success' onClick={() => call('vault:restore', { vault: v.id }).then(reload)}><ArrowCounterClockwise size={18} /> Restore {v.name}</button>
+            </div>
+            {v.notes.map((n) => (
+              <div key={n.id} className='card'>
+                <div className='card-title'>{n.title || 'Untitled'}</div>
+                {n.snippet && <div className='card-snippet'>{n.snippet}</div>}
+                <div className='btn-pair'>
+                  <button className='btn secondary' data-haptic='success' onClick={async () => { await call('note:move', { id: n.id, vault: 'main' }); await call('note:restore', { id: n.id }); reload() }}><ArrowCounterClockwise size={18} /> Restore to Notes</button>
+                  <button className='btn danger' data-haptic='warn' onClick={() => setConfirm(n)}><Trash size={18} /> Delete</button>
+                </div>
+              </div>
+            ))}
+          </Fragment>
         ))}
       </div>
       {confirm && (

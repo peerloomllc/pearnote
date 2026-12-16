@@ -98,3 +98,12 @@ test('vaults: a vault row is taken once and must carry its keys; settings need a
   assert.equal(d({ type: 'settings', name: 'x'.repeat(61), theme: 'dark', v: 1 }), 'skip')
   assert.equal(d({ type: 'settings', name: 'Work', theme: 'pink', v: 1 }), 'skip')
 })
+
+test('vaults: once made, a vault row only takes deleted (a time, or null)', () => {
+  assert.equal(d({ type: 'vault', vault: N, deleted: { at: 5 }, v: 1 }, { vaultExists: true }), 'accept')
+  assert.equal(d({ type: 'vault', vault: N, deleted: null, v: 1 }, { vaultExists: true }), 'accept')
+  assert.equal(d({ type: 'vault', vault: N, deleted: { at: 'soon' }, v: 1 }, { vaultExists: true }), 'skip')
+  assert.equal(d({ type: 'vault', vault: N, deleted: { at: 5 }, v: 1 }), 'skip')
+  assert.equal(d({ type: 'filed', note: N, vault: 'main', v: 1 }, { noteExists: true }), 'accept')
+  assert.equal(d({ type: 'filed', note: N, vault: 'nope', v: 1 }, { noteExists: true }), 'skip')
+})
