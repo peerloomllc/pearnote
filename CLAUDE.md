@@ -57,7 +57,7 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   from any vault, and removing a device and the seeder (`moveVaults`,
   `carryVaults` in `src/move.js`), deleting a vault (30 days in the Trash)
   and `Vault name:` links (`note:titles`).
-- `src/ui/Onboarding.jsx` - first run: welcome, a three-card tour and your
+- `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.
 
