@@ -19,10 +19,3 @@
 
 - The clock and battery icons at the top of your phone are readable again when PearNote's theme differs from your phone's
 - On a wide window, the theme buttons in Settings now stay in line when you resize the window
-
-## Downloads
-
-- **Android:** the APK, or get it from Zapstore
-- **Linux:** the AppImage, or the .deb for Debian and Ubuntu
-- **Mac:** the .dmg for Apple silicon (arm64) or Intel (x64)
-- **Windows:** PearNote-Setup, or the portable zip. Windows may warn that the app is from an unknown publisher; choose More info, then Run anyway
