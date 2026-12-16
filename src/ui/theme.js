@@ -155,6 +155,8 @@ export function setTheme (choice) {
   try { localStorage.setItem(THEME_KEY, choice) } catch {}
   const dark = choice === 'dark' || (choice === 'phone' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+  // The phone's status bar icons follow the theme shown, not the phone's.
+  import('./ipc.js').then(({ call }) => call('shell:theme', { dark })).catch(() => {})
 }
 
 export const LOOKS = [['pear', 'Pear', '#3f6b1f'], ['sea', 'Sea', '#1f5f8b'], ['paper', 'Paper', '#8a4b22'], ['slate', 'Slate', '#3d4650']]

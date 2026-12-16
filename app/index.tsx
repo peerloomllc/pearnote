@@ -268,8 +268,11 @@ export default function Shell () {
     return () => sub.remove()
   }, [])
 
+  // The phone's setting until the page says which theme it shows
+  // (shell:theme), so the status bar icons match the open vault's theme.
+  const pageTheme = useRef(false)
   useEffect(() => {
-    const sub = Appearance.addChangeListener(({ colorScheme }) => setTheme(colorScheme === 'dark' ? 'dark' : 'light'))
+    const sub = Appearance.addChangeListener(({ colorScheme }) => { if (!pageTheme.current) setTheme(colorScheme === 'dark' ? 'dark' : 'light') })
     return () => sub.remove()
   }, [])
 
@@ -341,6 +344,10 @@ export default function Shell () {
         }
         case 'shell:canBack':
           canBackRef.current = !!args?.can
+          return reply(id, { ok: true })
+        case 'shell:theme':
+          pageTheme.current = true
+          setTheme(args?.dark ? 'dark' : 'light')
           return reply(id, { ok: true })
         case 'shell:share': {
           const res = await Share.share({ message: args?.text ?? '', title: args?.title ?? '' })
