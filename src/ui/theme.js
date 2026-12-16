@@ -65,6 +65,7 @@ button:active{transform:scale(0.97)}
 .pane-list{position:relative;width:340px;flex:none;border-right:1px solid var(--color-divider)}
 .pane-list .fab{position:absolute}
 .pane-list .card[aria-current],.sheet .card[aria-current]{background:var(--color-surface-elevated)}
+.sheet .card[aria-current]{background:var(--color-primary-tint);box-shadow:inset 3px 0 0 var(--color-primary)}
 .pane-main{flex:1;min-width:0}
 .hide-list{display:none}.pane-list .hide-list{display:inline-flex}
 .backlinks .hide-links{display:flex;margin-left:auto}
