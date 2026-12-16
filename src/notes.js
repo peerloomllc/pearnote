@@ -729,6 +729,8 @@ const methods = {
   'vault:open': async ({ vault } = {}, ctx) => {
     await vaultSpace(ctx, vault)
     await ctx.localDb.put(CURRENT, { vault: vault || 'main' })
+    // Every open screen (Settings beside the list) follows the switch.
+    try { ctx.emit('group:updated', {}) } catch {}
     return { ok: true }
   },
   // { vault, name?, theme? }: rename a vault or change its theme.

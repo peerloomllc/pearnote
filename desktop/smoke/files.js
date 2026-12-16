@@ -1,5 +1,5 @@
 // Smoke test part "files": the shell's file dialogs. Import a Markdown file,
-// add a picture, Share as Markdown and Export all notes.
+// add a picture, Share as Markdown and Export this vault.
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -40,7 +40,7 @@ module.exports = async function files (t) {
 
   await click('Menu')
   await click('Settings')
-  await click('Export all notes')
+  await click('Export this vault')
   await waitFor('export notice', notice('1 note exported.'))
   const zip = fs.readFileSync(path.join(out, 'PearNote notes.zip'))
   if (zip.subarray(0, 2).toString() !== 'PK' || !zip.includes('Imported.md') || !zip.includes('attachments/')) throw new Error('export zip lacks the note or its picture')

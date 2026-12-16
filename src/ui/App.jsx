@@ -270,26 +270,24 @@ function SettingsScreen ({ onBack, onDevices }) {
       <div className='scroll'>
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         <ProfileSection onNotice={setNotice} />
+        <div className='section'>This vault</div>
+        <div style={{ marginTop: 8, padding: '0 8px' }}>
+          <input className='field' aria-label='Vault name' placeholder='Vault name' value={vaultName ?? ''} maxLength={60} onChange={(e) => setVaultName(e.target.value)} onBlur={saveVaultName} onKeyDown={(e) => { if (e.key === 'Enter') { saveVaultName(); e.target.blur() } }} style={{ width: '100%' }} />
+        </div>
+        <div className='btn-pair' style={{ marginTop: 8, padding: '0 8px' }}>
+          {[['phone', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (
+            <button key={k} className={'btn' + (theme === k ? '' : ' secondary')} onClick={() => pick(k)}>{label}</button>
+          ))}
+        </div>
+        <button className='menu-item' onClick={doExport}><Export size={22} /> Export this vault</button>
+        <button className='menu-item' onClick={doImport}><DownloadSimple size={22} /> Import Markdown notes</button>
+        {vault && vault.id !== 'main' && <button className='menu-item danger' data-haptic='warn' onClick={() => setSheet('deleteVault')}><Trash size={22} /> Delete this vault</button>}
         <div className='section'>Devices and sync</div>
         {row(<Devices size={22} />, <>Your devices{!phraseShown() && <span className='nudge-dot' style={{ display: 'inline-block', marginLeft: 8 }} aria-hidden='true' />}</>, onDevices)}
         {!phraseShown() && <p className='muted tight' style={{ margin: '0 16px 8px' }}>Write down your recovery phrase, so you can get your notes back if you lose this device.</p>}
         {row(<Globe size={22} />, 'Connection', () => setSheet('connection'))}
         {isDesktop() && row(<Desktop size={22} />, 'This computer', () => setSheet('computer'))}
-        <div className='section'>Your notes</div>
-        <button className='menu-item' onClick={doExport}><Export size={22} /> Export all notes</button>
-        <button className='menu-item' onClick={doImport}><DownloadSimple size={22} /> Import Markdown notes</button>
-        <div className='section'>This vault</div>
-        <div style={{ marginTop: 8, padding: '0 8px' }}>
-          <input className='field' aria-label='Vault name' placeholder='Vault name' value={vaultName ?? ''} maxLength={60} onChange={(e) => setVaultName(e.target.value)} onBlur={saveVaultName} onKeyDown={(e) => { if (e.key === 'Enter') { saveVaultName(); e.target.blur() } }} style={{ width: '100%' }} />
-          {vaults.length > 1 && <p className='muted tight' style={{ margin: '6px 0 0' }}>Devices still on PearNote 1.0.0 show only Notes.</p>}
-        </div>
-        {vault && vault.id !== 'main' && <button className='menu-item danger' data-haptic='warn' onClick={() => setSheet('deleteVault')}><Trash size={22} /> Delete this vault</button>}
-        <div className='section'>Appearance</div>
-        <div className='btn-pair' style={{ marginTop: 8, padding: '0 8px' }}>
-          {[['phone', 'Phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (
-            <button key={k} className={'btn' + (theme === k ? '' : ' secondary')} onClick={() => pick(k)}>{label}</button>
-          ))}
-        </div>
+        {vaults.length > 1 && <p className='muted tight' style={{ margin: '8px 16px' }}>Devices still on PearNote 1.0.0 show only Notes.</p>}
       </div>
       {sheet === 'deleteVault' && vault && (
         <Sheet title={'Delete ' + (vault.name || 'this vault') + '?'} onClose={() => setSheet(null)}>
@@ -815,7 +813,7 @@ export default function App () {
     take()
     return on('link:invite', take)
   }, [])
-  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={toList} trashed={trashed} onTrashedDone={() => setTrashed(null)} />
+  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={() => { if (screen.name === 'note') toList() }} trashed={trashed} onTrashedDone={() => setTrashed(null)} />
   let body
   if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={(trashedId) => { if (typeof trashedId === 'string') setTrashed(trashedId); toList() }} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
   else if (screen.name === 'trash') body = <TrashScreen onBack={toList} />

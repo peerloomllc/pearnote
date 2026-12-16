@@ -39,6 +39,17 @@ module.exports = async function vaults (t) {
   await js("document.querySelector('.vault-title').click()")
   await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Job').click()")
   await waitFor('back in Job', `${vaultTitle} === 'Job' && JSON.stringify(${titles}) === '["Budget plan"]' && ${theme} === '${other}'`)
+  // Settings open beside the list follows a switch.
+  await click('Menu')
+  await click('Settings')
+  await waitFor('Job in Settings', "document.querySelector('.pane-main input[aria-label=\"Vault name\"]')?.value === 'Job'")
+  await js("document.querySelector('.vault-title').click()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Notes').click()")
+  await waitFor('Settings shows Notes', "document.querySelector('.pane-main input[aria-label=\"Vault name\"]')?.value === 'Notes'")
+  await js("document.querySelector('.vault-title').click()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Job').click()")
+  await waitFor('Settings shows Job', "document.querySelector('.pane-main input[aria-label=\"Vault name\"]')?.value === 'Job'")
+  await click('Back')
   // A note open beside the list closes when the vault changes.
   await t.openNote('Budget plan')
   await js("document.querySelector('.vault-title').click()")
