@@ -56,7 +56,8 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   making, switching, renaming, each vault's theme, Move to vault, sharing
   from any vault, and removing a device and the seeder (`moveVaults`,
   `carryVaults` in `src/move.js`), deleting a vault (30 days in the Trash)
-  and `Vault name:` links (`note:titles`).
+  and `Vault name:` links (`note:titles`). Each vault has a look (Pear,
+  Sea, Paper, Slate) in its `settings` row (`proposals/2026-12-16-vault-looks.md`).
 - `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.

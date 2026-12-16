@@ -444,3 +444,15 @@ test('vaults: titles for links cover every vault', async (t) => {
   assert.equal((await call('note:open', { id: c.id })).vault, 'main')
   assert.equal(work.length, 32)
 })
+
+test('vault looks: each vault keeps its own look, and renaming keeps it', async (t) => {
+  const { call } = await setup(t)
+  assert.equal((await call('vault:list'))[0].look, 'pear')
+  const { id: work } = await call('vault:create', { name: 'Work' })
+  await call('vault:set', { vault: work, look: 'paper' })
+  await call('vault:set', { vault: work, name: 'Job' })
+  await call('vault:set', { vault: 'main', look: 'sea' })
+  await assert.rejects(call('vault:set', { vault: work, look: 'neon' }), /No such look/)
+  const list = await call('vault:list')
+  assert.deepEqual(list.map((v) => [v.name, v.look]), [['Notes', 'sea'], ['Job', 'paper']])
+})

@@ -93,6 +93,7 @@
     "blind-push": "1.0.2"
   },
   "devDependencies": {
+    "@fontsource/literata": "^5.3.1",
     "@fontsource/manrope": "^5.3.0",
     "@hyperswarm/testnet": "^3.1.4",
     "@types/react": "^19.1.3",

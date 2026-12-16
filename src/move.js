@@ -110,7 +110,7 @@ async function copySeeders (ctx, fromView, groupId, toView = null) {
   // A vault's name and theme, and the vault each shared note is filed in
   // (proposals/2026-12-16-vaults.md).
   const settings = (await fromView.get('settings'))?.value
-  if (settings && !(toView && await toView.get('settings'))) await ctx.append(groupId, op({ type: 'settings', name: settings.name, theme: settings.theme }))
+  if (settings && !(toView && await toView.get('settings'))) await ctx.append(groupId, op({ type: 'settings', name: settings.name, theme: settings.theme, ...(settings.look ? { look: settings.look } : {}) }))
   for (const r of await rows(fromView, 'filed/')) {
     if (!toView || !(await toView.get(r.key))) await ctx.append(groupId, op({ type: 'filed', note: r.key.slice('filed/'.length), vault: r.value.vault }))
   }

@@ -107,3 +107,9 @@ test('vaults: once made, a vault row only takes deleted (a time, or null)', () =
   assert.equal(d({ type: 'filed', note: N, vault: 'main', v: 1 }, { noteExists: true }), 'accept')
   assert.equal(d({ type: 'filed', note: N, vault: 'nope', v: 1 }, { noteExists: true }), 'skip')
 })
+
+test('vault looks: settings take pear, sea, paper or slate', () => {
+  assert.equal(d({ type: 'settings', name: 'Work', theme: 'dark', look: 'sea', v: 1 }), 'accept')
+  assert.equal(d({ type: 'settings', name: 'Work', theme: 'dark', v: 1 }), 'accept')
+  assert.equal(d({ type: 'settings', name: 'Work', theme: 'dark', look: 'neon', v: 1 }), 'skip')
+})

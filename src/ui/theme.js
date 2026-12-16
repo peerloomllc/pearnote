@@ -22,6 +22,18 @@ const THEME_VARS = `
   --color-border:#353a30; --color-divider:#272b23; --scrim:rgba(0,0,0,0.6); --shadow:0 6px 18px rgba(0,0,0,0.5);
 }`
 
+// Each vault's look (proposals/2026-12-16-vault-looks.md): Pear is the
+// colours above; the others replace them. Paper sets note text in Literata.
+const LOOK_VARS = `
+:root[data-look="sea"][data-theme="light"]{--color-primary:#1f5f8b; --color-primary-dark:#174a6d; --color-primary-tint:#e3eef6; --color-text-primary:#17212b; --color-text-secondary:#4f5d6a; --color-text-muted:#5f6c78; --color-text-on-primary:#ffffff; --color-surface-base:#ffffff; --color-surface-card:#ffffff; --color-surface-elevated:#eef2f5; --color-surface-input:#eef2f5; --color-border:#d8e0e6; --color-divider:#e8edf1; --shadow:0 6px 16px rgba(10,30,50,0.25)}
+:root[data-look="sea"][data-theme="dark"]{--color-primary:#8cc4ec; --color-primary-dark:#6eb0de; --color-primary-tint:#1a2a36; --color-text-primary:#e6edf2; --color-text-secondary:#aab7c2; --color-text-muted:#8e9ba6; --color-text-on-primary:#0b1a26; --color-surface-base:#11161b; --color-surface-card:#181f26; --color-surface-elevated:#1f2730; --color-surface-input:#1f2730; --color-border:#2f3a45; --color-divider:#222b34; --shadow:0 6px 18px rgba(0,0,0,0.5)}
+:root[data-look="paper"][data-theme="light"]{--color-primary:#8a4b22; --color-primary-dark:#6f3b19; --color-primary-tint:#f3e6d6; --color-text-primary:#2b2118; --color-text-secondary:#5f5246; --color-text-muted:#6b5e51; --color-text-on-primary:#ffffff; --color-surface-base:#fbf6ec; --color-surface-card:#fbf6ec; --color-surface-elevated:#f1e9da; --color-surface-input:#f1e9da; --color-border:#e3d8c5; --color-divider:#eee5d6; --shadow:0 6px 16px rgba(60,40,10,0.22)}
+:root[data-look="paper"][data-theme="dark"]{--color-primary:#e2b58a; --color-primary-dark:#d29f6f; --color-primary-tint:#33271b; --color-text-primary:#f0e9de; --color-text-secondary:#c2b7a8; --color-text-muted:#a29787; --color-text-on-primary:#241608; --color-surface-base:#1b1712; --color-surface-card:#231e18; --color-surface-elevated:#2a241d; --color-surface-input:#2a241d; --color-border:#3d352b; --color-divider:#2c261f; --shadow:0 6px 18px rgba(0,0,0,0.5)}
+:root[data-look="slate"][data-theme="light"]{--color-primary:#3d4650; --color-primary-dark:#2b323a; --color-primary-tint:#e9ecef; --color-text-primary:#1c1f23; --color-text-secondary:#555c64; --color-text-muted:#686f77; --color-text-on-primary:#ffffff; --color-surface-base:#ffffff; --color-surface-card:#ffffff; --color-surface-elevated:#f0f2f4; --color-surface-input:#f0f2f4; --color-border:#dcdfe3; --color-divider:#eceef0; --shadow:0 6px 16px rgba(20,25,30,0.25)}
+:root[data-look="slate"][data-theme="dark"]{--color-primary:#c3ccd6; --color-primary-dark:#a9b4c0; --color-primary-tint:#262a2f; --color-text-primary:#eceef0; --color-text-secondary:#b3b8be; --color-text-muted:#979da4; --color-text-on-primary:#15181b; --color-surface-base:#151719; --color-surface-card:#1c1f22; --color-surface-elevated:#23272b; --color-surface-input:#23272b; --color-border:#363b40; --color-divider:#272a2e; --shadow:0 6px 18px rgba(0,0,0,0.5)}
+:root[data-look="paper"] .note-body{font-family:'Literata', Georgia, serif}
+`
+
 const BASE = `
 :root{--pear-safe-top:env(safe-area-inset-top,0px);--pear-safe-bottom:env(safe-area-inset-bottom,0px);--pear-safe-left:env(safe-area-inset-left,0px);--pear-safe-right:env(safe-area-inset-right,0px)}
 *,*::before,*::after{box-sizing:border-box}
@@ -96,6 +108,11 @@ button:disabled:active{transform:none}
 /* The editor */
 .toolbar{display:flex;gap:4px;overflow-x:auto;padding:6px calc(var(--pear-safe-right) + 8px) calc(var(--pear-safe-bottom) + 6px) calc(var(--pear-safe-left) + 8px);border-top:1px solid var(--color-divider);background:var(--color-surface-base)}
 .toolbar .icon-btn{flex:none}
+.looks{display:flex;justify-content:space-between;gap:8px;margin-top:12px;padding:0 8px}
+.look{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;padding:4px 0;color:var(--color-text-secondary);font:inherit;font-size:14px;cursor:pointer}
+.look-dot{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px rgba(0,0,0,0.12)}
+.look[aria-checked="true"] .look-dot{outline:2px solid var(--color-text-primary);outline-offset:3px}
+.look[aria-checked="true"] .look-name{color:var(--color-text-primary);font-weight:600}
 .note-body{padding:4px 8px 120px;outline:none;min-height:60vh;font-size:17px;line-height:1.6}
 .note-body>*:first-child{margin-top:4px}
 .note-body h1{font-size:26px;line-height:1.25;margin:20px 0 8px}
@@ -128,7 +145,7 @@ button:disabled:active{transform:none}
 
 export function injectGlobalStyles () {
   const style = document.createElement('style')
-  style.textContent = FONT_CSS + THEME_VARS + BASE
+  style.textContent = FONT_CSS + THEME_VARS + LOOK_VARS + BASE
   document.head.appendChild(style)
 }
 
@@ -138,6 +155,14 @@ export function setTheme (choice) {
   try { localStorage.setItem(THEME_KEY, choice) } catch {}
   const dark = choice === 'dark' || (choice === 'phone' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+}
+
+export const LOOKS = [['pear', 'Pear', '#3f6b1f'], ['sea', 'Sea', '#1f5f8b'], ['paper', 'Paper', '#8a4b22'], ['slate', 'Slate', '#3d4650']]
+const LOOK_KEY = 'pearnote:look'
+export const loadLook = () => { try { return localStorage.getItem(LOOK_KEY) || 'pear' } catch { return 'pear' } }
+export function setLook (look) {
+  try { localStorage.setItem(LOOK_KEY, look) } catch {}
+  document.documentElement.setAttribute('data-look', look)
 }
 
 export const TAG_COLOURS = { grey: '#8a8f84', green: '#4f9a3a', blue: '#3a7bd5', purple: '#8a5ad8', red: '#d6453d', orange: '#e08a2c', yellow: '#d8b11c' }

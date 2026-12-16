@@ -10,6 +10,8 @@ const require = createRequire(import.meta.url)
 
 const FONTS = [
   { family: 'Manrope', pkg: '@fontsource/manrope', file: 'manrope', weights: [400, 500, 600, 700] },
+  // Note text in the Paper look (proposals/2026-12-16-vault-looks.md).
+  { family: 'Literata', pkg: '@fontsource/literata', file: 'literata', weights: [400, 700], italic: true },
 ]
 
 let css = ''
@@ -18,6 +20,10 @@ for (const f of FONTS) {
   for (const w of f.weights) {
     const b64 = readFileSync(join(dir, `${f.file}-latin-${w}-normal.woff2`)).toString('base64')
     css += `@font-face{font-family:'${f.family}';font-style:normal;font-weight:${w};font-display:swap;src:url("data:font/woff2;base64,${b64}") format('woff2')}\n`
+    if (f.italic) {
+      const i64 = readFileSync(join(dir, `${f.file}-latin-${w}-italic.woff2`)).toString('base64')
+      css += `@font-face{font-family:'${f.family}';font-style:italic;font-weight:${w};font-display:swap;src:url("data:font/woff2;base64,${i64}") format('woff2')}\n`
+    }
   }
 }
 

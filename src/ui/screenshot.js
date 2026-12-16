@@ -190,6 +190,7 @@ export function installScreenshotEnv () {
   try {
     const ls = window.localStorage
     ls.setItem('pearnote:theme', 'light')
+    ls.setItem('pearnote:look', 'pear')
     ls.setItem('pearnote:firstRun', 'done')
     ls.setItem('pearnote:phraseShown', '1')
   } catch {}

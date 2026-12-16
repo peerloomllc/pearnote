@@ -39,6 +39,24 @@ module.exports = async function vaults (t) {
   await js("document.querySelector('.vault-title').click()")
   await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Job').click()")
   await waitFor('back in Job', `${vaultTitle} === 'Job' && JSON.stringify(${titles}) === '["Budget plan"]' && ${theme} === '${other}'`)
+  // A look for Job (proposals/2026-12-16-vault-looks.md): its colours, and
+  // Notes keeps Pear.
+  const primary = "getComputedStyle(document.documentElement).getPropertyValue('--color-primary').trim()"
+  await click('Menu')
+  await click('Settings')
+  await click('Paper')
+  await waitFor('Job looks like Paper', "document.documentElement.dataset.look === 'paper' && getComputedStyle(document.querySelector('.pane-main') || document.body).getPropertyValue('--color-primary').trim() !== ''")
+  const paperPrimary = await js(primary)
+  if (!['#8a4b22', '#e2b58a'].includes(paperPrimary)) throw new Error('Paper colours not applied: ' + paperPrimary)
+  await click('Back')
+  await js("document.querySelector('.vault-title').click()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Notes').click()")
+  await waitFor('Notes is Pear', "document.documentElement.dataset.look === 'pear'")
+  await js("document.querySelector('.vault-title').click()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Job').click()")
+  await waitFor('Job is Paper again', "document.documentElement.dataset.look === 'paper'")
+  step('look')
+
   // Settings open beside the list follows a switch.
   await click('Menu')
   await click('Settings')
