@@ -82,6 +82,7 @@ function notices (inputs, { extraDirs = [], font = true } = {}) {
     'used under its own licence, given after its name.'
   ]
   if (font) out.push('', '=== Manrope typeface (SIL Open Font License 1.1)', '', fs.readFileSync(path.join(root, 'assets', 'fonts', 'OFL.txt'), 'utf8').trim())
+  if (font) out.push('', '=== Literata typeface (SIL Open Font License 1.1)', '', fs.readFileSync(path.join(root, 'assets', 'fonts', 'OFL-Literata.txt'), 'utf8').trim())
   // Packages whose licence text is the same word for word share one copy.
   const byText = new Map()
   for (const e of entries) {

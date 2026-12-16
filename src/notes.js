@@ -710,7 +710,7 @@ const methods = {
     for (const id of ['main', ...(await vaultRows(ctx)).filter((r) => !r.deleted).map((r) => r.id)]) {
       const sp = await vaultSpace(ctx, id).catch(() => null)
       const st = sp ? (await sp.base.view.get('settings'))?.value : null
-      out.push({ id, name: st ? st.name : (id === 'main' ? 'Notes' : ''), theme: st ? st.theme : null, current: id === cur, baseId: sp ? sp.groupId : null })
+      out.push({ id, name: st ? st.name : (id === 'main' ? 'Notes' : ''), theme: st ? st.theme : null, look: (st && st.look) || 'pear', current: id === cur, baseId: sp ? sp.groupId : null })
     }
     return out
   },
@@ -734,10 +734,11 @@ const methods = {
     return { ok: true }
   },
   // { vault, name?, theme? }: rename a vault or change its theme.
-  'vault:set': async ({ vault, name, theme } = {}, ctx) => {
+  'vault:set': async ({ vault, name, theme, look } = {}, ctx) => {
     const sp = await vaultSpace(ctx, vault)
     const st = (await sp.base.view.get('settings'))?.value || { name: sp.vault === 'main' ? 'Notes' : 'Vault', theme: 'phone' }
-    const next = { name: name === undefined ? st.name : String(name).trim().slice(0, wire.MAX_VAULT_NAME).trim(), theme: theme === undefined ? st.theme : theme }
+    const next = { name: name === undefined ? st.name : String(name).trim().slice(0, wire.MAX_VAULT_NAME).trim(), theme: theme === undefined ? st.theme : theme, ...(look !== undefined ? { look } : {}) }
+    if (look !== undefined && !wire.LOOKS.includes(look)) throw new Error('No such look')
     if (!wire.isVaultName(next.name)) throw new Error('Give the vault a name')
     await appendIn(ctx, sp, { type: 'settings', ...next })
     try { ctx.emit('group:updated', { groupId: sp.groupId }) } catch {}

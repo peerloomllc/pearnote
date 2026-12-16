@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
-import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
+import { setTheme, loadTheme, TAG_COLOURS, LOOKS, setLook, loadLook } from './theme.js'
 import Editor, { toB64, fromB64, baseExtensions } from './Editor.jsx'
 import { generateHTML } from '@tiptap/core'
 import * as Y from 'yjs'
@@ -52,6 +52,7 @@ function useVaults () {
     setVaults(list)
     const cur = list.find((v) => v.current)
     if (cur && cur.theme && cur.theme !== loadTheme()) setTheme(cur.theme)
+    if (cur && cur.look !== loadLook()) setLook(cur.look)
     return list
   }).catch(() => []), [])
   useEffect(() => { load(); return on('group:updated', load) }, [load])
@@ -244,6 +245,10 @@ function SettingsScreen ({ onBack, onDevices }) {
     sentName.current = vaultName.trim()
     call('vault:set', { vault: vault.id, name: vaultName }).then(reloadVaults).catch((e) => setNotice(e.message))
   }
+  const pickLook = (k) => {
+    setLook(k)
+    if (vault) call('vault:set', { vault: vault.id, look: k }).then(reloadVaults).catch((e) => setNotice(e.message))
+  }
   const pick = (t) => {
     setTheme(t); setThemeChoice(t)
     if (vault) call('vault:set', { vault: vault.id, theme: t }).then(reloadVaults).catch((e) => setNotice(e.message))
@@ -273,6 +278,15 @@ function SettingsScreen ({ onBack, onDevices }) {
         <div className='section'>This vault</div>
         <div style={{ marginTop: 8, padding: '0 8px' }}>
           <input className='field' aria-label='Vault name' placeholder='Vault name' value={vaultName ?? ''} maxLength={60} onChange={(e) => setVaultName(e.target.value)} onBlur={saveVaultName} onKeyDown={(e) => { if (e.key === 'Enter') { saveVaultName(); e.target.blur() } }} style={{ width: '100%' }} />
+        </div>
+        {/* The vault's look (proposals/2026-12-16-vault-looks.md). */}
+        <div className='looks' role='radiogroup' aria-label='Look'>
+          {LOOKS.map(([k, label, colour]) => (
+            <button key={k} role='radio' aria-checked={(vault ? vault.look : loadLook()) === k} aria-label={label} className='look' onClick={() => pickLook(k)}>
+              <span className='look-dot' style={{ background: colour }}>{(vault ? vault.look : loadLook()) === k && <Check size={18} weight='bold' color='#ffffff' />}</span>
+              <span className='look-name'>{label}</span>
+            </button>
+          ))}
         </div>
         <div className='btn-pair' style={{ marginTop: 8, padding: '0 8px' }}>
           {[['phone', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (

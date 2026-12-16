@@ -14,8 +14,10 @@ only where noted below.
 - **Manrope** for all text, bundled (`src/ui/fonts.js`), nothing fetched.
 - **Theme variables** with the suite's names (`--color-primary`,
   `--color-text-*`, `--color-surface-*`, `--color-border`, `--color-divider`,
-  `--color-error`), switched by `[data-theme]` on `<html>`. Phone / Light /
-  Dark, where Phone follows the system setting.
+  `--color-error`), switched by `[data-theme]` on `<html>`. System / Light /
+  Dark, where System follows the device's setting. Each vault also has a
+  look (Pear, Sea, Paper, Slate; `[data-look]`, colours in `src/ui/theme.js`,
+  proposals/2026-12-16-vault-looks.md); Paper sets note text in Literata.
 - **Bottom sheets** for menus and pickers, **Phosphor icons** (regular, fill
   when on), button press scales to 0.97.
 - **Safe areas** through `--pear-safe-*`.

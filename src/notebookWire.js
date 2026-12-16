@@ -58,6 +58,8 @@ function validMove (op) {
 // A vault's name and theme (proposals/2026-12-16-vaults.md §2).
 const MAX_VAULT_NAME = 60
 const THEMES = ['phone', 'light', 'dark']
+// A vault's look (proposals/2026-12-16-vault-looks.md); none means pear.
+const LOOKS = ['pear', 'sea', 'paper', 'slate']
 const isVaultName = (s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_VAULT_NAME && s === s.trim()
 
 function notebookDecision (op, { noteExists = false, tagExists = false, moved = false, vaultExists = false } = {}) {
@@ -98,7 +100,7 @@ function notebookDecision (op, { noteExists = false, tagExists = false, moved = 
       if (vaultExists) return op.deleted !== undefined ? 'accept' : 'skip'
       return isGroupId(op.baseId) && isHex64(op.topicKey) && isHex64(op.bootstrap) && isHex64(op.encryptionKey) ? 'accept' : 'skip'
     case 'settings':
-      return isVaultName(op.name) && THEMES.includes(op.theme) ? 'accept' : 'skip'
+      return isVaultName(op.name) && THEMES.includes(op.theme) && (op.look === undefined || LOOKS.includes(op.look)) ? 'accept' : 'skip'
     case 'filed':
       return isId(op.note) && noteExists && (op.vault === 'main' || isId(op.vault)) ? 'accept' : 'skip'
     default:
@@ -187,7 +189,11 @@ async function applyNotebookOp (op, ctx) {
       break
     }
     case 'settings':
-      await view.put('settings', { name: op.name, theme: op.theme })
+      {
+        // An op without a look keeps the one stored.
+        const look = op.look || (await view.get('settings'))?.value?.look
+        await view.put('settings', { name: op.name, theme: op.theme, ...(look ? { look } : {}) })
+      }
       break
     case 'filed':
       await view.put('filed/' + note, { vault: op.vault })
@@ -197,6 +203,7 @@ async function applyNotebookOp (op, ctx) {
 
 module.exports = {
   WIRE_VERSION,
+  LOOKS,
   notebookDecision,
   applyNotebookOp,
   isId,
