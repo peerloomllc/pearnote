@@ -2,9 +2,10 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
+import { useHidden, setHidden } from './hidden.js'
 import { setTheme, loadTheme, TAG_COLOURS, LOOKS, setLook, loadLook } from './theme.js'
 import Editor, { toB64, fromB64, baseExtensions } from './Editor.jsx'
 import { generateHTML } from '@tiptap/core'
@@ -442,6 +443,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
     <div className='app'>
       <div className='bar'>
         <h1><button className='vault-title' aria-label={'Vault: ' + (vault ? vault.name || 'Vault' : 'Notes') + '. Change vault'} onClick={() => setMenu('vaults')}>{vault ? vault.name || 'Vault' : 'Notes'}<CaretDown size={20} weight='bold' /></button></h1>
+        <button className='icon-btn hide-list' aria-label='Hide notes list' onClick={() => setHidden('list', true)}><EyeSlash size={22} /></button>
         <button className='icon-btn' aria-label='Menu' onClick={() => setMenu('main')}><DotsThreeVertical size={24} weight='bold' />{nudge && <span className='nudge-dot' aria-hidden='true' />}</button>
       </div>
       <div className='scroll'>
@@ -591,6 +593,7 @@ function LinkPicker ({ id, onPick, onClose, onCreate, title = 'Link to a note', 
 // onBack is left out when there is nowhere to go back to (the wide layout);
 // onClose leaves the note after it moves to the trash.
 function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
+  const linksHidden = useHidden('links')
   const [state, setState] = useState(null)
   const [editable, setEditable] = useState(true)
   const [meta, setMeta] = useState(null)
@@ -652,10 +655,13 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       {!canEdit && <p className='muted' style={{ margin: '0 16px', fontSize: 14 }}>{meta && meta.readOnly ? 'Restored from your seeder. You can read it here for now.' : meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
       {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={(backlinks.length > 0 || mentions.length > 0) && (
         <div className='backlinks'>
-          {backlinks.length > 0 && <div className='section'>Linked from</div>}
-          {backlinks.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
-          {mentions.length > 0 && <div className='section'>Mentioned in</div>}
-          {mentions.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
+          {linksHidden
+            ? <button className='menu-item' aria-label='Show links to this note' onClick={() => setHidden('links', false)}><Eye size={22} /> Show links to this note</button>
+            : <button className='icon-btn hide-links' aria-label='Hide links to this note' onClick={() => setHidden('links', true)}><EyeSlash size={22} /></button>}
+          {!linksHidden && backlinks.length > 0 && <div className='section'>Linked from</div>}
+          {!linksHidden && backlinks.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
+          {!linksHidden && mentions.length > 0 && <div className='section'>Mentioned in</div>}
+          {!linksHidden && mentions.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
         </div>
       )} />}
       {linkAt && <LinkPicker id={id} quick={isDesktop()} onCreate={isDesktop() ? (t, v) => newNoteWith(toB64(noteState('# ' + t + '\n', '')), v).then((to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }).catch((e) => setNotice(e.message)) : undefined} onClose={() => { const r = linkAt; setLinkAt(null); if (isDesktop()) editorRef.current?.editor?.commands.focus(r.to) }} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
@@ -830,6 +836,7 @@ function useWide () {
 export default function App () {
   const [screen, setScreen] = useState(ROUTE?.screen || { name: 'list' })
   useFocusMode(screen.name === 'note')
+  const listHidden = useHidden('list')
   // First run (Onboarding.jsx): 'welcome', 'tour' or 'name', or null once over.
   // `tour` is the tour again from About.
   const [first, setFirst] = useState(() => (firstRunDone() ? null : 'welcome'))
@@ -906,7 +913,7 @@ export default function App () {
         ? <FirstRun step={first} setStep={setFirst} onDone={() => setFirst(null)} />
         : tour
           ? <FirstRun step='tour' setStep={() => setTour(false)} onDone={() => setTour(false)} replay />
-          : wide ? <div className='split'><div className='pane-list'>{list}</div><div className='pane-main'>{body}</div></div> : body}
+          : wide ? <div className='split'><div className={'pane-list' + (listHidden ? ' pane-hidden' : '')}>{listHidden && <button className='icon-btn show-list' aria-label='Show notes list' onClick={() => setHidden('list', false)}><Eye size={22} /></button>}{list}</div><div className='pane-main'>{body}</div></div> : body}
       {switcher && <LinkPicker title='Go to a note' quick onClose={() => setSwitcher(false)} onPick={(to) => { setSwitcher(false); setScreen({ name: 'note', id: to }) }} />}
       {invite && <JoinSheet key={invite} link={invite} onClose={() => setInvite(null)} onJoined={(nid) => { setInvite(null); setScreen({ name: 'note', id: nid }) }} />}
       {asks.length > 0 && (
