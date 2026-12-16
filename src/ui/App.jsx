@@ -338,7 +338,11 @@ function useFocusMode (active) {
     document.documentElement.classList.toggle('focus-mode', hiding)
     if (!hiding) return
     let timer
-    const hideAll = () => document.querySelectorAll('.revealed').forEach((e) => e.classList.remove('revealed'))
+    // A part being typed in (the list's search) stays until focus leaves it.
+    const hideAll = () => document.querySelectorAll('.revealed').forEach((e) => { if (!e.contains(document.activeElement)) e.classList.remove('revealed') })
+    // The list slides away 1.5 s after the pointer or focus leaves it; a bar
+    // fades sooner.
+    const later = () => setTimeout(hideAll, document.querySelector('.pane-list.revealed') ? 1500 : 400)
     // The list first: its own bar is part of it.
     const zone = (t) => t.closest?.('.pane-list') || t.closest?.('.bar, .toolbar')
     const over = (e) => {
@@ -349,11 +353,13 @@ function useFocusMode (active) {
         z.classList.add('revealed')
         // A tap shows it for a few seconds; the pointer, while it is there.
         if (e.pointerType !== 'mouse') timer = setTimeout(hideAll, 4000)
-      } else if (e.pointerType === 'mouse') timer = setTimeout(hideAll, 400)
+      } else if (e.pointerType === 'mouse') timer = later()
     }
+    const left = (e) => { if (e.target.closest?.('.revealed') && !e.relatedTarget?.closest?.('.revealed')) { clearTimeout(timer); timer = later() } }
     document.addEventListener('pointerover', over)
     document.addEventListener('pointerdown', over)
-    return () => { clearTimeout(timer); document.removeEventListener('pointerover', over); document.removeEventListener('pointerdown', over); hideAll() }
+    document.addEventListener('focusout', left)
+    return () => { clearTimeout(timer); document.removeEventListener('pointerover', over); document.removeEventListener('pointerdown', over); document.removeEventListener('focusout', left); document.querySelectorAll('.revealed').forEach((x) => x.classList.remove('revealed')) }
   }, [hiding])
   return on
 }

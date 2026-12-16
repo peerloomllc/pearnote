@@ -2,7 +2,7 @@
 // pins, tags and the trash.
 
 module.exports = async function notes (t) {
-  const { js, step, waitFor, click, type, newNote, openNote } = t
+  const { js, step, waitFor, click, type, newNote, openNote, sleep } = t
 
   if (!await js("!!document.querySelector('.split .pane-list') && !!document.querySelector('.split .pane-main')")) throw new Error('the list is not beside the note in a wide window')
   await newNote('Groceries\nmilk and eggs')
@@ -111,6 +111,8 @@ module.exports = async function notes (t) {
   await js("document.querySelector('.pane-list').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
   await waitFor('list shown', `${op('.pane-list')} === '1' && ${op('.pane-list .bar')} === '1' && ${op('.pane-main .bar')} === '0'`)
   await js("document.querySelector('.pane-main .ProseMirror').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
+  await sleep(600)
+  if ((await js(op('.pane-list'))) !== '1') throw new Error('the list hid before 1.5 s')
   await waitFor('list hidden again', `${op('.pane-list')} === '0'`)
   await js("document.querySelector('.pane-list').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
   await click('Menu')
