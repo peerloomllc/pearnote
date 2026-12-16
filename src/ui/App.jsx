@@ -352,6 +352,11 @@ function useFocusMode (active, hidden = false) {
     const over = (e) => {
       const z = zone(e.target)
       clearTimeout(timer)
+      // A part just hidden with its eye stays hidden until the mouse leaves it.
+      if (z && z.dataset.quiet && e.pointerType === 'mouse') return
+      document.querySelectorAll('[data-quiet]').forEach((x) => delete x.dataset.quiet)
+      // A click or tap anywhere else hides what is shown at once.
+      if (!z && e.type === 'pointerdown') { document.querySelectorAll('.revealed').forEach((x) => x.classList.remove('revealed')); return }
       if (z) {
         document.querySelectorAll('.revealed').forEach((x) => { if (x !== z) x.classList.remove('revealed') })
         z.classList.add('revealed')
@@ -456,7 +461,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
         <h1><button className='vault-title' aria-label={'Vault: ' + (vault ? vault.name || 'Vault' : 'Notes') + '. Change vault'} onClick={() => setMenu('vaults')}>{vault ? vault.name || 'Vault' : 'Notes'}<CaretDown size={20} weight='bold' /></button></h1>
         {listHidden
           ? <button className='icon-btn hide-list' aria-label='Show notes list' onClick={() => setHidden('list', false)}><Eye size={22} /></button>
-          : <button className='icon-btn hide-list' aria-label='Hide notes list' onClick={() => setHidden('list', true)}><EyeSlash size={22} /></button>}
+          : <button className='icon-btn hide-list' aria-label='Hide notes list' onClick={(e) => { const z = e.currentTarget.closest('.pane-list'); z.dataset.quiet = '1'; z.classList.remove('revealed'); setHidden('list', true) }}><EyeSlash size={22} /></button>}
         <button className='icon-btn' aria-label='Menu' onClick={() => setMenu('main')}><DotsThreeVertical size={24} weight='bold' />{nudge && <span className='nudge-dot' aria-hidden='true' />}</button>
       </div>
       <div className='scroll'>

@@ -76,6 +76,10 @@ button:active{transform:scale(0.97)}
 .focus-mode .pane-list>*,.pane-list.pane-hidden>*{opacity:0;pointer-events:none;transition:opacity 240ms}
 .focus-mode .pane-list.revealed,.pane-list.pane-hidden.revealed{transform:none;box-shadow:var(--shadow)}.focus-mode .pane-list.revealed>*,.pane-list.pane-hidden.revealed>*{opacity:1;pointer-events:auto}
 .focus-mode .pane-list.revealed .bar>*{opacity:1;pointer-events:auto}
+.focus-mode .pane-list:not(.revealed),.pane-list.pane-hidden:not(.revealed){background:transparent;border-right-color:transparent}
+.focus-mode .split:has(.pane-list.revealed) .pane-main,.split.list-hidden:has(.pane-list.revealed) .pane-main{margin-left:340px}
+.focus-mode .pane-main,.split.list-hidden .pane-main{transition:margin-left 320ms cubic-bezier(.2,.8,.2,1)}
+[data-quiet],[data-quiet]>*{transition:none!important}
 .focus-mode .pane-main,.split.list-hidden .pane-main{margin-left:16px}
 .pane-main .scroll>*{max-width:760px;margin-left:auto;margin-right:auto}
 .pane-empty{margin:auto}
