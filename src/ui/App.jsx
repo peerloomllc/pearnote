@@ -348,7 +348,7 @@ function TemplatesSheet ({ tags, onClose, onOpen, onError }) {
   )
 }
 
-function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, trashed, onTrashedDone }) {
+function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, current, trashed, onTrashedDone }) {
   // Store screenshot mode can start with a search typed (screenshot.js).
   const [q, setQ] = useState(ROUTE?.q || '')
   const [tag, setTag] = useState(null)
@@ -357,7 +357,8 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, tras
   const { tags, reload: reloadTags } = useTags()
   const { notes, error, reload } = useNotes({ trash: false, tag, q })
   const { vaults, current: vault, reload: reloadVaults } = useVaults()
-  const switched = () => { setMenu(null); setTag(null); setQ(''); reload(); reloadTags(); reloadVaults() }
+  // A note from the old vault does not stay open beside the list.
+  const switched = () => { setMenu(null); setTag(null); setQ(''); reload(); reloadTags(); reloadVaults(); onSwitched?.() }
   const openVault = async (id) => { await call('vault:open', { vault: id }).catch((e) => setNotice(e.message)); switched() }
   // Notes keeps the theme it had, so switching back to it brings that back.
   const newVault = async (name) => {
@@ -814,7 +815,7 @@ export default function App () {
     take()
     return on('link:invite', take)
   }, [])
-  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} trashed={trashed} onTrashedDone={() => setTrashed(null)} />
+  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={toList} trashed={trashed} onTrashedDone={() => setTrashed(null)} />
   let body
   if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={(trashedId) => { if (typeof trashedId === 'string') setTrashed(trashedId); toList() }} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
   else if (screen.name === 'trash') body = <TrashScreen onBack={toList} />

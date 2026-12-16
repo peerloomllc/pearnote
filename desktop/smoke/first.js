@@ -1,4 +1,4 @@
-// Smoke test part "first": the first-run welcome, the three tour cards and
+// Smoke test part "first": the first-run welcome, the four tour cards and
 // the name step, which saves the name to the profile. Then the notes list,
 // and About's Take the tour again.
 
@@ -8,9 +8,11 @@ module.exports = async function first (t) {
   await click('Get started')
   await waitFor('card 1', text('Write it down fast'))
   await click('Next')
-  await waitFor('card 2', text('On all your devices'))
+  await waitFor('card 2', text('Keep things apart'))
   await click('Next')
-  await waitFor('card 3', text('Share one note'))
+  await waitFor('card 3', text('On all your devices'))
+  await click('Next')
+  await waitFor('card 4', text('Share one note'))
   step('tour')
   await click('Next')
   await waitFor('the name step', "!!document.querySelector('[aria-label=\"Your name\"]')")

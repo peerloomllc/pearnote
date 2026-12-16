@@ -1,4 +1,4 @@
-// First run: an animated welcome, a three-card tour and your name (with Skip,
+// First run: an animated welcome, a four-card tour and your name (with Skip,
 // proposals/2026-12-14-profiles.md), then the notes list. "I already use
 // PearNote" on the welcome opens Link this device instead. The tour can be
 // seen again from About. Pictures are inline SVG with one small motion each,
@@ -21,6 +21,8 @@ const ICON = '<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" he
 const PICS = {
   // A note with a checklist ticking itself and a pencil.
   write: '<svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="46" fill="var(--ob-a)"/><rect x="24" y="16" width="42" height="60" rx="6" fill="#fffdf8" stroke="#1d2118" stroke-width="2"/><path d="M31 28h22" stroke="#1d2118" stroke-width="3.4" stroke-linecap="round"/><g fill="none" stroke-width="2" stroke-linecap="round"><rect x="31" y="37" width="7" height="7" rx="1.5" stroke="#1d2118"/><rect x="31" y="51" width="7" height="7" rx="1.5" stroke="#1d2118"/><path class="tk1" d="M32.5 40.5l2 2 4-4.5" stroke="#3f6b1f" stroke-width="2.4"/><path class="tk2" d="M32.5 54.5l2 2 4-4.5" stroke="#3f6b1f" stroke-width="2.4"/></g><path d="M43 40.5h15M43 54.5h11M31 66h20" stroke="#8a917f" stroke-width="3" stroke-linecap="round"/><g class="pencil"><path d="M62 70l16-24 6 4-16 24-7 3Z" fill="#e8c34a" stroke="#1d2118" stroke-width="1.6" stroke-linejoin="round"/><path d="M78 46l3-4.5 6 4-3 4.5Z" fill="#d1694f" stroke="#1d2118" stroke-width="1.6" stroke-linejoin="round"/></g></svg>',
+  // Three vaults, one lifting forward in turn.
+  vaults: '<svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="46" fill="var(--ob-c)"/><g class="v1"><path d="M12 34h14l4 5h20v30H12Z" fill="#7fa7d6" stroke="#1d2118" stroke-width="1.6" stroke-linejoin="round"/></g><g class="v2"><path d="M46 34h14l4 5h20v30H46Z" fill="#e8c34a" stroke="#1d2118" stroke-width="1.6" stroke-linejoin="round"/></g><g class="v3"><path d="M27 44h14l4 5h24v30H27Z" fill="#3f6b1f" stroke="#1d2118" stroke-width="1.6" stroke-linejoin="round"/><rect x="36" y="55" width="24" height="17" rx="2" fill="#fffdf8"/><path d="M40 60h16M40 66h10" stroke="#c3c9b6" stroke-width="2.4" stroke-linecap="round"/></g></svg>',
   // A phone and a laptop with a note passing between them.
   devices: '<svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="46" fill="var(--ob-b)"/><rect x="10" y="30" width="44" height="30" rx="3" fill="#1d2118"/><rect x="13" y="33" width="38" height="24" rx="1.5" fill="#fffdf8"/><path d="M6 62h52l-3 4H9Z" fill="#1d2118"/><path d="M17 39h18M17 45h26M17 51h14" stroke="#c3c9b6" stroke-width="2.4" stroke-linecap="round"/><rect x="64" y="26" width="22" height="42" rx="4" fill="#1d2118"/><rect x="67" y="31" width="16" height="31" rx="1.5" fill="#fffdf8"/><path d="M70 37h10M70 43h7" stroke="#c3c9b6" stroke-width="2.4" stroke-linecap="round"/><g class="fly"><rect x="52" y="14" width="12" height="14" rx="2" fill="#fffdf8" stroke="#3f6b1f" stroke-width="2"/><path d="M55 19h6M55 23h4" stroke="#3f6b1f" stroke-width="1.6" stroke-linecap="round"/></g><path d="M30 76q18 10 36 0" fill="none" stroke="#3f6b1f" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="3 5"/><rect x="43" y="70" width="10" height="9" rx="2" fill="#3f6b1f"/><path d="M45 70v-3a3 3 0 0 1 6 0v3" fill="none" stroke="#3f6b1f" stroke-width="2"/></svg>',
   // One note going from you to a friend, the rest stay in your stack.
@@ -57,6 +59,8 @@ const CSS = `
 .ob-pic .pencil{animation:ob-scribble 1.6s ease-in-out infinite}@keyframes ob-scribble{0%,100%{transform:translate(0,0)}50%{transform:translate(-3px,2px)}}
 .ob-pic .fly{animation:ob-fly 2.8s ease-in-out infinite}@keyframes ob-fly{0%{transform:translate(-18px,18px);opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translate(18px,18px);opacity:0}}
 .ob-pic .send{animation:ob-send 2.8s ease-in-out infinite}@keyframes ob-send{0%{transform:translate(-20px,10px);opacity:0}25%{opacity:1}70%{transform:translate(0,0);opacity:1}100%{transform:translate(0,0);opacity:0}}
+.ob-pic .v3{animation:ob-lift 2.6s ease-in-out infinite}@keyframes ob-lift{0%,100%{transform:translate(0,0)}50%{transform:translate(0,-5px)}}
+.ob-pic .v1{animation:ob-lift 2.6s ease-in-out -0.9s infinite}.ob-pic .v2{animation:ob-lift 2.6s ease-in-out -1.7s infinite}
 .ob-pic .wave{transform-box:view-box;transform-origin:72px 80px;animation:ob-wave 1.8s ease-in-out infinite}@keyframes ob-wave{0%,50%,100%{transform:rotate(0)}15%{transform:rotate(-24deg)}30%{transform:rotate(10deg)}}
 @media (prefers-reduced-motion:reduce){.ob *{animation:none!important}.ob-pic .w1,.ob-pic .w2,.ob-pic .w3{stroke-dashoffset:0}}
 `
@@ -81,6 +85,7 @@ function Pic ({ svg, size }) {
 
 const CARDS = [
   { pic: 'write', title: 'Write it down fast', body: 'Tap + for a new note. The first line is its title. Add checklists, tags and pictures, and type\u00a0[[ to link one note to another.' },
+  { pic: 'vaults', title: 'Keep things apart', body: 'Tap the name at the top to switch vaults. Work, home, a hobby: each vault has its own notes, tags and look. Type\u00a0[[Work: to link to a note in another vault.' },
   { pic: 'devices', title: 'On all your devices', body: 'Link your other phones and computers in Settings. Your notes go straight between them, locked so only you can read them. No account needed.' },
   { pic: 'share', title: 'Share one note', body: 'Send a one-time link so someone can read or edit a single note. Your other notes stay yours.' },
 ]

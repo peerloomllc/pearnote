@@ -39,6 +39,14 @@ module.exports = async function vaults (t) {
   await js("document.querySelector('.vault-title').click()")
   await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Job').click()")
   await waitFor('back in Job', `${vaultTitle} === 'Job' && JSON.stringify(${titles}) === '["Budget plan"]' && ${theme} === '${other}'`)
+  // A note open beside the list closes when the vault changes.
+  await t.openNote('Budget plan')
+  await js("document.querySelector('.vault-title').click()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Notes').click()")
+  await waitFor('note closed', `${vaultTitle} === 'Notes' && !document.querySelector('.pane-main .ProseMirror')`)
+  await js("document.querySelector('.vault-title').click()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Job').click()")
+  await waitFor('back in Job again', `${vaultTitle} === 'Job'`)
   step('switch vaults')
 
   // Move to vault: Budget plan goes to Notes.
