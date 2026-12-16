@@ -62,6 +62,10 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   App Intent and its phrases ("Make a note in PearNote") to AppDelegate.swift;
   Siri asks for the text, `modules/siri-note` hands it to the page
   (`shell:siri:take`) and it becomes a note in the open vault.
+- Focus mode (Settings > Writing, this device only, `useFocusMode` in
+  `src/ui/App.jsx`): with a note open, the list and the bars are hidden
+  until the pointer is over them or they are tapped (`.focus-mode` in
+  `src/ui/theme.js`).
 - `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.
@@ -135,7 +139,7 @@ in Electron's folder, encrypted with the system keystore where there is one.
 `npm run smoke:desktop` (also the last step of `npm run verify`) drives the
 real UI in Electron with an offscreen window and real key events, in eight
 parts, each its own launch with a throwaway data folder: `notes` (the list
-beside the note, search, pins, tags, trash, Today's note, New from template, Version history), `links` (`[[`, Linked from, Mentioned in, Outline, Ctrl+O and Ctrl+N),
+beside the note, search, pins, tags, trash, Today's note, New from template, Version history, Focus mode), `links` (`[[`, Linked from, Mentioned in, Outline, Ctrl+O and Ctrl+N),
 `files` (import, a picture, Share as Markdown, export, with the file dialogs
 answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
 recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`
