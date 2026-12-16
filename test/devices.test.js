@@ -113,6 +113,21 @@ test('a second device links, gets the phrase and the notes, and can write', { ti
   // A name set on one device reaches the other (proposals/2026-12-14-profiles.md).
   await b.call('profile:set', { name: 'Sam' })
   assert.equal(await waitFor(async () => { await a.call('note:list'); return (await a.call('profile:get')).name === 'Sam' }), true)
+
+  // A vault made on one device reaches the other, which can write in it
+  // (proposals/2026-12-16-vaults.md).
+  const { id: work } = await a.call('vault:create', { name: 'Work' })
+  const { id: w1 } = await a.call('note:create')
+  await a.call('note:update', { id: w1, data: write(null, ['Work note']) })
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await b.call('vault:list')).some((v) => v.id === work && v.name === 'Work') }), true)
+  await b.call('vault:open', { vault: work })
+  assert.equal(await waitFor(async () => (await b.call('note:list')).some((n) => n.title === 'Work note')), true)
+  const { id: w2 } = await b.call('note:create')
+  await b.call('note:update', { id: w2, data: write(null, ['Written on B']) })
+  assert.equal(await waitFor(async () => (await a.call('note:list')).some((n) => n.title === 'Written on B')), true)
+  assert.equal((await b.call('vault:list')).find((v) => v.current).id, work)
+  await b.call('vault:open', { vault: 'main' })
+  assert.equal((await b.call('note:list')).some((n) => n.title === 'Written on B'), false)
 })
 
 test('a device that has notes cannot be linked', { timeout: 60000 }, async (t) => {

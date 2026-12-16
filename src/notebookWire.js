@@ -55,7 +55,12 @@ function validMove (op) {
   return keys.every((k) => isHex64(k) && typeof op.sealed[k] === 'string' && op.sealed[k].length > 0 && op.sealed[k].length <= 200) && isTime(op.at)
 }
 
-function notebookDecision (op, { noteExists = false, tagExists = false, moved = false } = {}) {
+// A vault's name and theme (proposals/2026-12-16-vaults.md §2).
+const MAX_VAULT_NAME = 60
+const THEMES = ['phone', 'light', 'dark']
+const isVaultName = (s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_VAULT_NAME && s === s.trim()
+
+function notebookDecision (op, { noteExists = false, tagExists = false, moved = false, vaultExists = false } = {}) {
   if (!op || typeof op !== 'object' || typeof op.type !== 'string') return 'skip'
   if (op.v !== WIRE_VERSION) return Number.isSafeInteger(op.v) && op.v > WIRE_VERSION ? 'future' : 'skip'
   switch (op.type) {
@@ -85,6 +90,10 @@ function notebookDecision (op, { noteExists = false, tagExists = false, moved = 
       return op.off === true ? 'accept' : 'skip'
     case 'profile':
       return isProfileName(op.name) && validAvatar(op.avatar) && isTime(op.at) ? 'accept' : 'skip'
+    case 'vault':
+      return isId(op.vault) && !vaultExists && isGroupId(op.baseId) && isHex64(op.topicKey) && isHex64(op.bootstrap) && isHex64(op.encryptionKey) ? 'accept' : 'skip'
+    case 'settings':
+      return isVaultName(op.name) && THEMES.includes(op.theme) ? 'accept' : 'skip'
     default:
       return 'skip'
   }
@@ -110,7 +119,8 @@ async function applyNotebookOp (op, ctx) {
   const tagRow = tag ? (await view.get(tagKey(tag)))?.value : null
   const tagExists = !!tagRow && !tagRow.deleted
   const moved = op && op.type === 'move' ? !!(await view.get('moved')) : false
-  const decision = notebookDecision(op, { noteExists, tagExists, moved })
+  const vaultExists = op && op.type === 'vault' && isId(op.vault) ? !!(await view.get('vault/' + op.vault)) : false
+  const decision = notebookDecision(op, { noteExists, tagExists, moved, vaultExists })
   if (decision === 'future') { if (emit) emit('notebook:future', { type: op.type, v: op.v }); return }
   if (decision !== 'accept') return
 
@@ -161,6 +171,12 @@ async function applyNotebookOp (op, ctx) {
     case 'profile':
       await view.put('profile', { name: op.name, avatar: op.avatar, at: op.at })
       break
+    case 'vault':
+      await view.put('vault/' + op.vault, { baseId: op.baseId, topicKey: op.topicKey, bootstrap: op.bootstrap, encryptionKey: op.encryptionKey })
+      break
+    case 'settings':
+      await view.put('settings', { name: op.name, theme: op.theme })
+      break
   }
 }
 
@@ -172,6 +188,8 @@ module.exports = {
   isProfileName,
   validAvatar,
   MAX_PROFILE_NAME,
+  isVaultName,
+  MAX_VAULT_NAME,
   noteKey,
   tagKey,
   yPrefix,

@@ -2,7 +2,7 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
 import { setTheme, loadTheme, TAG_COLOURS } from './theme.js'
@@ -42,6 +42,45 @@ function useNotes ({ trash, tag, q }) {
   }, [trash, tag, q])
   useEffect(() => { load(); return on('group:updated', load) }, [load])
   return { notes, error, reload: load, q: shown }
+}
+
+// Vaults (proposals/2026-12-16-vaults.md). The open vault's theme, once it
+// has one, is put on the page here, so a change on another device shows.
+function useVaults () {
+  const [vaults, setVaults] = useState([])
+  const load = useCallback(() => call('vault:list').then((list) => {
+    setVaults(list)
+    const cur = list.find((v) => v.current)
+    if (cur && cur.theme && cur.theme !== loadTheme()) setTheme(cur.theme)
+    return list
+  }).catch(() => []), [])
+  useEffect(() => { load(); return on('group:updated', load) }, [load])
+  return { vaults, current: vaults.find((v) => v.current) || null, reload: load }
+}
+
+// Pick the vault to work in, or make a new one.
+function VaultSheet ({ vaults, onPick, onCreate, onClose }) {
+  const [name, setName] = useState(null)
+  const [error, setError] = useState(null)
+  const create = async () => {
+    try { await onCreate(name) } catch (e) { setError(e.message) }
+  }
+  return (
+    <Sheet title='Vaults' onClose={onClose}>
+      {vaults.map((v) => (
+        <button key={v.id} className='menu-item' aria-current={v.current ? 'true' : undefined} onClick={() => onPick(v.id)}>
+          <span style={{ flex: 1 }}>{v.name || 'Vault'}</span>{v.current && <Check size={20} />}
+        </button>
+      ))}
+      {name === null
+        ? <button className='menu-item' onClick={() => setName('')}><Plus size={22} /> New vault</button>
+        : <>
+          <input className='field' aria-label='Vault name' placeholder='Vault name' value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') create() }} style={{ width: '100%', marginTop: 8 }} />
+          {error && <p className='muted tight'>{error}</p>}
+          <div className='btn-pair'><button className='btn' disabled={!name.trim()} onClick={create}>Create vault</button></div>
+        </>}
+    </Sheet>
+  )
 }
 
 function useTags () {
@@ -188,12 +227,27 @@ function ProfileSection ({ onNotice }) {
 }
 
 // Settings, in sections as in the sibling apps: profile, devices and sync,
-// your notes (export and import) and appearance.
+// your notes (export and import), the open vault's name and its appearance.
 function SettingsScreen ({ onBack, onDevices }) {
   const [sheet, setSheet] = useState(null)
   const [notice, setNotice] = useState(null)
   const [theme, setThemeChoice] = useState(loadTheme())
-  const pick = (t) => { setTheme(t); setThemeChoice(t) }
+  // The open vault's name and theme (proposals/2026-12-16-vaults.md).
+  const { current: vault, reload: reloadVaults } = useVaults()
+  const [vaultName, setVaultName] = useState(null)
+  // Saved on Enter and again on leaving the box: sent once.
+  const sentName = useRef(null)
+  useEffect(() => { if (vault) { setVaultName(vault.name); sentName.current = null; if (vault.theme) setThemeChoice(vault.theme) } }, [vault && vault.id, vault && vault.name, vault && vault.theme])
+  const saveVaultName = () => {
+    if (!vault || vaultName === null || vaultName.trim() === vault.name || vaultName.trim() === sentName.current) return
+    if (!vaultName.trim()) { setVaultName(vault.name); return }
+    sentName.current = vaultName.trim()
+    call('vault:set', { vault: vault.id, name: vaultName }).then(reloadVaults).catch((e) => setNotice(e.message))
+  }
+  const pick = (t) => {
+    setTheme(t); setThemeChoice(t)
+    if (vault) call('vault:set', { vault: vault.id, theme: t }).then(reloadVaults).catch((e) => setNotice(e.message))
+  }
   const row = (icon, label, onClick) => <button className='menu-item' onClick={onClick}>{icon}<span style={{ flex: 1 }}>{label}</span><CaretRight size={20} /></button>
   const doExport = async () => {
     try { const n = await exportAll(); setNotice(n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { setNotice('Could not export. ' + e.message) }
@@ -224,6 +278,10 @@ function SettingsScreen ({ onBack, onDevices }) {
         <div className='section'>Your notes</div>
         <button className='menu-item' onClick={doExport}><Export size={22} /> Export all notes</button>
         <button className='menu-item' onClick={doImport}><DownloadSimple size={22} /> Import Markdown notes</button>
+        <div className='section'>This vault</div>
+        <div style={{ marginTop: 8, padding: '0 8px' }}>
+          <input className='field' aria-label='Vault name' placeholder='Vault name' value={vaultName ?? ''} maxLength={60} onChange={(e) => setVaultName(e.target.value)} onBlur={saveVaultName} onKeyDown={(e) => { if (e.key === 'Enter') { saveVaultName(); e.target.blur() } }} style={{ width: '100%' }} />
+        </div>
         <div className='section'>Appearance</div>
         <div className='btn-pair' style={{ marginTop: 8, padding: '0 8px' }}>
           {[['phone', 'Phone'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => (
@@ -287,6 +345,16 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, tras
   const [notice, setNotice] = useState(null)
   const { tags, reload: reloadTags } = useTags()
   const { notes, error, reload } = useNotes({ trash: false, tag, q })
+  const { vaults, current: vault, reload: reloadVaults } = useVaults()
+  const switched = () => { setMenu(null); setTag(null); setQ(''); reload(); reloadTags(); reloadVaults() }
+  const openVault = async (id) => { await call('vault:open', { vault: id }).catch((e) => setNotice(e.message)); switched() }
+  // Notes keeps the theme it had, so switching back to it brings that back.
+  const newVault = async (name) => {
+    const main = vaults.find((v) => v.id === 'main')
+    if (main && !main.theme) await call('vault:set', { vault: 'main', theme: loadTheme() })
+    await call('vault:create', { name, theme: loadTheme() })
+    switched()
+  }
   // Once there is a note to lose (src/ui/phraseNudge.js).
   const nudge = !phraseShown() && !!notes && notes.length > 0
   const [restored, setRestored] = useState(false)
@@ -297,7 +365,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, tras
   return (
     <div className='app'>
       <div className='bar'>
-        <h1>Notes</h1>
+        <h1><button className='vault-title' aria-label={'Vault: ' + (vault ? vault.name || 'Vault' : 'Notes') + '. Change vault'} onClick={() => setMenu('vaults')}>{vault ? vault.name || 'Vault' : 'Notes'}<CaretDown size={20} weight='bold' /></button></h1>
         <button className='icon-btn' aria-label='Menu' onClick={() => setMenu('main')}><DotsThreeVertical size={24} weight='bold' />{nudge && <span className='nudge-dot' aria-hidden='true' />}</button>
       </div>
       <div className='scroll'>
@@ -340,6 +408,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, current, tras
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
       {menu === 'templates' && <TemplatesSheet tags={tags} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} onError={(m) => { setMenu(null); setNotice(m) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
+      {menu === 'vaults' && <VaultSheet vaults={vaults} onClose={() => setMenu(null)} onPick={openVault} onCreate={newVault} />}
     </div>
   )
 }
@@ -446,7 +515,9 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   const [error, setError] = useState(null)
   const { tags, reload: reloadTags } = useTags()
   const editorRef = useRef(null)
-  useEffect(() => { call('note:open', { id }).then((r) => { setEditable(r.editable !== false); setState(r.state) }).catch((e) => setError(e.message)) }, [id])
+  // Sharing is only from Notes for now (vaults, part 1).
+  const [vault, setVault] = useState('main')
+  useEffect(() => { call('note:open', { id }).then((r) => { setEditable(r.editable !== false); setVault(r.vault || 'main'); setState(r.state) }).catch((e) => setError(e.message)) }, [id])
   // Linked from and Mentioned in read every note, so they are asked for only
   // when another note changed, was added or went, or this one's title changed;
   // typing in this note alone does not ask again.
@@ -510,7 +581,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       {sheet === 'versions' && <VersionsSheet id={id} editorRef={editorRef} onClose={() => setSheet(null)} />}
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)}>
-          <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>
+          {vault === 'main' && <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>}
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
           <button className='menu-item' onClick={() => setSheet('outline')}><TextAlignLeft size={22} /> Outline</button>
           {canEdit && <button className='menu-item' onClick={() => setSheet('versions')}><ClockCounterClockwise size={22} /> Version history</button>}
