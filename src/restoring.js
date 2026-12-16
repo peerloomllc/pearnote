@@ -91,7 +91,10 @@ async function editHere (ctx) {
   if (oldBase.writable) { await ctx.localDb.del(READONLY).catch(() => {}); return { groupId: oldId } }
   await oldBase.update()
   const g = await ctx.createGroup({ name: 'notebook' })
-  await require('./move').copyInto(ctx, oldBase.view, g.groupId, oldId)
+  const move = require('./move')
+  await move.copyInto(ctx, oldBase.view, g.groupId, oldId)
+  // Vaults are read-only here too: each is copied into a new one.
+  await move.moveVaults(ctx, await move.vaultRows(oldBase.view), g.groupId)
   await notes.useNotebook(ctx, g.groupId, { since: Date.now() })
   await ctx.localDb.del(READONLY).catch(() => {})
   seeders().pokeKeyring(ctx.engine)

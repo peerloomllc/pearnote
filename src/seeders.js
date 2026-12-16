@@ -52,6 +52,9 @@ async function ownSeeders (ctx) {
 async function seedersFor (ctx, id, base) {
   const nbId = await notesOwn().notebookId(ctx)
   if (id === nbId) return ownSeeders(ctx)
+  // A vault's base (proposals/2026-12-16-vaults.md): backed up like the notebook.
+  const nbBase = nbId && ctx.bases.get(nbId)
+  if (nbBase) for await (const e of nbBase.view.createReadStream({ gte: 'vault/', lt: 'vault/\xff' })) if (e.value.baseId === id) return ownSeeders(ctx)
   const note = (await base.view.get('note').catch(() => null))?.value
   if (!note || (await base.view.get('moved').catch(() => null))) return []
   const nb = nbId && ctx.bases.get(nbId)

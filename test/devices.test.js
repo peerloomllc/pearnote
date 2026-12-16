@@ -193,6 +193,70 @@ test('removing a device moves the notebook; the others follow, the removed one d
   assert.equal((await status(c)).groupId, before)
 })
 
+// Vaults (proposals/2026-12-16-vaults.md §5): each vault moves to new keys
+// with the notebook; the removed device keeps only the old ones, and what a
+// staying device wrote to the old vault before following is carried over.
+test('removing a device moves every vault too', { timeout: 300000 }, async (t) => {
+  const [a, b, c] = await linkedPair(t, 3)
+  const { id: work } = await a.call('vault:create', { name: 'Work' })
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Budget', 'one']) })
+  await link(a, b)
+  await link(a, c)
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 3, 60000), true)
+  for (const d of [b, c]) {
+    assert.equal(await waitFor(async () => { await d.call('note:list'); return (await d.call('vault:list')).some((v) => v.id === work && v.name === 'Work') }, 90000), true)
+    await d.call('vault:open', { vault: work })
+    assert.equal(await waitFor(async () => (await d.call('note:list')).some((n) => n.title === 'Budget'), 90000), true)
+  }
+  const oldBase = (await a.call('vault:list')).find((v) => v.id === work).baseId
+  const cSelf = (await c.call('device:list')).find((d) => d.self).writerKey
+  const { state } = await b.call('note:open', { id })
+  await a.call('device:remove', { writerKey: cSelf })
+  await b.call('note:update', { id, data: write(state, ['Budget', 'one', 'from B before following']) })
+
+  const newBase = (await a.call('vault:list')).find((v) => v.id === work).baseId
+  assert.notEqual(newBase, oldBase)
+  assert.equal((await a.call('vault:list')).find((v) => v.id === work).name, 'Work')
+  const after = (await status(a)).groupId
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await status(b)).groupId === after }, 90000), true)
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await b.call('vault:list')).find((v) => v.id === work).baseId === newBase }, 90000), true)
+  assert.equal(await waitFor(async () => (await a.call('note:list')).find((n) => n.id === id)?.snippet.includes('from B before following'), 90000), true)
+  const { id: later } = await b.call('note:create')
+  await b.call('note:update', { id: later, data: write(null, ['After the move']) })
+  assert.equal(await waitFor(async () => (await a.call('note:list')).some((n) => n.title === 'After the move'), 90000), true)
+
+  assert.equal(await waitFor(async () => { await c.call('note:list'); return (await status(c)).removed === true }, 60000), true)
+  assert.equal((await c.call('vault:list')).find((v) => v.id === work).baseId, oldBase)
+})
+
+// A 1.0.0 build that removes a device moves only the notebook; the vault
+// rows are lost from the new one. The next new build to follow moves them.
+test('a vault lost in an old build\'s move is moved again by a device that follows', { timeout: 300000 }, async (t) => {
+  const move = require('../src/move')
+  const [a, b, c] = await linkedPair(t, 3)
+  const { id: work } = await b.call('vault:create', { name: 'Work' })
+  const { id } = await b.call('note:create')
+  await b.call('note:update', { id, data: write(null, ['Kept', 'in Work']) })
+  await link(b, a)
+  await link(b, c)
+  assert.equal(await waitFor(async () => (await b.call('device:list')).length === 3, 60000), true)
+  assert.equal(await waitFor(async () => { await a.call('note:list'); return (await a.call('vault:list')).some((v) => v.id === work) }, 90000), true)
+  const oldBase = (await b.call('vault:list')).find((v) => v.id === work).baseId
+  const cSelf = (await c.call('device:list')).find((d) => d.self).writerKey
+  const real = move.moveVaults
+  move.moveVaults = async () => {}
+  try { await a.call('device:remove', { writerKey: cSelf }) } finally { move.moveVaults = real }
+  assert.equal((await a.call('vault:list')).some((v) => v.id === work), false)
+
+  const after = (await status(a)).groupId
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await status(b)).groupId === after }, 90000), true)
+  assert.equal(await waitFor(async () => { await b.call('note:list'); const v = (await b.call('vault:list')).find((x) => x.id === work); return !!v && v.baseId !== oldBase }, 90000), true)
+  assert.equal(await waitFor(async () => { await a.call('note:list'); const v = (await a.call('vault:list')).find((x) => x.id === work); return !!v && v.baseId !== oldBase && v.name === 'Work' }, 90000), true)
+  await a.call('vault:open', { vault: work })
+  assert.equal(await waitFor(async () => (await a.call('note:list')).some((n) => n.title === 'Kept'), 90000), true)
+})
+
 test('pins, trash and tags changed before following a move are carried, later changes kept', { timeout: 240000 }, async (t) => {
   const [a, b, c] = await linkedPair(t, 3)
   const ids = []

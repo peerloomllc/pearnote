@@ -445,6 +445,7 @@ const methods = {
   // { trash, tag, q } -> notes, pinned first, then most recently changed.
   'note:list': async ({ trash = false, tag = null, q = '' } = {}, ctx) => {
     await move.followMove(ctx, module.exports.own).catch(() => {})
+    await move.carryVaults(ctx, module.exports.own).catch(() => {})
     const nb = await notebook(ctx)
     await nb.base.update()
     await require('./share').ensureShared(ctx, nb.base.view).catch(() => {})
@@ -687,7 +688,7 @@ const methods = {
     for (const id of ['main', ...(await vaultRows(ctx)).map((r) => r.id)]) {
       const sp = await vaultSpace(ctx, id).catch(() => null)
       const st = sp ? (await sp.base.view.get('settings'))?.value : null
-      out.push({ id, name: st ? st.name : (id === 'main' ? 'Notes' : ''), theme: st ? st.theme : null, current: id === cur })
+      out.push({ id, name: st ? st.name : (id === 'main' ? 'Notes' : ''), theme: st ? st.theme : null, current: id === cur, baseId: sp ? sp.groupId : null })
     }
     return out
   },
