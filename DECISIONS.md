@@ -3,6 +3,17 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-16 - Vaults: each vault its own base, keys in the notebook
+Tier: T3 (proposals/2026-12-16-vaults.md, PR #69)
+Context: Tim asked for Obsidian-style vaults: separate collections of notes, one open at a time.
+Choice: the notebook is the first vault, Notes; each other vault is a notebook-shaped base whose
+keys sit in the notebook's `vault/` rows (as `shared/` rows hold shared notes' keys), so linking,
+the seeder keyring and restore carry them unchanged. Name and theme live in each vault's own base.
+Removing a device moves every vault. Tags are per vault; deleting a vault trashes its notes.
+Alternatives: a vault label on each note in one notebook (T2, simpler, but a whole vault could never
+be shared).
+Consequence: 1.0.0 builds see only Notes; a new build repairs vault keys after an old build's move.
+
 ## 2026-12-14 - Profiles: a name and picture in the notebook and in each shared note
 Tier: T2 (proposals/2026-12-14-profiles.md, PR #39)
 Context: shared notes listed people as "Someone you invited"; the sibling apps have a name and picture.
