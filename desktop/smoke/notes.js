@@ -109,6 +109,8 @@ module.exports = async function notes (t) {
   const op = (sel) => `getComputedStyle(document.querySelector('${sel}').firstElementChild).opacity`
   await waitFor('hidden', `document.documentElement.classList.contains('focus-mode') && ${op('.pane-list')} === '0' && ${op('.pane-main .bar')} === '0'`)
   await js("document.querySelector('.pane-list').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
+  // A clicked note keeps focus in the list; it must still slide away.
+  await js("document.querySelector('.pane-list .card').focus()")
   await waitFor('list shown', `${op('.pane-list')} === '1' && ${op('.pane-list .bar')} === '1' && ${op('.pane-main .bar')} === '0'`)
   await js("document.querySelector('.pane-main .ProseMirror').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
   await sleep(600)
