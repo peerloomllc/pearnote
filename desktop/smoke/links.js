@@ -4,7 +4,7 @@
 // ==highlight==, Mentioned in, the Outline and Ctrl+O / Ctrl+N.
 
 module.exports = async function links (t) {
-  const { js, step, waitFor, type, key, newNote, openNote, sleep } = t
+  const { js, step, waitFor, type, key, newNote, openNote, sleep, click } = t
 
   await newNote('Target\nthe linked note')
   await newNote('Source\nsee ')
@@ -30,8 +30,21 @@ module.exports = async function links (t) {
   step('link opens the note')
 
   await waitFor('Linked from Source', "(() => { const b = document.querySelector('.pane-main .backlinks'); return !!b && b.textContent.includes('Linked from') && b.textContent.includes('Source') })()")
-  await openNote('Source')
   step('linked from')
+
+  // Eye buttons: hide the links, the formatting bar and the list, then show them.
+  await click('Hide links to this note')
+  await waitFor('links hidden', "!document.querySelector('.pane-main .backlinks').textContent.includes('Linked from')")
+  await click('Hide formatting bar')
+  await waitFor('toolbar hidden', "!document.querySelector('.pane-main .toolbar') && !!document.querySelector('[aria-label=\"Show formatting bar\"]')")
+  await click('Hide notes list')
+  await waitFor('list hidden', "document.querySelector('.pane-list').classList.contains('pane-hidden') && getComputedStyle(document.querySelector('.pane-list > .app')).display === 'none'")
+  await click('Show notes list')
+  await click('Show formatting bar')
+  await click('Show links to this note')
+  await waitFor('all shown', "!document.querySelector('.pane-list').classList.contains('pane-hidden') && !!document.querySelector('.pane-main .toolbar') && document.querySelector('.pane-main .backlinks').textContent.includes('Linked from')")
+  step('hide and show')
+  await openNote('Source')
 
   // Typing / on a new line opens the insert menu; a pick replaces the /.
   await js("(() => { const pm = document.querySelector('.pane-main .ProseMirror'); pm.focus(); const r = document.createRange(); r.selectNodeContents(pm); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r) })()")
