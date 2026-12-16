@@ -25,6 +25,15 @@ module.exports = async function links (t) {
   await waitFor('link to the new note', "!document.querySelector('.sheet') && [...document.querySelectorAll('.pane-main .ProseMirror .note-link')].some((l) => l.textContent.includes('Brand new')) && [...document.querySelectorAll('.pane-list .card-title')].some((c) => c.textContent === 'Brand new')")
   step('[[ + Enter makes the note')
 
+  // A note made this way keeps what is typed in it (the editor's own first
+  // change, an empty line after the title, must be saved too).
+  await openNote('Brand new')
+  await js("document.querySelector('.pane-main .ProseMirror').focus()")
+  await type('My ')
+  await waitFor('typed text saved', "[...document.querySelectorAll('.pane-list .card-title')].some((c) => c.textContent === 'My Brand new')")
+  await openNote('Source')
+  step('typing in the made note')
+
   await js("document.querySelector('.pane-main .ProseMirror .note-link').click()")
   await waitFor('Target open from the link', "!!document.querySelector('.pane-main .ProseMirror') && document.querySelector('.pane-main .ProseMirror').textContent.startsWith('Target')")
   step('link opens the note')

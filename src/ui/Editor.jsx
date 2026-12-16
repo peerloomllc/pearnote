@@ -50,12 +50,6 @@ export function noteExtensions (doc) {
 // onNotice(text) shows a short message (a picture that could not be added).
 // editable false: a note shared with you to read only (no toolbar, no edits).
 export default function Editor ({ id, state, editable = true, editorRef, onLinkPicker, onNotice, footer }) {
-  const doc = useMemo(() => {
-    const d = new Y.Doc()
-    Y.applyUpdate(d, fromB64(state), 'remote')
-    return d
-  }, [id])
-
   // Local edits, merged and sent after a short pause, and on leaving.
   const queue = useRef([])
   const timer = useRef(null)
@@ -66,18 +60,28 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     queue.current = []
     call('note:update', { id, data: toB64(update) }).catch(() => {})
   }
+  const onUpdate = (update, origin) => {
+    if (origin === 'remote') return
+    queue.current.push(update)
+    if (!timer.current) timer.current = setTimeout(flush, SAVE_DELAY_MS)
+  }
+  // Listened to from the start: the editor's own first change (the empty
+  // line it adds after a lone heading) comes before any effect runs, and
+  // every later edit builds on it, so without it the saved note keeps only
+  // what was deleted.
+  const doc = useMemo(() => {
+    const d = new Y.Doc()
+    Y.applyUpdate(d, fromB64(state), 'remote')
+    d.on('update', onUpdate)
+    return d
+  }, [id])
+
   useEffect(() => {
-    const onUpdate = (update, origin) => {
-      if (origin === 'remote') return
-      queue.current.push(update)
-      if (!timer.current) timer.current = setTimeout(flush, SAVE_DELAY_MS)
-    }
-    doc.on('update', onUpdate)
     // Changes that reached the notebook from elsewhere.
     const offUpdated = on('group:updated', () => {
       call('note:open', { id }).then((r) => Y.applyUpdate(doc, fromB64(r.state), 'remote')).catch(() => {})
     })
-    return () => { doc.off('update', onUpdate); offUpdated(); flush() }
+    return () => { offUpdated(); flush() }
   }, [doc])
 
   const editor = useEditor({
