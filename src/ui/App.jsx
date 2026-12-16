@@ -296,6 +296,8 @@ function SettingsScreen ({ onBack, onDevices }) {
         <button className='menu-item' onClick={doExport}><Export size={22} /> Export this vault</button>
         <button className='menu-item' onClick={doImport}><DownloadSimple size={22} /> Import Markdown notes</button>
         {vault && vault.id !== 'main' && <button className='menu-item danger' data-haptic='warn' onClick={() => setSheet('deleteVault')}><Trash size={22} /> Delete this vault</button>}
+        <div className='section'>Writing</div>
+        <FocusSwitch />
         <div className='section'>Devices and sync</div>
         {row(<Devices size={22} />, <>Your devices{!phraseShown() && <span className='nudge-dot' style={{ display: 'inline-block', marginLeft: 8 }} aria-hidden='true' />}</>, onDevices)}
         {!phraseShown() && <p className='muted tight' style={{ margin: '0 16px 8px' }}>Write down your recovery phrase, so you can get your notes back if you lose this device.</p>}
@@ -315,6 +317,56 @@ function SettingsScreen ({ onBack, onDevices }) {
       {sheet === 'computer' && <Sheet title='This computer' onClose={() => setSheet(null)}><ThisComputer /></Sheet>}
       {sheet === 'connection' && <Sheet title='Connection' onClose={() => setSheet(null)}><Connection /><SeederSection /></Sheet>}
     </div>
+  )
+}
+
+// Focus mode (Settings > Writing), this device only: while a note is open,
+// the notes list and the bars around the note are hidden until the pointer
+// moves over them or they are tapped.
+const FOCUS_KEY = 'pearnote:focus'
+const loadFocus = () => { try { return localStorage.getItem(FOCUS_KEY) === 'on' } catch { return false } }
+function saveFocus (on) {
+  try { localStorage.setItem(FOCUS_KEY, on ? 'on' : 'off') } catch {}
+  window.dispatchEvent(new Event('pearnote:focus'))
+}
+function useFocusMode (active) {
+  const [on, setOn] = useState(loadFocus)
+  useEffect(() => { const f = () => setOn(loadFocus()); window.addEventListener('pearnote:focus', f); return () => window.removeEventListener('pearnote:focus', f) }, [])
+  const hiding = on && active
+  useEffect(() => {
+    document.documentElement.classList.toggle('focus-mode', hiding)
+    if (!hiding) return
+    let timer
+    const hideAll = () => document.querySelectorAll('.revealed').forEach((e) => e.classList.remove('revealed'))
+    // The list first: its own bar is part of it.
+    const zone = (t) => t.closest?.('.pane-list') || t.closest?.('.bar, .toolbar')
+    const over = (e) => {
+      const z = zone(e.target)
+      clearTimeout(timer)
+      if (z) {
+        document.querySelectorAll('.revealed').forEach((x) => { if (x !== z) x.classList.remove('revealed') })
+        z.classList.add('revealed')
+        // A tap shows it for a few seconds; the pointer, while it is there.
+        if (e.pointerType !== 'mouse') timer = setTimeout(hideAll, 4000)
+      } else if (e.pointerType === 'mouse') timer = setTimeout(hideAll, 400)
+    }
+    document.addEventListener('pointerover', over)
+    document.addEventListener('pointerdown', over)
+    return () => { clearTimeout(timer); document.removeEventListener('pointerover', over); document.removeEventListener('pointerdown', over); hideAll() }
+  }, [hiding])
+  return on
+}
+
+function FocusSwitch () {
+  const on = useFocusMode(false)
+  return (
+    <>
+      <button className='menu-item' aria-pressed={on} onClick={() => saveFocus(!on)}>
+        <span style={{ flex: 1 }}>Focus mode</span>
+        <span className='switch' aria-hidden='true' />
+      </button>
+      <p className='muted tight' style={{ margin: '0 16px 8px' }}>Hides the notes list and the toolbars while a note is open. Move the pointer over them, or tap where they were, to bring them back. On this device only.</p>
+    </>
   )
 }
 
@@ -777,6 +829,7 @@ function useWide () {
 
 export default function App () {
   const [screen, setScreen] = useState(ROUTE?.screen || { name: 'list' })
+  useFocusMode(screen.name === 'note')
   // First run (Onboarding.jsx): 'welcome', 'tour' or 'name', or null once over.
   // `tour` is the tour again from About.
   const [first, setFirst] = useState(() => (firstRunDone() ? null : 'welcome'))
