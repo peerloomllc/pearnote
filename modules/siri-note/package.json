@@ -1,0 +1,9 @@
+{
+  "name": "siri-note",
+  "version": "1.0.0",
+  "description": "Hand notes made with Siri to the app",
+  "main": "index.ts",
+  "license": "MIT",
+  "author": "PeerLoom",
+  "homepage": "https://peerloomllc.com"
+}

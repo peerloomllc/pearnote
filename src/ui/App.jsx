@@ -827,6 +827,17 @@ export default function App () {
     take()
     return on('link:invite', take)
   }, [])
+  // Notes made with Siri on iPhone ("Make a note in PearNote"): each becomes
+  // a note in the open vault, and the last one opens.
+  useEffect(() => {
+    const take = () => call('shell:siri:take').then(async (r) => {
+      let id = null
+      for (const text of (r && r.texts) || []) id = await newNoteWith(toB64(noteState(String(text), '')))
+      if (id) setScreen({ name: 'note', id })
+    }).catch(() => {})
+    take()
+    return on('note:siri', take)
+  }, [])
   const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={() => { if (screen.name === 'note') toList() }} trashed={trashed} onTrashedDone={() => setTrashed(null)} />
   let body
   if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={(trashedId) => { if (typeof trashedId === 'string') setTrashed(trashedId); toList() }} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
