@@ -16,6 +16,7 @@ import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import * as SecureStore from 'expo-secure-store'
 import { excludeFromBackup } from '../modules/backup-exclusion'
+import { takeSiriNotes, onSiriNote } from '../modules/siri-note'
 import { requestLocalNetworkPermission } from '../modules/local-network'
 
 // The worklet keeps everything under <documents>/pearnote (appId in src/bare.js).
@@ -249,6 +250,10 @@ export default function Shell () {
     return () => { cancelled = true }
   }, [])
 
+  // Notes made with Siri while the app runs (plugins/with-ios-siri-note.js);
+  // the UI takes them with shell:siri:take, also when it first loads.
+  useEffect(() => onSiriNote(() => { if (webViewLoaded.current) emitEvent('note:siri', {}) }), [])
+
   // Invite links: from a cold start and while the app runs.
   useEffect(() => {
     readInitialLink()
@@ -342,6 +347,8 @@ export default function Shell () {
           _pendingLink = null
           return reply(id, { url })
         }
+        case 'shell:siri:take':
+          return reply(id, { texts: takeSiriNotes() })
         case 'shell:canBack':
           canBackRef.current = !!args?.can
           return reply(id, { ok: true })

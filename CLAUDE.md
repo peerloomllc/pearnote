@@ -58,6 +58,10 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   `carryVaults` in `src/move.js`), deleting a vault (30 days in the Trash)
   and `Vault name:` links (`note:titles`). Each vault has a look (Pear,
   Sea, Paper, Slate) in its `settings` row (`proposals/2026-12-16-vault-looks.md`).
+- Siri (iPhone): `plugins/with-ios-siri-note.js` adds a "Make a note"
+  App Intent and its phrases ("Make a note in PearNote") to AppDelegate.swift;
+  Siri asks for the text, `modules/siri-note` hands it to the page
+  (`shell:siri:take`) and it becomes a note in the open vault.
 - `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.
