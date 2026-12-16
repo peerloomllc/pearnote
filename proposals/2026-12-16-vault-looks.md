@@ -1,7 +1,9 @@
 # Vault looks: built-in themes per vault
 
-**Status:** draft, for Tim's approval. He chose "a few built-in themes" on
-2026-12-16, after comparing with Obsidian.
+**Status:** approved by Tim 2026-12-16 (PR #76). His answers: the four looks
+as below; Paper also sets note text in a serif font (bundled, nothing
+fetched); Notes gets a look like any vault (question 3 takes the
+recommended answer).
 
 **Goal:** each vault can have its own look, as each Obsidian vault can have
 its own theme, so a work vault and a journal can be told apart at a glance.
@@ -27,8 +29,9 @@ Old builds ignore it, so old and new devices still sync.
   White text on each light main colour is at least 6.3:1, so buttons keep
   the contrast DESIGN.md asks for (the dark ones use dark text, as now).
   Each look sets every suite colour variable (`--color-primary`,
-  `--color-surface-*`, text, border, divider); only the colours change.
-  Font, layout and tag colours stay the same.
+  `--color-surface-*`, text, border, divider). Paper also sets the note
+  text (the editor, not the rest of the app) in a bundled serif font.
+  Layout and tag colours stay the same.
 - **Settings > This vault** gets a row of four round swatches named Pear,
   Sea, Paper and Slate, above System / Light / Dark. Tapping one changes the
   vault's look on all your devices.
