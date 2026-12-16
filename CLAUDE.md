@@ -63,10 +63,13 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   Siri asks for the text, `modules/siri-note` hands it to the page
   (`shell:siri:take`) and it becomes a note in the open vault.
 - Focus mode (Settings > Writing, this device only, `useFocusMode` in
-  `src/ui/App.jsx`): with a note open, the list and the bars are hidden
-  until the pointer is over them or they are tapped (`.focus-mode` in
-  `src/ui/theme.js`). Eye buttons hide the notes list, the formatting bar
-  and a note's links one by one (`src/ui/hidden.js`, this device only).
+  `src/ui/App.jsx`): the list and the bars are hidden (on a wide window on
+  every screen, on a phone while a note is open) until the pointer is over
+  them or they are tapped; the list slides away 1.5 s after the pointer
+  leaves (`.focus-mode` in `src/ui/theme.js`). Eye buttons hide the notes
+  list, the formatting bar and a note's links one by one
+  (`src/ui/hidden.js`, this device only); a hidden list or bar comes back
+  the same way on hover or tap.
 - `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.

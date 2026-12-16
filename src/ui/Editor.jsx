@@ -211,14 +211,15 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     <>
       {slashMenu}
       <div className='scroll'><EditorContent editor={editor} />{footer}</div>
-      {editable && toolbarHidden && <button className='icon-btn show-toolbar' aria-label='Show formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={() => setHidden('toolbar', false)}><Eye size={22} /></button>}
-      {editable && !toolbarHidden && <div className='toolbar' role='toolbar' aria-label='Formatting'>
+      {editable && <div className={'toolbar' + (toolbarHidden ? ' pane-hidden' : '')} role='toolbar' aria-label='Formatting'>
         {tools.map(([label, Icon, active, onClick]) => (
           <button key={label} className={'icon-btn' + (active ? ' on' : '')} aria-label={label} aria-pressed={!!active} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
             <Icon size={22} weight={active ? 'bold' : 'regular'} />
           </button>
         ))}
-        <button className='icon-btn' aria-label='Hide formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={() => setHidden('toolbar', true)} style={{ marginLeft: 'auto', position: 'sticky', right: 0, flexShrink: 0, background: 'var(--color-surface-base)' }}><EyeSlash size={22} /></button>
+        {toolbarHidden
+          ? <button className='icon-btn' aria-label='Show formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={() => setHidden('toolbar', false)} style={{ marginLeft: 'auto', position: 'sticky', right: 0, flexShrink: 0, background: 'var(--color-surface-base)' }}><Eye size={22} /></button>
+          : <button className='icon-btn' aria-label='Hide formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={() => setHidden('toolbar', true)} style={{ marginLeft: 'auto', position: 'sticky', right: 0, flexShrink: 0, background: 'var(--color-surface-base)' }}><EyeSlash size={22} /></button>}
       </div>}
     </>
   )

@@ -330,17 +330,25 @@ function saveFocus (on) {
   try { localStorage.setItem(FOCUS_KEY, on ? 'on' : 'off') } catch {}
   window.dispatchEvent(new Event('pearnote:focus'))
 }
-function useFocusMode (active) {
+// `hidden`: a part hidden with its eye button, which then slides or fades
+// back the same way when the pointer is over it or it is tapped.
+function useFocusMode (active, hidden = false) {
   const [on, setOn] = useState(loadFocus)
   useEffect(() => { const f = () => setOn(loadFocus()); window.addEventListener('pearnote:focus', f); return () => window.removeEventListener('pearnote:focus', f) }, [])
   const hiding = on && active
   useEffect(() => {
     document.documentElement.classList.toggle('focus-mode', hiding)
-    if (!hiding) return
+    if (!hiding && !hidden) return
     let timer
-    const hideAll = () => document.querySelectorAll('.revealed').forEach((e) => e.classList.remove('revealed'))
+    // A part being typed in (the list's search) stays until focus leaves it;
+    // a clicked note or button in it does not keep it.
+    const typing = (e) => { const a = document.activeElement; return !!a && e.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') }
+    const hideAll = () => document.querySelectorAll('.revealed').forEach((e) => { if (!typing(e)) e.classList.remove('revealed') })
+    // The list slides away 1.5 s after the pointer or focus leaves it; a bar
+    // fades sooner.
+    const later = () => setTimeout(hideAll, document.querySelector('.pane-list.revealed') ? 1500 : 400)
     // The list first: its own bar is part of it.
-    const zone = (t) => t.closest?.('.pane-list') || t.closest?.('.bar, .toolbar')
+    const zone = (t) => { const z = t.closest?.('.pane-list') || t.closest?.('.bar, .toolbar'); return z && (hiding || z.classList.contains('pane-hidden')) ? z : null }
     const over = (e) => {
       const z = zone(e.target)
       clearTimeout(timer)
@@ -349,12 +357,14 @@ function useFocusMode (active) {
         z.classList.add('revealed')
         // A tap shows it for a few seconds; the pointer, while it is there.
         if (e.pointerType !== 'mouse') timer = setTimeout(hideAll, 4000)
-      } else if (e.pointerType === 'mouse') timer = setTimeout(hideAll, 400)
+      } else if (e.pointerType === 'mouse') timer = later()
     }
+    const left = (e) => { if (e.target.closest?.('.revealed') && !e.relatedTarget?.closest?.('.revealed')) { clearTimeout(timer); timer = later() } }
     document.addEventListener('pointerover', over)
     document.addEventListener('pointerdown', over)
-    return () => { clearTimeout(timer); document.removeEventListener('pointerover', over); document.removeEventListener('pointerdown', over); hideAll() }
-  }, [hiding])
+    document.addEventListener('focusout', left)
+    return () => { clearTimeout(timer); document.removeEventListener('pointerover', over); document.removeEventListener('pointerdown', over); document.removeEventListener('focusout', left); document.querySelectorAll('.revealed').forEach((x) => x.classList.remove('revealed')) }
+  }, [hiding, hidden])
   return on
 }
 
@@ -366,7 +376,7 @@ function FocusSwitch () {
         <span style={{ flex: 1 }}>Focus mode</span>
         <span className='switch' aria-hidden='true' />
       </button>
-      <p className='muted tight' style={{ margin: '0 16px 8px' }}>Hides the notes list and the toolbars while a note is open. Move the pointer over them, or tap where they were, to bring them back. On this device only.</p>
+      <p className='muted tight' style={{ margin: '0 16px 8px' }}>Hides the notes list and the toolbars (on a phone, while a note is open). Move the pointer over them, or tap where they were, to bring them back. On this device only.</p>
     </>
   )
 }
@@ -414,6 +424,7 @@ function TemplatesSheet ({ tags, onClose, onOpen, onError }) {
 }
 
 function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, current, trashed, onTrashedDone }) {
+  const listHidden = useHidden('list')
   // Store screenshot mode can start with a search typed (screenshot.js).
   const [q, setQ] = useState(ROUTE?.q || '')
   const [tag, setTag] = useState(null)
@@ -443,7 +454,9 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
     <div className='app'>
       <div className='bar'>
         <h1><button className='vault-title' aria-label={'Vault: ' + (vault ? vault.name || 'Vault' : 'Notes') + '. Change vault'} onClick={() => setMenu('vaults')}>{vault ? vault.name || 'Vault' : 'Notes'}<CaretDown size={20} weight='bold' /></button></h1>
-        <button className='icon-btn hide-list' aria-label='Hide notes list' onClick={() => setHidden('list', true)}><EyeSlash size={22} /></button>
+        {listHidden
+          ? <button className='icon-btn hide-list' aria-label='Show notes list' onClick={() => setHidden('list', false)}><Eye size={22} /></button>
+          : <button className='icon-btn hide-list' aria-label='Hide notes list' onClick={() => setHidden('list', true)}><EyeSlash size={22} /></button>}
         <button className='icon-btn' aria-label='Menu' onClick={() => setMenu('main')}><DotsThreeVertical size={24} weight='bold' />{nudge && <span className='nudge-dot' aria-hidden='true' />}</button>
       </div>
       <div className='scroll'>
@@ -835,13 +848,16 @@ function useWide () {
 
 export default function App () {
   const [screen, setScreen] = useState(ROUTE?.screen || { name: 'list' })
-  useFocusMode(screen.name === 'note')
+  const wide = useWide()
   const listHidden = useHidden('list')
+  const toolbarHidden = useHidden('toolbar')
+  // Focus mode hides the list beside any screen on a wide window; on a phone,
+  // where the list is the whole screen, only while a note is open.
+  useFocusMode(screen.name === 'note' || wide, (listHidden && wide) || (toolbarHidden && screen.name === 'note'))
   // First run (Onboarding.jsx): 'welcome', 'tour' or 'name', or null once over.
   // `tour` is the tour again from About.
   const [first, setFirst] = useState(() => (firstRunDone() ? null : 'welcome'))
   const [tour, setTour] = useState(false)
-  const wide = useWide()
   const screenRef = useRef(screen)
   screenRef.current = screen
   // The phone's Back button: the shell sends 'back' while we can go back.
@@ -913,7 +929,7 @@ export default function App () {
         ? <FirstRun step={first} setStep={setFirst} onDone={() => setFirst(null)} />
         : tour
           ? <FirstRun step='tour' setStep={() => setTour(false)} onDone={() => setTour(false)} replay />
-          : wide ? <div className='split'><div className={'pane-list' + (listHidden ? ' pane-hidden' : '')}>{listHidden && <button className='icon-btn show-list' aria-label='Show notes list' onClick={() => setHidden('list', false)}><Eye size={22} /></button>}{list}</div><div className='pane-main'>{body}</div></div> : body}
+          : wide ? <div className={'split' + (listHidden ? ' list-hidden' : '')}><div className={'pane-list' + (listHidden ? ' pane-hidden' : '')}>{list}</div><div className='pane-main'>{body}</div></div> : body}
       {switcher && <LinkPicker title='Go to a note' quick onClose={() => setSwitcher(false)} onPick={(to) => { setSwitcher(false); setScreen({ name: 'note', id: to }) }} />}
       {invite && <JoinSheet key={invite} link={invite} onClose={() => setInvite(null)} onJoined={(nid) => { setInvite(null); setScreen({ name: 'note', id: nid }) }} />}
       {asks.length > 0 && (
