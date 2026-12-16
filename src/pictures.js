@@ -216,10 +216,11 @@ async function rehome (ctx, fromId, toId, doc, skip = new Set()) {
 
 const methods = {
   // { base64, note } -> { src, hash, size }: store a picture the UI has
-  // shrunk, under the note's own base when the note is shared.
+  // shrunk, under the note's own base when the note is shared, else under
+  // the vault the note is in.
   'picture:add': async ({ base64, note }, ctx) => {
     if (typeof base64 !== 'string' || !base64) throw new Error('No picture')
-    const { groupId, base } = await require('./notes').own.notebook(ctx)
+    const { groupId, base } = await require('./notes').own.spaceOf(ctx, note)
     const row = note ? (await base.view.get('shared/' + note))?.value : null
     const to = row && (row.role === 'owner' || row.role === 'editor') && ctx.bases.get(row.baseId) ? row.baseId : groupId
     return put(ctx, to, b4a.from(base64, 'base64'))
@@ -229,7 +230,7 @@ const methods = {
   // so everyone who can open the note can open them (wire protocol §6).
   'picture:rehome': async ({ note, state }, ctx) => {
     if (typeof state !== 'string') throw new Error('bad state')
-    const { groupId, base } = await require('./notes').own.notebook(ctx)
+    const { groupId, base } = await require('./notes').own.spaceOf(ctx, note)
     const row = note ? (await base.view.get('shared/' + note))?.value : null
     const to = row && (row.role === 'owner' || row.role === 'editor') && ctx.bases.get(row.baseId) ? row.baseId : groupId
     const doc = new Y.Doc()
@@ -239,7 +240,7 @@ const methods = {
   },
   // { src, hash } -> { base64 }
   'picture:get': async ({ src, hash }, ctx) => {
-    const { groupId } = await require('./notes').own.notebook(ctx)
+    const { groupId } = await require('./notes').own.space(ctx)
     return { base64: b4a.toString(await get(ctx, baseOf(ctx, src, groupId), src, hash), 'base64') }
   },
 }

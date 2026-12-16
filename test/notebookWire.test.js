@@ -85,3 +85,16 @@ test('a profile: a short trimmed name, and a small JPEG or PNG matching its hash
   assert.equal(d(op({ avatar: pic(Buffer.concat([jpeg, Buffer.alloc(16 * 1024)])) })), 'skip')
   assert.equal(d(op({ avatar: pic(Buffer.from('not a picture at all')) })), 'skip')
 })
+
+test('vaults: a vault row is taken once and must carry its keys; settings need a name and a theme', () => {
+  const vault = { type: 'vault', vault: N, baseId: 'A'.repeat(43), topicKey: 'c'.repeat(64), bootstrap: 'd'.repeat(64), encryptionKey: 'e'.repeat(64), v: 1 }
+  assert.equal(d(vault), 'accept')
+  assert.equal(d(vault, { vaultExists: true }), 'skip')
+  assert.equal(d({ ...vault, encryptionKey: 'nope' }), 'skip')
+  assert.equal(d({ ...vault, vault: 'main' }), 'skip')
+  assert.equal(d({ type: 'settings', name: 'Work', theme: 'dark', v: 1 }), 'accept')
+  assert.equal(d({ type: 'settings', name: ' Work', theme: 'dark', v: 1 }), 'skip')
+  assert.equal(d({ type: 'settings', name: '', theme: 'dark', v: 1 }), 'skip')
+  assert.equal(d({ type: 'settings', name: 'x'.repeat(61), theme: 'dark', v: 1 }), 'skip')
+  assert.equal(d({ type: 'settings', name: 'Work', theme: 'pink', v: 1 }), 'skip')
+})

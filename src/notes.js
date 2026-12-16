@@ -10,6 +10,7 @@ const sodium = require('sodium-universal')
 const wire = require('./notebookWire')
 const move = require('./move')
 const pictures = require('./pictures')
+const { defaultEncodeInvite } = require('@peerloom/core/engine')
 
 const NOTEBOOK = 'notebook:group'
 const TRASH_DAYS = 30
@@ -64,9 +65,55 @@ async function notebook (ctx) {
 const blake2b = (bytes) => { const h = b4a.alloc(32); sodium.crypto_generichash(h, bytes); return b4a.toString(h, 'hex') }
 
 async function append (ctx, op) {
-  const { groupId, base } = await notebook(ctx)
+  await appendIn(ctx, await notebook(ctx), op)
+}
+async function appendIn (ctx, { groupId, base }, op) {
   await ctx.append(groupId, { ...op, v: wire.WIRE_VERSION })
   await base.update()
+}
+
+// Vaults (proposals/2026-12-16-vaults.md). The notebook is the vault `main`;
+// each other vault is a base of its own whose keys are a `vault/` row in the
+// notebook. The vault open on this device is kept in its localDb.
+const CURRENT = 'vault:current'
+async function vaultRows (ctx) {
+  const { base } = await notebook(ctx)
+  return (await rows(base.view, 'vault/')).map((e) => ({ id: e.key.slice('vault/'.length), ...e.value }))
+}
+// { groupId, base, vault } for a vault, joining its base here the first time.
+async function vaultSpace (ctx, vault) {
+  const nb = await notebook(ctx)
+  if (!vault || vault === 'main') return { ...nb, vault: 'main' }
+  const row = (await nb.base.view.get('vault/' + vault))?.value
+  if (!row) throw new Error('no such vault')
+  if (!ctx.bases.get(row.baseId)) {
+    await ctx.joinGroup({ inviteKey: defaultEncodeInvite({ groupId: row.baseId, groupKey: row.topicKey, encryptionKey: row.encryptionKey, bootstrap: row.bootstrap, name: 'vault' }) })
+  }
+  const base = ctx.bases.get(row.baseId)
+  if (!base) throw new Error('vault not open yet')
+  return { groupId: row.baseId, base, vault }
+}
+async function currentVault (ctx) {
+  return (await ctx.localDb.get(CURRENT).catch(() => null))?.value?.vault || 'main'
+}
+// The vault open on this device; Notes when that one cannot be opened.
+async function space (ctx) {
+  try { return await vaultSpace(ctx, await currentVault(ctx)) } catch { return vaultSpace(ctx, 'main') }
+}
+// The vault a note is in: the open one, else whichever holds it.
+async function spaceOf (ctx, id) {
+  const cur = await space(ctx)
+  if (!wire.isId(id) || await cur.base.view.get(wire.noteKey(id))) return cur
+  for (const v of ['main', ...(await vaultRows(ctx)).map((r) => r.id)]) {
+    if (v === cur.vault) continue
+    const sp = await vaultSpace(ctx, v).catch(() => null)
+    if (sp && await sp.base.view.get(wire.noteKey(id))) return sp
+  }
+  return cur
+}
+// Every vault's base open here, so each syncs while the app is open.
+async function ensureVaults (ctx) {
+  for (const r of await vaultRows(ctx)) await vaultSpace(ctx, r.id).catch(() => {})
 }
 
 async function rows (view, prefix) {
@@ -359,8 +406,8 @@ async function tagsOf (view, id) {
   return (await rows(view, wire.taggedPrefix(id))).filter((e) => e.value.on).map((e) => e.key.slice(wire.taggedPrefix(id).length))
 }
 
-async function purge (ctx, id) {
-  await append(ctx, { type: 'purge', note: id })
+async function purge (ctx, id, sp) {
+  await appendIn(ctx, sp || await spaceOf(ctx, id), { type: 'purge', note: id })
   const s = stateFor(ctx)
   s.docs.delete(id)
   s.dirty.delete(id)
@@ -369,10 +416,11 @@ async function purge (ctx, id) {
 
 // Notes trashed more than 30 days ago (by this device's clock) are purged.
 // Shared notes stay: leaving a note comes in a later step.
-async function sweepTrash (ctx, view, now) {
+async function sweepTrash (ctx, sp, now) {
+  const view = sp.base.view
   for (const e of await rows(view, 'trash/')) {
     if (await view.get('shared/' + e.key.slice('trash/'.length))) continue
-    if (now - e.value.at > TRASH_DAYS * DAY) await purge(ctx, e.key.slice('trash/'.length))
+    if (now - e.value.at > TRASH_DAYS * DAY) await purge(ctx, e.key.slice('trash/'.length), sp)
   }
 }
 
@@ -387,10 +435,14 @@ const methods = {
   // { trash, tag, q } -> notes, pinned first, then most recently changed.
   'note:list': async ({ trash = false, tag = null, q = '' } = {}, ctx) => {
     await move.followMove(ctx, module.exports.own).catch(() => {})
-    const { groupId, base } = await notebook(ctx)
-    await base.update()
-    await require('./share').ensureShared(ctx, base.view).catch(() => {})
-    await sweepTrash(ctx, base.view, Date.now())
+    const nb = await notebook(ctx)
+    await nb.base.update()
+    await require('./share').ensureShared(ctx, nb.base.view).catch(() => {})
+    await ensureVaults(ctx)
+    const sp = await space(ctx)
+    const { groupId, base } = sp
+    if (base !== nb.base) await base.update()
+    await sweepTrash(ctx, sp, Date.now())
     const pics = []
     const readOnly = !base.writable && !!(await ctx.localDb.get('restore:readonly').catch(() => null))?.value
     const query = String(q || '').trim().toLowerCase()
@@ -448,7 +500,7 @@ const methods = {
   // Notes in the list that link to this one ("linked from"), computed on
   // this device and never stored (wire protocol §5).
   'note:backlinks': async ({ id }, ctx) => {
-    const { base } = await notebook(ctx)
+    const { base } = await space(ctx)
     const out = []
     for (const e of await rows(base.view, 'note/')) {
       const from = e.key.slice('note/'.length)
@@ -465,8 +517,8 @@ const methods = {
   // would match too much and are skipped.
   'note:mentions': async ({ id }, ctx) => {
     if (!wire.isId(id)) throw new Error('bad note id')
-    const { base } = await notebook(ctx)
-    const title = (await noteDoc(ctx, base.view, id)).sum.title.trim().toLowerCase()
+    const { base } = await space(ctx)
+    const title = (await noteDoc(ctx, (await spaceOf(ctx, id)).base.view, id)).sum.title.trim().toLowerCase()
     if (title.length < 3) return []
     const esc = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const re = new RegExp('(^|[^\\p{L}\\p{N}])' + esc + '($|[^\\p{L}\\p{N}])', 'u')
@@ -484,27 +536,27 @@ const methods = {
 
   'note:create': async (args, ctx) => {
     const id = newId()
-    await append(ctx, { type: 'note', note: id, created: Date.now() })
+    await appendIn(ctx, await space(ctx), { type: 'note', note: id, created: Date.now() })
     return { id }
   },
 
   // The note's whole state, for the editor to start from.
   'note:open': async ({ id }, ctx) => {
     if (!wire.isId(id)) throw new Error('bad note id')
-    const { base } = await notebook(ctx)
+    const { base, vault } = await spaceOf(ctx, id)
     if (!(await base.view.get(wire.noteKey(id)))) throw new Error('no such note')
     const entry = await noteDoc(ctx, base.view, id)
     const shared = (await base.view.get('shared/' + id))?.value
     // A notebook restored from a seeder is read-only until this device is let
     // in or copies it (src/restoring.js).
     const restored = !base.writable && !!(await ctx.localDb.get('restore:readonly').catch(() => null))?.value
-    return { id, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64'), shared: shared ? shared.role : null, editable: !restored && (!shared || (shared.role !== 'viewer' && shared.role !== 'removed')) }
+    return { id, vault, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64'), shared: shared ? shared.role : null, editable: !restored && (!shared || (shared.role !== 'viewer' && shared.role !== 'removed')) }
   },
 
   // { id } -> [{ at }]: earlier versions, newest first.
   'note:versions': async ({ id }, ctx) => {
     if (!wire.isId(id)) throw new Error('bad note id')
-    const { base } = await notebook(ctx)
+    const { base } = await spaceOf(ctx, id)
     return versionTimes(await timedUpdates(ctx, base.view, id)).map((at) => ({ at }))
   },
 
@@ -512,7 +564,7 @@ const methods = {
   // by then). Restoring is done by the editor, as an ordinary edit.
   'note:version': async ({ id, at }, ctx) => {
     if (!wire.isId(id) || typeof at !== 'number') throw new Error('bad version')
-    const { base } = await notebook(ctx)
+    const { base } = await spaceOf(ctx, id)
     const doc = versionAt(await timedUpdates(ctx, base.view, id), at)
     return { state: b4a.toString(Y.encodeStateAsUpdate(doc), 'base64') }
   },
@@ -520,7 +572,8 @@ const methods = {
   // { id, data }: one Yjs update (base64) from the editor.
   'note:update': async ({ id, data }, ctx) => {
     if (!wire.isId(id) || typeof data !== 'string' || !data) throw new Error('bad update')
-    const { base } = await notebook(ctx)
+    const sp = await spaceOf(ctx, id)
+    const { base } = sp
     const nb = await noteBase(ctx, base.view, id)
     if (nb && nb.row.role === 'viewer') throw new Error('You can view this note but not edit it')
     if (nb && nb.row.role === 'removed') throw new Error('You were removed from this note')
@@ -531,17 +584,17 @@ const methods = {
     // Until this device is added to the note base, edits wait in the
     // notebook; replay() carries them over.
     if (nb && nb.base.writable) await ctx.append(nb.row.baseId, { type: 'y', data, at: Date.now(), v: wire.WIRE_VERSION })
-    else await append(ctx, { type: 'y', note: id, data, at: Date.now() })
+    else await appendIn(ctx, sp, { type: 'y', note: id, data, at: Date.now() })
     return { ok: true }
   },
 
-  'note:pin': async ({ id, on }, ctx) => { await append(ctx, { type: 'pin', note: id, on: !!on }); return { ok: true } },
-  'note:trash': async ({ id }, ctx) => { await append(ctx, { type: 'trash', note: id, at: Date.now() }); return { ok: true } },
-  'note:restore': async ({ id }, ctx) => { await append(ctx, { type: 'trash', note: id, at: null }); return { ok: true } },
+  'note:pin': async ({ id, on }, ctx) => { await appendIn(ctx, await spaceOf(ctx, id), { type: 'pin', note: id, on: !!on }); return { ok: true } },
+  'note:trash': async ({ id }, ctx) => { await appendIn(ctx, await spaceOf(ctx, id), { type: 'trash', note: id, at: Date.now() }); return { ok: true } },
+  'note:restore': async ({ id }, ctx) => { await appendIn(ctx, await spaceOf(ctx, id), { type: 'trash', note: id, at: null }); return { ok: true } },
   'note:purge': async ({ id }, ctx) => { await purge(ctx, id); return { ok: true } },
 
   'tag:list': async (args, ctx) => {
-    const { base } = await notebook(ctx)
+    const { base } = await space(ctx)
     return (await rows(base.view, 'tag/')).filter((e) => !e.value.deleted).map((e) => ({ id: e.key.slice('tag/'.length), name: e.value.name, colour: e.value.colour }))
   },
   // Your name and picture (proposals/2026-12-14-profiles.md), kept in the
@@ -565,18 +618,59 @@ const methods = {
   },
   'tag:create': async ({ name, colour = 'grey' }, ctx) => {
     const id = newId()
-    await append(ctx, { type: 'tag', tag: id, name: String(name || '').trim(), colour })
+    await appendIn(ctx, await space(ctx), { type: 'tag', tag: id, name: String(name || '').trim(), colour })
     return { id }
   },
   'tag:rename': async ({ id, name, colour }, ctx) => {
-    const { base } = await notebook(ctx)
-    const cur = (await base.view.get(wire.tagKey(id)))?.value
+    const sp = await space(ctx)
+    const cur = (await sp.base.view.get(wire.tagKey(id)))?.value
     if (!cur || cur.deleted) throw new Error('no such tag')
-    await append(ctx, { type: 'tag', tag: id, name: String(name ?? cur.name).trim(), colour: colour || cur.colour })
+    await appendIn(ctx, sp, { type: 'tag', tag: id, name: String(name ?? cur.name).trim(), colour: colour || cur.colour })
     return { ok: true }
   },
-  'tag:delete': async ({ id }, ctx) => { await append(ctx, { type: 'tag', tag: id, deleted: true }); return { ok: true } },
-  'note:tag': async ({ id, tag, on }, ctx) => { await append(ctx, { type: 'tagged', note: id, tag, on: !!on }); return { ok: true } },
+  'tag:delete': async ({ id }, ctx) => { await appendIn(ctx, await space(ctx), { type: 'tag', tag: id, deleted: true }); return { ok: true } },
+  'note:tag': async ({ id, tag, on }, ctx) => { await appendIn(ctx, await spaceOf(ctx, id), { type: 'tagged', note: id, tag, on: !!on }); return { ok: true } },
+
+  // Vaults (proposals/2026-12-16-vaults.md): [{ id, name, theme, current }],
+  // Notes first. A vault whose base has not synced its name yet has name '',
+  // and theme is null until one is chosen for the vault.
+  'vault:list': async (_args, ctx) => {
+    const cur = (await space(ctx)).vault
+    const out = []
+    for (const id of ['main', ...(await vaultRows(ctx)).map((r) => r.id)]) {
+      const sp = await vaultSpace(ctx, id).catch(() => null)
+      const st = sp ? (await sp.base.view.get('settings'))?.value : null
+      out.push({ id, name: st ? st.name : (id === 'main' ? 'Notes' : ''), theme: st ? st.theme : null, current: id === cur })
+    }
+    return out
+  },
+  // { name, theme } -> { id }: a new vault, opened here.
+  'vault:create': async ({ name, theme = 'phone' } = {}, ctx) => {
+    const clean = String(name || '').trim().slice(0, wire.MAX_VAULT_NAME).trim()
+    if (!wire.isVaultName(clean)) throw new Error('Give the vault a name')
+    const g = await ctx.createGroup({ name: 'vault' })
+    await appendIn(ctx, g, { type: 'settings', name: clean, theme })
+    const rec = (await ctx.localDb.get('groups:joined:' + g.groupId))?.value
+    const id = newId()
+    await append(ctx, { type: 'vault', vault: id, baseId: g.groupId, topicKey: rec.groupKey, bootstrap: rec.bootstrap, encryptionKey: rec.encryptionKey })
+    await ctx.localDb.put(CURRENT, { vault: id })
+    return { id }
+  },
+  'vault:open': async ({ vault } = {}, ctx) => {
+    await vaultSpace(ctx, vault)
+    await ctx.localDb.put(CURRENT, { vault: vault || 'main' })
+    return { ok: true }
+  },
+  // { vault, name?, theme? }: rename a vault or change its theme.
+  'vault:set': async ({ vault, name, theme } = {}, ctx) => {
+    const sp = await vaultSpace(ctx, vault)
+    const st = (await sp.base.view.get('settings'))?.value || { name: sp.vault === 'main' ? 'Notes' : 'Vault', theme: 'phone' }
+    const next = { name: name === undefined ? st.name : String(name).trim().slice(0, wire.MAX_VAULT_NAME).trim(), theme: theme === undefined ? st.theme : theme }
+    if (!wire.isVaultName(next.name)) throw new Error('Give the vault a name')
+    await appendIn(ctx, sp, { type: 'settings', ...next })
+    try { ctx.emit('group:updated', { groupId: sp.groupId }) } catch {}
+    return { ok: true }
+  },
 }
 
 // Does this device's notebook hold any note, in the trash or not?
@@ -603,5 +697,5 @@ async function useNotebook (ctx, groupId, { keepOld = false, since = Date.now() 
 }
 
 module.exports = methods
-module.exports.own = { notebookId, notebookSince, hasNotes, useNotebook, notebook, append, noteDoc, purge }
+module.exports.own = { notebookId, notebookSince, hasNotes, useNotebook, notebook, append, noteDoc, purge, space, spaceOf }
 module.exports._internal = { blocks, links, summary, versionTimes, versionAt, TRASH_DAYS }
