@@ -527,3 +527,40 @@ test('names and pictures: everyone sees everyone, a viewer\'s goes through a wri
   assert.equal(await waitFor(async () => { await b.call('note:list'); return (await names(a)) === 'Ann,Bob' }, 60000), true, 'A sees both names after the move, saw ' + JSON.stringify((await a.call('note:members', { id })).map((m) => [m.role, m.name])) + ' B sees ' + JSON.stringify((await b.call('note:members', { id })).map((m) => [m.role, m.name])))
   assert.equal(await waitFor(async () => (await names(b)) === 'Ann,Bob', 60000), true, 'B sees both names after the move')
 })
+
+// Vaults (proposals/2026-12-16-vaults.md): a note shared from a vault stays
+// in it, one joined lands in the vault open at the time, and a shared note
+// moves between vaults by filing.
+test('shared notes in vaults: shared from one, joined into one, moved between them', { timeout: 180000 }, async (t) => {
+  const [a, b] = await people(t, 2)
+  const { id: work } = await a.call('vault:create', { name: 'Work' })
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Plan', 'from A']) })
+  await a.call('note:share', { id })
+  const inA = (await a.call('note:list')).find((n) => n.id === id)
+  assert.equal(inA.shared, 'owner')
+  await a.call('note:pin', { id, on: true })
+  assert.equal((await a.call('note:list')).find((n) => n.id === id).pinned, true)
+  await a.call('vault:open', { vault: 'main' })
+  assert.equal((await a.call('note:list')).some((n) => n.id === id), false)
+  assert.equal((await a.call('note:open', { id })).vault, work)
+
+  const { id: club } = await b.call('vault:create', { name: 'Club' })
+  const inv = await a.call('note:invite', { id, role: 'editor' })
+  await b.call('note:join', { url: inv.url })
+  assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined' && e.data.id === id)), true)
+  assert.equal(await waitFor(async () => (await b.call('note:list')).some((n) => n.id === id && n.title === 'Plan')), true)
+  await b.call('vault:open', { vault: 'main' })
+  assert.equal((await b.call('note:list')).some((n) => n.id === id), false)
+
+  // A files it back in Notes; the note keeps syncing.
+  await a.call('note:move', { id, vault: 'main' })
+  assert.equal((await a.call('note:list')).some((n) => n.id === id), true)
+  await a.call('vault:open', { vault: work })
+  assert.equal((await a.call('note:list')).some((n) => n.id === id), false)
+  await b.call('vault:open', { vault: club })
+  const { state } = await b.call('note:open', { id })
+  await b.call('note:update', { id, data: write(state, ['Plan', 'from A', 'and B']) })
+  await a.call('vault:open', { vault: 'main' })
+  assert.equal(await waitFor(async () => (await titleOf(a, id) || '').includes('and B')), true)
+})

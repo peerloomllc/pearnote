@@ -359,3 +359,33 @@ test('vaults: the open vault and its notes are still there after a restart', asy
   assert.deepEqual((await second.call('note:list')).map((n) => n.title), ['Lisbon'])
   assert.equal((await second.call('vault:list')).find((v) => v.current).name, 'Trips')
 })
+
+test('vaults: a note moves to another vault with its pin and id; its tags stay behind', async (t) => {
+  const { call } = await setup(t)
+  const a = await call('note:create')
+  await call('note:update', { id: a.id, data: write(null, ['Packing list', 'socks']) })
+  await call('note:pin', { id: a.id, on: true })
+  const tag = await call('tag:create', { name: 'home' })
+  await call('note:tag', { id: a.id, tag: tag.id, on: true })
+  const { id: trips } = await call('vault:create', { name: 'Trips' })
+  await call('vault:open', { vault: 'main' })
+
+  await call('note:move', { id: a.id, vault: trips })
+  assert.equal((await call('note:list')).length, 0)
+  await call('vault:open', { vault: trips })
+  const [n] = await call('note:list')
+  assert.equal(n.id, a.id)
+  assert.equal(n.title, 'Packing list')
+  assert.equal(n.snippet, 'socks')
+  assert.equal(n.pinned, true)
+  assert.deepEqual(n.tags, [])
+  assert.equal((await call('note:open', { id: a.id })).vault, trips)
+
+  // And back again, edited on the way.
+  const { state } = await call('note:open', { id: a.id })
+  await call('note:update', { id: a.id, data: write(state, ['Packing list', 'socks and a hat']) })
+  await call('note:move', { id: a.id, vault: 'main' })
+  assert.equal((await call('note:list')).length, 0)
+  await call('vault:open', { vault: 'main' })
+  assert.equal((await call('note:list'))[0].snippet, 'socks and a hat')
+})

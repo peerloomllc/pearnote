@@ -100,8 +100,16 @@ async function currentVault (ctx) {
 async function space (ctx) {
   try { return await vaultSpace(ctx, await currentVault(ctx)) } catch { return vaultSpace(ctx, 'main') }
 }
-// The vault a note is in: the open one, else whichever holds it.
+// The vault a note is in: a shared note's is its `filed/` row in the
+// notebook (Notes without one); else the open vault, else whichever holds it.
 async function spaceOf (ctx, id) {
+  if (wire.isId(id)) {
+    const nb = await notebook(ctx)
+    if (await nb.base.view.get('shared/' + id)) {
+      const filed = (await nb.base.view.get('filed/' + id))?.value
+      return (filed && await vaultSpace(ctx, filed.vault).catch(() => null)) || { ...nb, vault: 'main' }
+    }
+  }
   const cur = await space(ctx)
   if (!wire.isId(id) || await cur.base.view.get(wire.noteKey(id))) return cur
   for (const v of ['main', ...(await vaultRows(ctx)).map((r) => r.id)]) {
@@ -334,9 +342,10 @@ function versionAt (updates, at) {
   return doc
 }
 
-// A shared note's note base, when it is open on this device.
+// A shared note's note base, when it is open on this device. Its keys are
+// in the notebook, whichever vault the note is filed in.
 async function noteBase (ctx, view, id) {
-  const row = (await view.get('shared/' + id))?.value
+  const row = (await (await notebook(ctx)).base.view.get('shared/' + id))?.value
   if (!row) return null
   const base = ctx.bases.get(row.baseId)
   return base ? { row, base } : null
@@ -418,8 +427,9 @@ async function purge (ctx, id, sp) {
 // Shared notes stay: leaving a note comes in a later step.
 async function sweepTrash (ctx, sp, now) {
   const view = sp.base.view
+  const nbView = (await notebook(ctx)).base.view
   for (const e of await rows(view, 'trash/')) {
-    if (await view.get('shared/' + e.key.slice('trash/'.length))) continue
+    if (await nbView.get('shared/' + e.key.slice('trash/'.length))) continue
     if (now - e.value.at > TRASH_DAYS * DAY) await purge(ctx, e.key.slice('trash/'.length), sp)
   }
 }
@@ -448,10 +458,13 @@ const methods = {
     const query = String(q || '').trim().toLowerCase()
     const out = []
     // One read each of trash, pins, shared and tags, rather than four per note.
-    const byNote = async (prefix) => new Map((await rows(base.view, prefix)).map((r) => [r.key.slice(prefix.length), r.value]))
+    const byNote = async (prefix, view = base.view) => new Map((await rows(view, prefix)).map((r) => [r.key.slice(prefix.length), r.value]))
     const trashRows = await byNote('trash/')
     const pinRows = await byNote('pin/')
-    const sharedRows = await byNote('shared/')
+    // Shared notes' keys are all in the notebook; one filed in another vault
+    // is listed there, not in Notes.
+    const sharedRows = await byNote('shared/', nb.base.view)
+    const filedRows = await byNote('filed/', nb.base.view)
     const tagRows = new Map()
     for (const r of await rows(base.view, 'tagged/')) {
       if (!r.value.on) continue
@@ -467,6 +480,7 @@ const methods = {
     for (const id of changed || []) s.stale.add(id)
     for (const e of noteRows) {
       const id = e.key.slice('note/'.length)
+      if (sp.vault === 'main' && sharedRows.has(id) && (filedRows.get(id)?.vault || 'main') !== 'main') continue
       const trashed = trashRows.get(id)
       if (!!trashed !== !!trash) continue
       const tags = tagRows.get(id) || []
@@ -546,7 +560,7 @@ const methods = {
     const { base, vault } = await spaceOf(ctx, id)
     if (!(await base.view.get(wire.noteKey(id)))) throw new Error('no such note')
     const entry = await noteDoc(ctx, base.view, id)
-    const shared = (await base.view.get('shared/' + id))?.value
+    const shared = (await (await notebook(ctx)).base.view.get('shared/' + id))?.value
     // A notebook restored from a seeder is read-only until this device is let
     // in or copies it (src/restoring.js).
     const restored = !base.writable && !!(await ctx.localDb.get('restore:readonly').catch(() => null))?.value
@@ -630,6 +644,39 @@ const methods = {
   },
   'tag:delete': async ({ id }, ctx) => { await appendIn(ctx, await space(ctx), { type: 'tag', tag: id, deleted: true }); return { ok: true } },
   'note:tag': async ({ id, tag, on }, ctx) => { await appendIn(ctx, await spaceOf(ctx, id), { type: 'tagged', note: id, tag, on: !!on }); return { ok: true } },
+
+  // { id, vault }: move a note to another vault (proposals/2026-12-16-vaults.md
+  // §3). A private note is copied there with its pictures and pin, keeping
+  // its id so links still work, then purged where it was; its version
+  // history and tags stay behind. A shared note is filed there: its content
+  // is in its note base, and the vault gets a row for its pin, tags and trash.
+  'note:move': async ({ id, vault } = {}, ctx) => {
+    if (!wire.isId(id)) throw new Error('bad note id')
+    const from = await spaceOf(ctx, id)
+    const to = await vaultSpace(ctx, vault)
+    if (from.vault === to.vault) return { ok: true }
+    const row = (await from.base.view.get(wire.noteKey(id)))?.value
+    if (!row) throw new Error('no such note')
+    const nb = await notebook(ctx)
+    const shared = await nb.base.view.get('shared/' + id)
+    if (!shared) {
+      const scratch = new Y.Doc()
+      Y.applyUpdate(scratch, Y.encodeStateAsUpdate((await noteDoc(ctx, from.base.view, id)).doc))
+      await pictures.rehome(ctx, from.groupId, to.groupId, scratch)
+      const data = b4a.toString(Y.encodeStateAsUpdate(scratch), 'base64')
+      if (data.length > 4 * 1024 * 1024) throw new Error('This note is too big to move')
+      if (!(await to.base.view.get(wire.noteKey(id)))) await appendIn(ctx, to, { type: 'note', note: id, created: row.created })
+      await appendIn(ctx, to, { type: 'y', note: id, data, at: Date.now() })
+      if ((await from.base.view.get('pin/' + id))?.value?.on) await appendIn(ctx, to, { type: 'pin', note: id, on: true })
+      await purge(ctx, id, from)
+    } else {
+      if (to.vault !== 'main' && !(await to.base.view.get(wire.noteKey(id)))) await appendIn(ctx, to, { type: 'note', note: id, created: row.created })
+      await append(ctx, { type: 'filed', note: id, vault: to.vault })
+      if (from.vault !== 'main') await purge(ctx, id, from)
+    }
+    try { ctx.emit('group:updated', { groupId: to.groupId }) } catch {}
+    return { ok: true }
+  },
 
   // Vaults (proposals/2026-12-16-vaults.md): [{ id, name, theme, current }],
   // Notes first. A vault whose base has not synced its name yet has name '',

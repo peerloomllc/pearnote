@@ -220,7 +220,8 @@ const methods = {
   // the vault the note is in.
   'picture:add': async ({ base64, note }, ctx) => {
     if (typeof base64 !== 'string' || !base64) throw new Error('No picture')
-    const { groupId, base } = await require('./notes').own.spaceOf(ctx, note)
+    const { groupId } = await require('./notes').own.spaceOf(ctx, note)
+    const { base } = await require('./notes').own.notebook(ctx)
     const row = note ? (await base.view.get('shared/' + note))?.value : null
     const to = row && (row.role === 'owner' || row.role === 'editor') && ctx.bases.get(row.baseId) ? row.baseId : groupId
     return put(ctx, to, b4a.from(base64, 'base64'))
@@ -230,7 +231,8 @@ const methods = {
   // so everyone who can open the note can open them (wire protocol §6).
   'picture:rehome': async ({ note, state }, ctx) => {
     if (typeof state !== 'string') throw new Error('bad state')
-    const { groupId, base } = await require('./notes').own.spaceOf(ctx, note)
+    const { groupId } = await require('./notes').own.spaceOf(ctx, note)
+    const { base } = await require('./notes').own.notebook(ctx)
     const row = note ? (await base.view.get('shared/' + note))?.value : null
     const to = row && (row.role === 'owner' || row.role === 'editor') && ctx.bases.get(row.baseId) ? row.baseId : groupId
     const doc = new Y.Doc()

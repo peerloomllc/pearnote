@@ -94,6 +94,8 @@ function notebookDecision (op, { noteExists = false, tagExists = false, moved = 
       return isId(op.vault) && !vaultExists && isGroupId(op.baseId) && isHex64(op.topicKey) && isHex64(op.bootstrap) && isHex64(op.encryptionKey) ? 'accept' : 'skip'
     case 'settings':
       return isVaultName(op.name) && THEMES.includes(op.theme) ? 'accept' : 'skip'
+    case 'filed':
+      return isId(op.note) && noteExists && (op.vault === 'main' || isId(op.vault)) ? 'accept' : 'skip'
     default:
       return 'skip'
   }
@@ -148,6 +150,7 @@ async function applyNotebookOp (op, ctx) {
       await deleteRange(view, taggedPrefix(note))
       await deleteRange(view, yPrefix(note))
       await view.del('shared/' + note)
+      await view.del('filed/' + note)
       break
     case 'tag':
       await view.put(tagKey(tag), op.deleted ? { deleted: true } : { name: op.name.trim(), colour: op.colour })
@@ -176,6 +179,9 @@ async function applyNotebookOp (op, ctx) {
       break
     case 'settings':
       await view.put('settings', { name: op.name, theme: op.theme })
+      break
+    case 'filed':
+      await view.put('filed/' + note, { vault: op.vault })
       break
   }
 }
