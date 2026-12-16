@@ -811,6 +811,20 @@ if $PUBLISH_APP_STORE; then
       echo "    Waiting for Apple to process build $_num..."
       read -r _bid _state < <(_asc_wait_for_build "$APP_VERSION" "$_num") || true
       if [ "${_state:-}" = VALID ] && _asc_attach_build "$_vid" "$_bid"; then
+        # Export compliance (as in PearCare): set per build, so each new build
+        # starts unset and Apple refuses the submission until it is answered.
+        # A legal declaration, so it asks. Capture first: asc validate exits
+        # non-zero when it finds the error.
+        _validate=$(asc validate --app "$ASC_APP_ID" --version "$APP_VERSION" --output json 2>/dev/null || true)
+        if printf '%s' "$_validate" | grep -q 'build.encryption.missing'; then
+          _prior=$(_asc_prior_encryption)
+          echo "    Apple needs an export-compliance answer for build $_num."
+          [ -n "$_prior" ] && echo "    The last answered build of PearNote said: uses non-exempt encryption = $_prior"
+          if _ask "Declare build $_num as NOT using non-exempt encryption?" y; then
+            asc builds update --build-id "$_bid" --uses-non-exempt-encryption=false >/dev/null \
+              || echo "    WARNING: could not set export compliance; answer it in App Store Connect."
+          fi
+        fi
         if _ask "Submit $APP_VERSION for App Review?" y; then
           release_submit_for_review "$_vid" || true
         fi
