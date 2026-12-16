@@ -1,6 +1,6 @@
 {
   "name": "pearnote",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "main": "index.js",
   "description": "Private P2P notes on all your devices. Part of the PeerLoom suite, built on @peerloom/core.",
