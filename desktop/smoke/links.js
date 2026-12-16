@@ -39,12 +39,19 @@ module.exports = async function links (t) {
   const op = (sel) => `getComputedStyle(document.querySelector('${sel}').firstElementChild).opacity`
   await waitFor('toolbar hidden', `document.querySelector('.pane-main .toolbar').classList.contains('pane-hidden') && ${op('.pane-main .toolbar')} === '0'`)
   await click('Hide notes list')
-  await waitFor('list hidden', `document.querySelector('.pane-list').classList.contains('pane-hidden') && ${op('.pane-list')} === '0'`)
-  // The pointer over a hidden part shows it; it hides again after leaving.
-  await js("document.querySelector('.pane-list').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
-  await waitFor('list slides in', `${op('.pane-list')} === '1'`)
-  await js("document.querySelector('.pane-main .ProseMirror').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
-  await waitFor('list slides out', `${op('.pane-list')} === '0'`)
+  // Gone at once, with no strip or border left, even with the pointer still on it.
+  const ev = (sel, type) => js(`document.querySelector('${sel}').dispatchEvent(new PointerEvent('${type}', { bubbles: true, pointerType: 'mouse' }))`)
+  await ev('.pane-list .bar', 'pointerover')
+  if ((await js(op('.pane-list'))) !== '0') throw new Error('the list did not hide at once')
+  if ((await js("getComputedStyle(document.querySelector('.pane-list')).borderRightColor")) !== 'rgba(0, 0, 0, 0)') throw new Error('the hidden list left a border')
+  // The pointer over a hidden part shows it once it has left it, pushing the note over.
+  await ev('.pane-main .ProseMirror', 'pointerover')
+  await ev('.pane-list', 'pointerover')
+  await waitFor('list slides in', `${op('.pane-list')} === '1' && getComputedStyle(document.querySelector('.pane-main')).marginLeft === '340px'`)
+  // A click in the note hides it at once.
+  await ev('.pane-main .ProseMirror', 'pointerdown')
+  if (!(await js("!document.querySelector('.pane-list').classList.contains('revealed')"))) throw new Error('a click in the note did not hide the list')
+  await waitFor('list slides out', `${op('.pane-list')} === '0' && getComputedStyle(document.querySelector('.pane-main')).marginLeft === '16px'`)
   await js("document.querySelector('.pane-main .toolbar').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))")
   await waitFor('toolbar shows', `${op('.pane-main .toolbar')} === '1'`)
   await click('Show notes list')

@@ -219,7 +219,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
         ))}
         {toolbarHidden
           ? <button className='icon-btn' aria-label='Show formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={() => setHidden('toolbar', false)} style={{ marginLeft: 'auto', position: 'sticky', right: 0, flexShrink: 0, background: 'var(--color-surface-base)' }}><Eye size={22} /></button>
-          : <button className='icon-btn' aria-label='Hide formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={() => setHidden('toolbar', true)} style={{ marginLeft: 'auto', position: 'sticky', right: 0, flexShrink: 0, background: 'var(--color-surface-base)' }}><EyeSlash size={22} /></button>}
+          : <button className='icon-btn' aria-label='Hide formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={(e) => { const z = e.currentTarget.closest('.toolbar'); z.dataset.quiet = '1'; z.classList.remove('revealed'); setHidden('toolbar', true) }} style={{ marginLeft: 'auto', position: 'sticky', right: 0, flexShrink: 0, background: 'var(--color-surface-base)' }}><EyeSlash size={22} /></button>}
       </div>}
     </>
   )
