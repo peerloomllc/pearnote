@@ -66,6 +66,11 @@ button:active{transform:scale(0.97)}
 .pane-list .fab{position:absolute}
 .pane-list .card[aria-current],.sheet .card[aria-current]{background:var(--color-surface-elevated)}
 .pane-main{flex:1;min-width:0}
+.hide-list{display:none}.pane-list .hide-list{display:inline-flex}
+.pane-list.pane-hidden{width:52px}.pane-list.pane-hidden>.app{display:none}
+.show-list{margin:8px 4px}
+.show-toolbar{position:absolute;right:calc(var(--pear-safe-right) + 12px);bottom:calc(var(--pear-safe-bottom) + 12px);background:var(--color-surface-elevated);border-radius:50%}
+.backlinks .hide-links{display:flex;margin-left:auto}
 .focus-mode .bar>*,.focus-mode .toolbar>*{opacity:0;pointer-events:none;transition:opacity 200ms}
 .focus-mode .bar.revealed>*,.focus-mode .toolbar.revealed>*{opacity:1;pointer-events:auto}
 .focus-mode .toolbar{border-top-color:transparent}.focus-mode .toolbar.revealed{border-top-color:var(--color-divider)}

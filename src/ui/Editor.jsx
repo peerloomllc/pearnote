@@ -12,7 +12,8 @@ import Placeholder from '@tiptap/extension-placeholder'
 import Highlight from '@tiptap/extension-highlight'
 import Collaboration from '@tiptap/extension-collaboration'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
-import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, Image, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes, Highlighter, CodeBlock, Minus } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, Image, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes, Highlighter, CodeBlock, Minus, Eye, EyeSlash } from '@phosphor-icons/react'
+import { useHidden, setHidden } from './hidden.js'
 import { call, on } from './ipc.js'
 import { markdownToHtml, taskify } from './markdown.js'
 import { NoteLink, setTitles } from './noteLink.js'
@@ -205,16 +206,19 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
       <button className='menu-item' onClick={() => { const r = slash; setSlash(null); askLink(r) }}><BracketsSquare size={22} /> Link to a note</button>
     </Sheet>
   )
+  const toolbarHidden = useHidden('toolbar')
   return (
     <>
       {slashMenu}
       <div className='scroll'><EditorContent editor={editor} />{footer}</div>
-      {editable && <div className='toolbar' role='toolbar' aria-label='Formatting'>
+      {editable && toolbarHidden && <button className='icon-btn show-toolbar' aria-label='Show formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={() => setHidden('toolbar', false)}><Eye size={22} /></button>}
+      {editable && !toolbarHidden && <div className='toolbar' role='toolbar' aria-label='Formatting'>
         {tools.map(([label, Icon, active, onClick]) => (
           <button key={label} className={'icon-btn' + (active ? ' on' : '')} aria-label={label} aria-pressed={!!active} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
             <Icon size={22} weight={active ? 'bold' : 'regular'} />
           </button>
         ))}
+        <button className='icon-btn' aria-label='Hide formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={() => setHidden('toolbar', true)} style={{ marginLeft: 'auto', position: 'sticky', right: 0, flexShrink: 0, background: 'var(--color-surface-base)' }}><EyeSlash size={22} /></button>
       </div>}
     </>
   )
