@@ -2,11 +2,11 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare } from '@phosphor-icons/react'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
 import { useHidden, setHidden } from './hidden.js'
-import { setTheme, loadTheme, TAG_COLOURS, LOOKS, setLook, loadLook } from './theme.js'
+import { setTheme, loadTheme, TAG_COLOURS, LOOKS, setLook, loadLook, setMidnight, loadMidnight } from './theme.js'
 import Editor, { toB64, fromB64, baseExtensions } from './Editor.jsx'
 import { generateHTML } from '@tiptap/core'
 import * as Y from 'yjs'
@@ -92,10 +92,23 @@ function useTags () {
   return { tags, reload: load }
 }
 
-function NoteCard ({ note, tags, onOpen, current }) {
+// onMenu(x, y): a right-click, or a long press on a touch screen.
+function NoteCard ({ note, tags, onOpen, current, picked, onMenu }) {
   const named = note.tags.map((t) => tags.find((x) => x.id === t)).filter(Boolean)
+  const press = useRef(null)
+  const long = useRef(false)
+  const unpress = () => { clearTimeout(press.current); press.current = null }
+  const down = (e) => {
+    long.current = false
+    if (!onMenu || e.pointerType !== 'touch') return
+    const { clientX: x, clientY: y } = e
+    press.current = setTimeout(() => { long.current = true; onMenu(x, y) }, 500)
+  }
   return (
-    <button className='card' aria-current={current || undefined} onClick={onOpen}>
+    <button className={'card' + (onMenu ? ' pickable' : '') + (picked ? ' picked' : '')} aria-current={current || undefined} aria-pressed={picked || undefined}
+      onPointerDown={down} onPointerUp={unpress} onPointerCancel={unpress} onPointerLeave={unpress}
+      onClick={(e) => { if (long.current) { long.current = false; return } onOpen(e) }}
+      onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(e.clientX, e.clientY) } : undefined}>
       <div className='card-title'>{note.title || 'Untitled'}</div>
       {note.snippet && <div className='card-snippet'>{note.snippet}</div>}
       <div className='card-meta'>
@@ -234,6 +247,7 @@ function SettingsScreen ({ onBack, onDevices }) {
   const [sheet, setSheet] = useState(null)
   const [notice, setNotice] = useState(null)
   const [theme, setThemeChoice] = useState(loadTheme())
+  const [midnight, setMidnightOn] = useState(loadMidnight)
   // The open vault's name and theme (proposals/2026-12-16-vaults.md).
   const { vaults, current: vault, reload: reloadVaults } = useVaults()
   const [vaultName, setVaultName] = useState(null)
@@ -294,6 +308,11 @@ function SettingsScreen ({ onBack, onDevices }) {
             <button key={k} className={'btn' + (theme === k ? '' : ' secondary')} onClick={() => pick(k)}>{label}</button>
           ))}
         </div>
+        <button className='menu-item' aria-pressed={midnight} onClick={() => { setMidnight(!midnight); setMidnightOn(!midnight) }}>
+          <span style={{ flex: 1 }}>Midnight</span>
+          <span className='switch' aria-hidden='true' />
+        </button>
+        <p className='muted tight' style={{ margin: '0 16px 8px' }}>Dark mode on pure black, in every vault. On this device only.</p>
         <button className='menu-item' onClick={doExport}><Export size={22} /> Export this vault</button>
         <button className='menu-item' onClick={doImport}><DownloadSimple size={22} /> Import Markdown notes</button>
         {vault && vault.id !== 'main' && <button className='menu-item danger' data-haptic='warn' onClick={() => setSheet('deleteVault')}><Trash size={22} /> Delete this vault</button>}
@@ -428,7 +447,8 @@ function TemplatesSheet ({ tags, onClose, onOpen, onError }) {
   )
 }
 
-function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, current, trashed, onTrashedDone }) {
+// onGone(ids, trashed): notes moved away or to the trash from the list's menu.
+function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, current, trashed, onTrashedDone, onGone }) {
   const listHidden = useHidden('list')
   // Store screenshot mode can start with a search typed (screenshot.js).
   const [q, setQ] = useState(ROUTE?.q || '')
@@ -455,6 +475,50 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
   // Checked again whenever the notes reload: a restore from a seeder happens
   // while the list is open.
   useEffect(() => { call('notebook:status').then((r) => setRestored(!!(r && r.restored))).catch(() => {}) }, [notes])
+  // Notes picked for the right-click (or long-press) menu: Ctrl or Cmd+click
+  // adds one, Shift+click a run, and after Select in the menu a plain click
+  // or tap picks too.
+  const [picked, setPicked] = useState([])
+  const [selecting, setSelecting] = useState(false)
+  const [ctx, setCtx] = useState(null) // { x, y, step: 'main' | 'vaults' }
+  const anchor = useRef(null)
+  const ids = notes ? notes.map((n) => n.id) : []
+  const chosen = notes ? notes.filter((n) => picked.includes(n.id)) : []
+  const clearPick = () => { setPicked([]); setSelecting(false); setCtx(null) }
+  const closeMenu = () => { setCtx(null); if (!selecting && picked.length <= 1) setPicked([]) }
+  const tap = (e, id) => {
+    if (e.shiftKey && ids.includes(anchor.current)) {
+      const a = ids.indexOf(anchor.current)
+      const b = ids.indexOf(id)
+      setPicked(ids.slice(Math.min(a, b), Math.max(a, b) + 1))
+      return
+    }
+    anchor.current = id
+    if (e.ctrlKey || e.metaKey || selecting) { setPicked((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id]); return }
+    clearPick()
+    onOpen(id)
+  }
+  const menuAt = (id, x, y) => {
+    if (!picked.includes(id)) { setPicked([id]); anchor.current = id }
+    setCtx({ x, y, step: 'main' })
+  }
+  useEffect(() => {
+    if (!ctx && !picked.length) return
+    const f = (e) => { if (e.key === 'Escape') { if (ctx) closeMenu(); else clearPick() } }
+    window.addEventListener('keydown', f)
+    return () => window.removeEventListener('keydown', f)
+  })
+  // The open note is closed first, so its last typing is saved before it moves.
+  const act = async (fn, trash = false) => {
+    const list = chosen.map((n) => n.id)
+    clearPick()
+    if (list.includes(current)) { onGone(list, false); await new Promise((resolve) => setTimeout(resolve, 50)) }
+    try { for (const id of list) await fn(id) } catch (e) { setNotice(e.message) }
+    if (trash) onGone(list, true)
+    reload()
+  }
+  const allPinned = chosen.length > 0 && chosen.every((n) => n.pinned)
+  const here = vault ? vault.id : 'main'
   return (
     <div className='app'>
       <div className='bar'>
@@ -485,21 +549,50 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
         {trashed && (
           <div className='notice' style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span style={{ flex: 1, textAlign: 'left' }}>Moved to the trash.</span>
-            <button className='btn secondary' style={{ flex: 'none', minHeight: 40, padding: '0 16px' }} data-haptic='success' onClick={async () => { await call('note:restore', { id: trashed }); onTrashedDone(); reload() }}><ArrowCounterClockwise size={18} /> Undo</button>
+            <button className='btn secondary' style={{ flex: 'none', minHeight: 40, padding: '0 16px' }} data-haptic='success' onClick={async () => { for (const id of [].concat(trashed)) await call('note:restore', { id }); onTrashedDone(); reload() }}><ArrowCounterClockwise size={18} /> Undo</button>
           </div>
         )}
         {restored && <Restored onDone={() => { setRestored(false); reload() }} />}
+        {(selecting || picked.length > 1) && (
+          <div className='pick-bar'>
+            <span style={{ flex: 1 }}>{picked.length} selected</span>
+            <button className='btn secondary' disabled={!chosen.length} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCtx({ x: r.left, y: r.bottom, step: 'main' }) }}>Actions</button>
+            <button className='icon-btn' aria-label='Done selecting' onClick={clearPick}><X size={20} /></button>
+          </div>
+        )}
         {error && <p className='empty'>Could not load your notes. {error}</p>}
         {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap + to write one.'}</p>}
         {notes && notes.map((n, i) => (
           <Fragment key={n.id}>
             {n.pinned && i === 0 && <div className='section'>Pinned</div>}
             {!n.pinned && i > 0 && notes[i - 1].pinned && <div className='section'>Other notes</div>}
-            <NoteCard note={n} tags={tags} current={n.id === current} onOpen={() => onOpen(n.id)} />
+            <NoteCard note={n} tags={tags} current={n.id === current} picked={picked.includes(n.id)} onOpen={(e) => tap(e, n.id)} onMenu={(x, y) => menuAt(n.id, x, y)} />
           </Fragment>
         ))}
       </div>
       <button className='fab' aria-label='New note' onClick={onNew}><Plus size={26} weight='bold' /></button>
+      {ctx && chosen.length > 0 && (
+        // Only a click that starts on the backdrop closes it: lifting the finger
+        // after the long press that opened the menu must not.
+        <div className='ctx-backdrop' onPointerDown={(e) => { e.currentTarget.dataset.armed = '1' }} onClick={(e) => { if (e.currentTarget.dataset.armed) closeMenu() }} onContextMenu={(e) => { e.preventDefault(); closeMenu() }}>
+          <div className='ctx-menu' role='menu' onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
+            style={{ ...(ctx.y > window.innerHeight / 2 ? { bottom: window.innerHeight - ctx.y } : { top: ctx.y }), left: Math.max(8, Math.min(ctx.x, window.innerWidth - 244)) }}>
+            {chosen.length > 1 && <div className='section'>{chosen.length} notes</div>}
+            {ctx.step === 'vaults'
+              ? vaults.filter((v) => v.id !== here).map((v) => (
+                <button key={v.id} className='menu-item' role='menuitem' onClick={() => act((id) => call('note:move', { id, vault: v.id }))}><FolderSimple size={20} /> {v.name || 'Vault'}</button>
+              ))
+              : (
+                <>
+                  <button className='menu-item' role='menuitem' onClick={() => act((id) => call('note:pin', { id, on: !allPinned }))}><PushPin size={20} /> {allPinned ? 'Unpin' : 'Pin'}</button>
+                  {!selecting && <button className='menu-item' role='menuitem' onClick={() => { setSelecting(true); setCtx(null) }}><CheckSquare size={20} /> Select</button>}
+                  {vaults.length > 1 && <button className='menu-item' role='menuitem' onClick={() => setCtx({ ...ctx, step: 'vaults' })}><FolderSimple size={20} /> Move to vault</button>}
+                  <button className='menu-item danger' role='menuitem' data-haptic='warn' onClick={() => act((id) => call('note:trash', { id }), true)}><Trash size={20} /> Move to trash</button>
+                </>
+              )}
+          </div>
+        </div>
+      )}
       {menu === 'main' && <ListMenu nudge={nudge} onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
       {menu === 'templates' && <TemplatesSheet tags={tags} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} onError={(m) => { setMenu(null); setNotice(m) }} />}
@@ -611,7 +704,9 @@ function LinkPicker ({ id, onPick, onClose, onCreate, title = 'Link to a note', 
 // onBack is left out when there is nowhere to go back to (the wide layout);
 // onClose leaves the note after it moves to the trash.
 function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
-  const linksHidden = useHidden('links')
+  // The links to this note show under the bar while its link button is on
+  // (this device only).
+  const linksOpen = useHidden('linksOpen')
   const [state, setState] = useState(null)
   const [editable, setEditable] = useState(true)
   const [meta, setMeta] = useState(null)
@@ -666,22 +761,21 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
         <h1 />
         {meta && <button className={'icon-btn' + (meta.pinned ? ' on' : '')} aria-label={meta.pinned ? 'Unpin' : 'Pin'} aria-pressed={meta.pinned} onClick={() => call('note:pin', { id, on: !meta.pinned }).then(loadMeta)}><PushPin size={22} weight={meta.pinned ? 'fill' : 'regular'} /></button>}
         {meta && <button className='icon-btn' aria-label='Tags' onClick={() => setSheet('tags')}><Tag size={22} /></button>}
+        {(backlinks.length > 0 || mentions.length > 0) && <button className={'icon-btn' + (linksOpen ? ' on' : '')} aria-label='Links to this note' aria-pressed={linksOpen} onClick={() => setHidden('linksOpen', !linksOpen)}><LinkSimple size={22} /><span className='count'>{backlinks.length + mentions.length}</span></button>}
         <button className='icon-btn' aria-label='More' onClick={() => setSheet('more')}><DotsThreeVertical size={24} weight='bold' /></button>
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}
       {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
       {!canEdit && <p className='muted' style={{ margin: '0 16px', fontSize: 14 }}>{meta && meta.readOnly ? 'Restored from your seeder. You can read it here for now.' : meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
-      {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} footer={(backlinks.length > 0 || mentions.length > 0) && (
+      {linksOpen && (backlinks.length > 0 || mentions.length > 0) && (
         <div className='backlinks'>
-          {linksHidden
-            ? <button className='menu-item' aria-label='Show links to this note' onClick={() => setHidden('links', false)}><Eye size={22} /> Show links to this note</button>
-            : <button className='icon-btn hide-links' aria-label='Hide links to this note' onClick={() => setHidden('links', true)}><EyeSlash size={22} /></button>}
-          {!linksHidden && backlinks.length > 0 && <div className='section'>Linked from</div>}
-          {!linksHidden && backlinks.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
-          {!linksHidden && mentions.length > 0 && <div className='section'>Mentioned in</div>}
-          {!linksHidden && mentions.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
+          {backlinks.length > 0 && <div className='section'>Linked from</div>}
+          {backlinks.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
+          {mentions.length > 0 && <div className='section'>Mentioned in</div>}
+          {mentions.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
         </div>
-      )} />}
+      )}
+      {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} />}
       {linkAt && <LinkPicker id={id} quick={isDesktop()} onCreate={isDesktop() ? (t, v) => newNoteWith(toB64(noteState('# ' + t + '\n', '')), v).then((to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }).catch((e) => setNotice(e.message)) : undefined} onClose={() => { const r = linkAt; setLinkAt(null); if (isDesktop()) editorRef.current?.editor?.commands.focus(r.to) }} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
       {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} alone={meta.alone} onClose={() => setSheet(null)} onShared={loadMeta} onLeft={() => { setSheet(null); onClose() }} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
@@ -919,7 +1013,7 @@ export default function App () {
     take()
     return on('note:siri', take)
   }, [])
-  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={() => { if (screen.name === 'note') toList() }} trashed={trashed} onTrashedDone={() => setTrashed(null)} />
+  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={() => { if (screen.name === 'note') toList() }} trashed={trashed} onTrashedDone={() => setTrashed(null)} onGone={(ids, wasTrashed) => { if (wasTrashed) setTrashed(ids); if (screen.name === 'note' && ids.includes(screen.id)) toList() }} />
   let body
   if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={(trashedId) => { if (typeof trashedId === 'string') setTrashed(trashedId); toList() }} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
   else if (screen.name === 'trash') body = <TrashScreen onBack={toList} />

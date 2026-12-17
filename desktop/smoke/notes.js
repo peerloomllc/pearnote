@@ -48,6 +48,26 @@ module.exports = async function notes (t) {
   await waitFor('restored note in the list', "[...document.querySelectorAll('.pane-list .card-title')].some((t) => t.textContent === 'Groceries')")
   step('trash and restore')
 
+  // The list's right-click menu, on one note, then on two picked with Ctrl+click.
+  const card = (title) => `[...document.querySelectorAll('.pane-list .card')].find((c) => c.querySelector('.card-title').textContent === ${JSON.stringify(title)})`
+  await js(card('Ideas') + ".dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 200 }))")
+  await waitFor('context menu', "!!document.querySelector('.ctx-menu')")
+  await click('Pin')
+  await waitFor('Ideas pinned', "(() => { const s = document.querySelector('.pane-list .section'); const c = document.querySelector('.pane-list .card-title'); return s && s.textContent === 'Pinned' && c.textContent === 'Ideas' && !document.querySelector('.ctx-menu') })()")
+  await js(card('Ideas') + ".dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))")
+  await js(card('Groceries') + ".dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))")
+  await waitFor('two picked', "document.querySelectorAll('.pane-list .card.picked').length === 2 && document.querySelector('.pick-bar').textContent.includes('2 selected')")
+  await click('Actions')
+  await waitFor('menu for two', "document.querySelector('.ctx-menu').textContent.includes('2 notes')")
+  await click('Move to trash')
+  await waitFor('both in the trash', "document.querySelectorAll('.pane-list .card').length === 0 && !document.querySelector('.pick-bar')")
+  await click('Undo')
+  await waitFor('both back', "document.querySelectorAll('.pane-list .card').length === 2")
+  await js(card('Ideas') + ".dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 200 }))")
+  await click('Unpin')
+  await waitFor('Ideas unpinned', "(() => { const s = [...document.querySelectorAll('.pane-list .section')].map((x) => x.textContent); const c = [...document.querySelectorAll('.pane-list .card-title')].map((x) => x.textContent); return s.join() === 'Pinned,Other notes' && c.join() === 'Groceries,Ideas' })()")
+  step('right-click menu and picking several')
+
   // Today's note: made once with today's date as its title, opened again after.
   const d = new Date()
   const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')

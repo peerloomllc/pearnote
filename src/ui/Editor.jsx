@@ -49,7 +49,7 @@ export function noteExtensions (doc) {
 // (the typed [[, or the selection when the toolbar button is used).
 // onNotice(text) shows a short message (a picture that could not be added).
 // editable false: a note shared with you to read only (no toolbar, no edits).
-export default function Editor ({ id, state, editable = true, editorRef, onLinkPicker, onNotice, footer }) {
+export default function Editor ({ id, state, editable = true, editorRef, onLinkPicker, onNotice }) {
   // Local edits, merged and sent after a short pause, and on leaving.
   const queue = useRef([])
   const timer = useRef(null)
@@ -214,7 +214,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
   return (
     <>
       {slashMenu}
-      <div className='scroll'><EditorContent editor={editor} />{footer}</div>
+      <div className='scroll'><EditorContent editor={editor} /></div>
       {editable && <div className={'toolbar' + (toolbarHidden ? ' pane-hidden' : '')} role='toolbar' aria-label='Formatting'>
         {tools.map(([label, Icon, active, onClick]) => (
           <button key={label} className={'icon-btn' + (active ? ' on' : '')} aria-label={label} aria-pressed={!!active} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
