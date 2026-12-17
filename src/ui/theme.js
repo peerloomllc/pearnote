@@ -34,6 +34,12 @@ const LOOK_VARS = `
 :root[data-look="paper"] .note-body{font-family:'Literata', Georgia, serif}
 `
 
+// Midnight (Settings, this device only): dark mode in every look on pure
+// black. After the looks, so it wins over them.
+const MIDNIGHT_VARS = `
+:root[data-midnight][data-theme="dark"]{--color-surface-base:#000000; --color-surface-card:#0b0b0b; --color-surface-elevated:#151515; --color-surface-input:#151515; --color-border:#2a2a2a; --color-divider:#1a1a1a}
+`
+
 const BASE = `
 :root{--pear-safe-top:env(safe-area-inset-top,0px);--pear-safe-bottom:env(safe-area-inset-bottom,0px);--pear-safe-left:env(safe-area-inset-left,0px);--pear-safe-right:env(safe-area-inset-right,0px)}
 *,*::before,*::after{box-sizing:border-box}
@@ -68,7 +74,6 @@ button:active{transform:scale(0.97)}
 .sheet .card[aria-current]{background:var(--color-primary-tint);box-shadow:inset 3px 0 0 var(--color-primary)}
 .pane-main{flex:1;min-width:0}
 .hide-list{display:none}.pane-list .hide-list{display:inline-flex}
-.backlinks .hide-links{display:flex;margin-left:auto}
 .focus-mode .bar>*,.focus-mode .toolbar>*,.toolbar.pane-hidden>*{opacity:0;pointer-events:none;transition:opacity 200ms}
 .focus-mode .bar.revealed>*,.focus-mode .toolbar.revealed>*,.toolbar.pane-hidden.revealed>*{opacity:1;pointer-events:auto}
 .focus-mode .toolbar,.toolbar.pane-hidden{border-top-color:transparent}.focus-mode .toolbar.revealed,.toolbar.pane-hidden.revealed{border-top-color:var(--color-divider)}
@@ -150,7 +155,17 @@ button:disabled:active{transform:none}
 .note-body .note-link{color:var(--color-primary);font-weight:600;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
 .note-body .note-link.missing{color:var(--color-text-muted);font-weight:400;font-style:italic;text-decoration:none}
 .note-body .note-link.ProseMirror-selectednode{background:var(--color-primary-tint);border-radius:4px}
-.backlinks{padding:0 0 24px}
+.backlinks{flex:none;max-height:35vh;overflow-y:auto;padding:0 calc(var(--pear-safe-right) + 12px) 8px calc(var(--pear-safe-left) + 12px);border-bottom:1px solid var(--color-divider)}
+.card.pickable{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.card.picked,.pane-list .card.picked{background:var(--color-primary-tint)}
+.pick-bar{display:flex;align-items:center;gap:8px;margin:0 8px 8px;padding:4px 4px 4px 14px;border-radius:10px;background:var(--color-surface-elevated);font-weight:600}
+.pick-bar .btn{flex:none;min-height:40px;padding:0 16px}
+.ctx-backdrop{position:fixed;inset:0;z-index:30}
+.ctx-menu{position:fixed;width:236px;max-height:70vh;overflow-y:auto;padding:6px;border-radius:12px;background:var(--color-surface-card);border:1px solid var(--color-border);box-shadow:var(--shadow)}
+.ctx-menu .menu-item{min-height:44px;border-radius:8px;font-size:16px}
+.ctx-menu .menu-item:hover{background:var(--color-surface-elevated)}
+.ctx-menu .section{margin:4px 8px 6px}
+.icon-btn .count{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--color-primary);color:var(--color-text-on-primary);font:700 11px/18px ${FONT}}
 .note-body .picture{display:flex;align-items:center;justify-content:center;width:100%;margin:8px 0;border-radius:10px;overflow:hidden;background:var(--color-surface-elevated);color:var(--color-text-muted);font-size:14px;min-height:48px}
 .note-body .picture.loaded{background:transparent}
 .note-body .picture img{display:block;width:100%;height:auto}
@@ -161,7 +176,7 @@ button:disabled:active{transform:none}
 
 export function injectGlobalStyles () {
   const style = document.createElement('style')
-  style.textContent = FONT_CSS + THEME_VARS + LOOK_VARS + BASE
+  style.textContent = FONT_CSS + THEME_VARS + LOOK_VARS + MIDNIGHT_VARS + BASE
   document.head.appendChild(style)
 }
 
@@ -181,6 +196,13 @@ export const loadLook = () => { try { return localStorage.getItem(LOOK_KEY) || '
 export function setLook (look) {
   try { localStorage.setItem(LOOK_KEY, look) } catch {}
   document.documentElement.setAttribute('data-look', look)
+}
+
+const MIDNIGHT_KEY = 'pearnote:midnight'
+export const loadMidnight = () => { try { return localStorage.getItem(MIDNIGHT_KEY) === 'on' } catch { return false } }
+export function setMidnight (on) {
+  try { localStorage.setItem(MIDNIGHT_KEY, on ? 'on' : 'off') } catch {}
+  document.documentElement.toggleAttribute('data-midnight', on)
 }
 
 export const TAG_COLOURS = { grey: '#8a8f84', green: '#4f9a3a', blue: '#3a7bd5', purple: '#8a5ad8', red: '#d6453d', orange: '#e08a2c', yellow: '#d8b11c' }

@@ -67,9 +67,15 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   every screen, on a phone while a note is open) until the pointer is over
   them or they are tapped; the list slides away 1.5 s after the pointer
   leaves (`.focus-mode` in `src/ui/theme.js`). Eye buttons hide the notes
-  list, the formatting bar and a note's links one by one
-  (`src/ui/hidden.js`, this device only); a hidden list or bar comes back
-  the same way on hover or tap.
+  list and the formatting bar (`src/ui/hidden.js`, this device only); a
+  hidden list or bar comes back the same way on hover or tap. A note's
+  Linked from and Mentioned in show under its bar while its link button
+  (beside Tags, with a count) is on.
+- The notes list: a right-click or long press on a note opens a menu (Pin,
+  Select, Move to vault, Move to trash); Ctrl or Cmd+click and Shift+click
+  pick several, and the menu then acts on all of them.
+- Midnight (Settings, this device only, `data-midnight` in
+  `src/ui/theme.js`): dark mode on pure black in every look.
 - `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.
@@ -143,7 +149,7 @@ in Electron's folder, encrypted with the system keystore where there is one.
 `npm run smoke:desktop` (also the last step of `npm run verify`) drives the
 real UI in Electron with an offscreen window and real key events, in eight
 parts, each its own launch with a throwaway data folder: `notes` (the list
-beside the note, search, pins, tags, trash, Today's note, New from template, Version history, Focus mode), `links` (`[[`, Linked from, hiding and showing with the eye buttons, Mentioned in, Outline, Ctrl+O and Ctrl+N),
+beside the note, search, pins, tags, trash, Today's note, New from template, Version history, Focus mode, the list's right-click menu and picking several), `links` (`[[`, the link button and Linked from, hiding and showing with the eye buttons, Mentioned in, Outline, Ctrl+O and Ctrl+N),
 `files` (import, a picture, Share as Markdown, export, with the file dialogs
 answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
 recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`

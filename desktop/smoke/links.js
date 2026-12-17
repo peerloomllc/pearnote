@@ -38,12 +38,15 @@ module.exports = async function links (t) {
   await waitFor('Target open from the link', "!!document.querySelector('.pane-main .ProseMirror') && document.querySelector('.pane-main .ProseMirror').textContent.startsWith('Target')")
   step('link opens the note')
 
+  // The links to a note show under the bar while its link button is on.
+  await waitFor('link button, links not shown', "!!document.querySelector('.pane-main .bar [aria-label=\"Links to this note\"]') && !document.querySelector('.pane-main .backlinks')")
+  await click('Links to this note')
   await waitFor('Linked from Source', "(() => { const b = document.querySelector('.pane-main .backlinks'); return !!b && b.textContent.includes('Linked from') && b.textContent.includes('Source') })()")
+  await click('Links to this note')
+  await waitFor('links hidden', "!document.querySelector('.pane-main .backlinks')")
   step('linked from')
 
-  // Eye buttons: hide the links, the formatting bar and the list, then show them.
-  await click('Hide links to this note')
-  await waitFor('links hidden', "!document.querySelector('.pane-main .backlinks').textContent.includes('Linked from')")
+  // Eye buttons: hide the formatting bar and the list, then show them.
   await click('Hide formatting bar')
   const op = (sel) => `getComputedStyle(document.querySelector('${sel}').firstElementChild).opacity`
   await waitFor('toolbar hidden', `document.querySelector('.pane-main .toolbar').classList.contains('pane-hidden') && ${op('.pane-main .toolbar')} === '0'`)
@@ -65,8 +68,7 @@ module.exports = async function links (t) {
   await waitFor('toolbar shows', `${op('.pane-main .toolbar')} === '1'`)
   await click('Show notes list')
   await click('Show formatting bar')
-  await click('Show links to this note')
-  await waitFor('all shown', "!document.querySelector('.pane-list').classList.contains('pane-hidden') && !document.querySelector('.pane-main .toolbar').classList.contains('pane-hidden') && document.querySelector('.pane-main .backlinks').textContent.includes('Linked from')")
+  await waitFor('all shown', "!document.querySelector('.pane-list').classList.contains('pane-hidden') && !document.querySelector('.pane-main .toolbar').classList.contains('pane-hidden')")
   step('hide and show')
   await openNote('Source')
 
@@ -87,6 +89,7 @@ module.exports = async function links (t) {
   // A note naming Target without a link shows under Mentioned in.
   await newNote('Diary\nread the target again')
   await openNote('Target')
+  await click('Links to this note')
   await waitFor('Mentioned in Diary', "(() => { const b = document.querySelector('.pane-main .backlinks'); return !!b && b.textContent.includes('Mentioned in') && b.textContent.includes('Diary') })()")
   step('mentioned in')
 
