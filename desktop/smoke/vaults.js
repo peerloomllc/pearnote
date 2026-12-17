@@ -90,6 +90,25 @@ module.exports = async function vaults (t) {
   await waitFor('both in Notes', `${vaultTitle} === 'Notes' && ${titles}.slice().sort().join() === 'Budget plan,Grocery list'`)
   step('move to vault')
 
+  // The list's right-click menu moves a note to another vault too, and back.
+  const menuMove = async (title, to) => {
+    await js(`[...document.querySelectorAll('.pane-list .card')].find((c) => c.querySelector('.card-title').textContent === ${JSON.stringify(title)}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 200 }))`)
+    await click('Move to vault')
+    await waitFor('vaults in the menu', `[...document.querySelectorAll('.ctx-menu .menu-item')].some((b) => b.textContent.trim() === ${JSON.stringify(to)})`)
+    await js(`[...document.querySelectorAll('.ctx-menu .menu-item')].find((b) => b.textContent.trim() === ${JSON.stringify(to)}).click()`)
+  }
+  await menuMove('Budget plan', 'Job')
+  await waitFor('moved to Job', `!document.querySelector('.ctx-menu') && ${titles}.join() === 'Grocery list'`)
+  await js("document.querySelector('.vault-title').click()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Job').click()")
+  await waitFor('in Job', `${vaultTitle} === 'Job' && ${titles}.join() === 'Budget plan'`)
+  await menuMove('Budget plan', 'Notes')
+  await waitFor('Job empty again', `${titles}.length === 0`)
+  await js("document.querySelector('.vault-title').click()")
+  await js("[...document.querySelectorAll('.sheet .menu-item')].find((b) => b.textContent === 'Notes').click()")
+  await waitFor('both in Notes again', `${vaultTitle} === 'Notes' && ${titles}.slice().sort().join() === 'Budget plan,Grocery list'`)
+  step('move to vault from the list menu')
+
   // [[Job:Rota + Enter makes Rota in Job and links to it as "Job: Rota".
   await t.openNote('Grocery list')
   await js("(() => { const pm = document.querySelector('.pane-main .ProseMirror'); pm.focus(); const r = document.createRange(); r.selectNodeContents(pm); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r) })()")

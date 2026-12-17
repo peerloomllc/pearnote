@@ -578,6 +578,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
           <div className='ctx-menu' role='menu' onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
             style={{ ...(ctx.y > window.innerHeight / 2 ? { bottom: window.innerHeight - ctx.y } : { top: ctx.y }), left: Math.max(8, Math.min(ctx.x, window.innerWidth - 244)) }}>
             {chosen.length > 1 && <div className='section'>{chosen.length} notes</div>}
+            {ctx.step === 'vaults' && vaults.length < 2 && <p className='muted tight' style={{ margin: '4px 8px 8px', fontSize: 14 }}>No other vault yet. Tap the vault name at the top to make one.</p>}
             {ctx.step === 'vaults'
               ? vaults.filter((v) => v.id !== here).map((v) => (
                 <button key={v.id} className='menu-item' role='menuitem' onClick={() => act((id) => call('note:move', { id, vault: v.id }))}><FolderSimple size={20} /> {v.name || 'Vault'}</button>
@@ -586,7 +587,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
                 <>
                   <button className='menu-item' role='menuitem' onClick={() => act((id) => call('note:pin', { id, on: !allPinned }))}><PushPin size={20} /> {allPinned ? 'Unpin' : 'Pin'}</button>
                   {!selecting && <button className='menu-item' role='menuitem' onClick={() => { setSelecting(true); setCtx(null) }}><CheckSquare size={20} /> Select</button>}
-                  {vaults.length > 1 && <button className='menu-item' role='menuitem' onClick={() => setCtx({ ...ctx, step: 'vaults' })}><FolderSimple size={20} /> Move to vault</button>}
+                  <button className='menu-item' role='menuitem' onClick={() => setCtx({ ...ctx, step: 'vaults' })}><FolderSimple size={20} /> Move to vault</button>
                   <button className='menu-item danger' role='menuitem' data-haptic='warn' onClick={() => act((id) => call('note:trash', { id }), true)}><Trash size={20} /> Move to trash</button>
                 </>
               )}
@@ -761,7 +762,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
         <h1 />
         {meta && <button className={'icon-btn' + (meta.pinned ? ' on' : '')} aria-label={meta.pinned ? 'Unpin' : 'Pin'} aria-pressed={meta.pinned} onClick={() => call('note:pin', { id, on: !meta.pinned }).then(loadMeta)}><PushPin size={22} weight={meta.pinned ? 'fill' : 'regular'} /></button>}
         {meta && <button className='icon-btn' aria-label='Tags' onClick={() => setSheet('tags')}><Tag size={22} /></button>}
-        {(backlinks.length > 0 || mentions.length > 0) && <button className={'icon-btn' + (linksOpen ? ' on' : '')} aria-label='Links to this note' aria-pressed={linksOpen} onClick={() => setHidden('linksOpen', !linksOpen)}><LinkSimple size={22} /><span className='count'>{backlinks.length + mentions.length}</span></button>}
+        {(backlinks.length > 0 || mentions.length > 0) && <button className={'icon-btn' + (linksOpen ? ' on' : '')} aria-label='Links to this note' aria-pressed={linksOpen} onClick={() => setHidden('linksOpen', !linksOpen)}><LinkSimple size={22} /></button>}
         <button className='icon-btn' aria-label='More' onClick={() => setSheet('more')}><DotsThreeVertical size={24} weight='bold' /></button>
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}

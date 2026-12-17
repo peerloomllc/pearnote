@@ -165,7 +165,6 @@ button:disabled:active{transform:none}
 .ctx-menu .menu-item{min-height:44px;border-radius:8px;font-size:16px}
 .ctx-menu .menu-item:hover{background:var(--color-surface-elevated)}
 .ctx-menu .section{margin:4px 8px 6px}
-.icon-btn .count{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--color-primary);color:var(--color-text-on-primary);font:700 11px/18px ${FONT}}
 .note-body .picture{display:flex;align-items:center;justify-content:center;width:100%;margin:8px 0;border-radius:10px;overflow:hidden;background:var(--color-surface-elevated);color:var(--color-text-muted);font-size:14px;min-height:48px}
 .note-body .picture.loaded{background:transparent}
 .note-body .picture img{display:block;width:100%;height:auto}
