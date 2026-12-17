@@ -70,7 +70,7 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   list and the formatting bar (`src/ui/hidden.js`, this device only); a
   hidden list or bar comes back the same way on hover or tap. A note's
   Linked from and Mentioned in show under its bar while its link button
-  (beside Tags, with a count) is on.
+  (beside Tags) is on.
 - The notes list: a right-click or long press on a note opens a menu (Pin,
   Select, Move to vault, Move to trash); Ctrl or Cmd+click and Shift+click
   pick several, and the menu then acts on all of them.
