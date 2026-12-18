@@ -797,6 +797,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
         <Sheet onClose={() => setSheet(null)}>
           <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
+          <button className='menu-item' onClick={() => { setSheet(null); editorRef.current?.openFind(canEdit) }}><MagnifyingGlass size={22} /> {canEdit ? 'Find and replace' : 'Find in note'}</button>
           <button className='menu-item' onClick={() => setSheet('outline')}><TextAlignLeft size={22} /> Outline</button>
           {canEdit && <button className='menu-item' onClick={() => setSheet('versions')}><ClockCounterClockwise size={22} /> Version history</button>}
           {vaults.length > 1 && <button className='menu-item' onClick={() => setSheet('move')}><FolderSimple size={22} /> Move to vault</button>}

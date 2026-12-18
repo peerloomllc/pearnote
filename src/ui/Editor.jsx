@@ -12,7 +12,7 @@ import Placeholder from '@tiptap/extension-placeholder'
 import Highlight from '@tiptap/extension-highlight'
 import Collaboration from '@tiptap/extension-collaboration'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
-import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, Image, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes, Highlighter, CodeBlock, Minus, Eye, EyeSlash } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, Image, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes, Highlighter, CodeBlock, Minus, Eye, EyeSlash, CaretUp, CaretDown, X } from '@phosphor-icons/react'
 import { useHidden, setHidden } from './hidden.js'
 import { call, on } from './ipc.js'
 import { markdownToHtml, taskify } from './markdown.js'
@@ -20,6 +20,7 @@ import { NoteLink, setTitles } from './noteLink.js'
 import { Picture, isPicture, storePicture } from './pictures.js'
 import { Sheet } from './Devices.jsx'
 import { isDesktop } from './Desktop.jsx'
+import { Find, findKey } from './find.js'
 
 const SAVE_DELAY_MS = 400
 
@@ -42,6 +43,7 @@ export function noteExtensions (doc) {
     ...baseExtensions(),
     Placeholder.configure({ placeholder: 'Start typing. The first line is the title.' }),
     Collaboration.configure({ document: doc, field: 'body' }),
+    Find,
   ]
 }
 
@@ -161,7 +163,19 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
   const insertLink = (range, noteId) => {
     editor.chain().focus().insertContentAt(range, [{ type: 'noteLink', attrs: { noteId } }, { type: 'text', text: ' ' }]).run()
   }
-  useEffect(() => { if (editorRef) editorRef.current = { editor, flush, insertLink } }, [editor])
+  // Find (Ctrl+F) and find and replace (Ctrl+H) in this note.
+  const [find, setFind] = useState(null) // { replace, at }
+  const openFind = (replace) => setFind({ replace: replace && editable, at: Date.now() })
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+      const k = e.key.toLowerCase()
+      if (k === 'f' || k === 'h') { e.preventDefault(); e.stopPropagation(); openFind(k === 'h') }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [editable])
+  useEffect(() => { if (editorRef) editorRef.current = { editor, flush, insertLink, openFind } }, [editor, editable])
   // A new, empty note opens ready to type.
   useEffect(() => { if (editor && editor.isEmpty) editor.commands.focus('end') }, [editor])
 
@@ -214,6 +228,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
   return (
     <>
       {slashMenu}
+      {find && <FindBar at={find.at} editor={editor} replace={find.replace} onClose={() => setFind(null)} />}
       <div className='scroll'><EditorContent editor={editor} /></div>
       {editable && <div className={'toolbar' + (toolbarHidden ? ' pane-hidden' : '')} role='toolbar' aria-label='Formatting'>
         {tools.map(([label, Icon, active, onClick]) => (
@@ -226,5 +241,51 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
           : <button className='icon-btn' aria-label='Hide formatting bar' onMouseDown={(e) => e.preventDefault()} onClick={(e) => { const z = e.currentTarget.closest('.toolbar'); z.dataset.quiet = '1'; z.classList.remove('revealed'); setHidden('toolbar', true) }} style={{ marginLeft: 'auto', position: 'sticky', right: 0, flexShrink: 0, background: 'var(--color-surface-base)' }}><EyeSlash size={22} /></button>}
       </div>}
     </>
+  )
+}
+
+// `at` changes each time Ctrl+F or Ctrl+H is pressed again: back to the box.
+function FindBar ({ editor, replace, at, onClose }) {
+  const box = useRef(null)
+  useEffect(() => { box.current?.focus(); box.current?.select() }, [at])
+  // Starts with the selected words, when they are short and on one line.
+  const [q, setQ] = useState(() => { const { from, to } = editor.state.selection; const t = editor.state.doc.textBetween(from, to, '\n'); return t.length <= 100 && !t.includes('\n') ? t : '' })
+  const [r, setR] = useState('')
+  const f = useEditorState({ editor, selector: ({ editor: e }) => { const st = findKey.getState(e.state); return { n: st.matches.length, current: st.current } } })
+  const set = (meta) => { if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(findKey, meta)) }
+  useEffect(() => { set({ query: q, current: 0 }) }, [q])
+  useEffect(() => () => set({ query: '' }), [])
+  useEffect(() => { requestAnimationFrame(() => document.querySelector('.find-hit.current')?.scrollIntoView({ block: 'nearest' })) }, [f.current, f.n, q])
+  const go = (d) => set({ current: f.current + d })
+  const now = () => { const st = findKey.getState(editor.state); return st.matches[st.current] }
+  const replaceOne = () => { const m = now(); if (m) editor.view.dispatch(editor.state.tr.insertText(r, m.from, m.to)) }
+  const replaceAll = () => {
+    const tr = editor.state.tr
+    for (const m of [...findKey.getState(editor.state).matches].reverse()) tr.insertText(r, m.from, m.to)
+    editor.view.dispatch(tr)
+  }
+  // Closing puts the cursor on the match that was shown.
+  const close = () => { const m = now(); onClose(); m ? editor.chain().focus().setTextSelection(m).run() : editor.commands.focus() }
+  const keys = (e) => { if (e.key === 'Escape') { e.preventDefault(); close() } }
+  return (
+    <div className='find-bar' role='search' onKeyDown={keys}>
+      <div className='find-row'>
+        <input ref={box} className='field' aria-label='Find in note' placeholder='Find in note' value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey ? -1 : 1) } }} />
+        {/* As wide as Replace and Replace all, so both boxes end at the same place. */}
+        <div className='find-end'>
+          <span className='find-count'>{q ? (f.n ? (f.current + 1) + ' of ' + f.n : 'No matches') : ''}</span>
+          <button className='icon-btn' aria-label='Previous match' disabled={!f.n} onClick={() => go(-1)}><CaretUp size={20} /></button>
+          <button className='icon-btn' aria-label='Next match' disabled={!f.n} onClick={() => go(1)}><CaretDown size={20} /></button>
+          <button className='icon-btn' aria-label='Close find' onClick={close}><X size={20} /></button>
+        </div>
+      </div>
+      {replace && (
+        <div className='find-row'>
+          <input className='field' aria-label='Replace with' placeholder='Replace with' value={r} onChange={(e) => setR(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); replaceOne() } }} />
+          <button className='btn secondary' disabled={!f.n} onClick={replaceOne}>Replace</button>
+          <button className='btn secondary' disabled={!f.n} onClick={replaceAll}>Replace all</button>
+        </div>
+      )}
+    </div>
   )
 }
