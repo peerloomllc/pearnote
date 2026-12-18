@@ -74,6 +74,8 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
 - The notes list: a right-click or long press on a note opens a menu (Pin,
   Select, Move to vault, Move to trash); Ctrl or Cmd+click and Shift+click
   pick several, and the menu then acts on all of them.
+- Find and replace in a note: Ctrl+F (Find), Ctrl+H (with Replace) or the
+  note's More menu; `src/ui/find.js` marks the matches, case ignored.
 - Midnight (Settings, this device only, `data-midnight` in
   `src/ui/theme.js`): dark mode on pure black in every look.
 - `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your
@@ -149,7 +151,7 @@ in Electron's folder, encrypted with the system keystore where there is one.
 `npm run smoke:desktop` (also the last step of `npm run verify`) drives the
 real UI in Electron with an offscreen window and real key events, in eight
 parts, each its own launch with a throwaway data folder: `notes` (the list
-beside the note, search, pins, tags, trash, Today's note, New from template, Version history, Focus mode, the list's right-click menu and picking several), `links` (`[[`, the link button and Linked from, hiding and showing with the eye buttons, Mentioned in, Outline, Ctrl+O and Ctrl+N),
+beside the note, search, pins, tags, trash, Today's note, New from template, Version history, Focus mode, the list's right-click menu and picking several), `links` (`[[`, the link button and Linked from, hiding and showing with the eye buttons, Mentioned in, Outline, Ctrl+O and Ctrl+N, Ctrl+F and Ctrl+H),
 `files` (import, a picture, Share as Markdown, export, with the file dialogs
 answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
 recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`

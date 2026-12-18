@@ -169,6 +169,14 @@ button:disabled:active{transform:none}
 .note-body .picture.loaded{background:transparent}
 .note-body .picture img{display:block;width:100%;height:auto}
 .note-body .picture.ProseMirror-selectednode{outline:3px solid var(--color-primary);outline-offset:2px}
+.find-bar{flex:none;display:flex;flex-direction:column;gap:6px;padding:6px calc(var(--pear-safe-right) + 12px) 8px calc(var(--pear-safe-left) + 12px);border-bottom:1px solid var(--color-divider)}
+.find-row{display:flex;align-items:center;gap:4px}
+.find-row .field{flex:1;min-width:0;height:40px;border-radius:10px}
+.find-row .btn{flex:none;min-height:40px;padding:0 14px}
+.find-count{flex:none;min-width:64px;text-align:center;color:var(--color-text-secondary);font-size:14px}
+.find-row .icon-btn:disabled{opacity:.4}
+.note-body .find-hit{background:var(--color-highlight);border-radius:2px}
+.note-body .find-hit.current{background:var(--color-primary);color:var(--color-text-on-primary)}
 .note-body hr{border:0;border-top:1px solid var(--color-divider);margin:16px 0}
 .note-body p.is-editor-empty:first-child::before{content:attr(data-placeholder);color:var(--color-text-muted);float:left;height:0;pointer-events:none}
 `

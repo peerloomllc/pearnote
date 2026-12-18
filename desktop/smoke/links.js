@@ -1,7 +1,8 @@
 // Smoke test part "links": typing [[ links to another note, the link opens
 // it, and that note lists the one linking to it. Enter on a new name makes
 // that note. Then the / insert menu,
-// ==highlight==, Mentioned in, the Outline and Ctrl+O / Ctrl+N.
+// ==highlight==, Mentioned in, the Outline, Ctrl+O / Ctrl+N and Ctrl+F /
+// Ctrl+H.
 
 module.exports = async function links (t) {
   const { js, step, waitFor, type, key, newNote, openNote, sleep, click } = t
@@ -129,5 +130,25 @@ module.exports = async function links (t) {
   await waitFor('a new note', "!!document.querySelector('.pane-main .ProseMirror') && document.querySelector('.pane-main .ProseMirror').textContent === ''")
   await waitFor('one more in the list', "document.querySelectorAll('.pane-list .card').length === " + (before + 1))
   step('ctrl+o and ctrl+n')
+
+  // Ctrl+F finds in the note, case ignored; Ctrl+H replaces.
+  await type('Fruit\napple and Apple and pear')
+  await waitFor('fruit typed', "document.querySelector('.pane-main .ProseMirror').textContent.endsWith('pear')")
+  ctrl('F')
+  await waitFor('find box', "document.activeElement && document.activeElement.getAttribute('aria-label') === 'Find in note'")
+  await type('apple')
+  await waitFor('two matches', "document.querySelectorAll('.pane-main .find-hit').length === 2 && document.querySelector('.find-count').textContent === '1 of 2'")
+  await t.key('Enter')
+  await waitFor('second match', "document.querySelector('.find-count').textContent === '2 of 2'")
+  await t.key('Escape')
+  await waitFor('find closed', "!document.querySelector('.find-bar') && !document.querySelector('.find-hit')")
+  ctrl('H')
+  await waitFor('replace box', "!!document.querySelector('input[aria-label=\"Replace with\"]') && document.activeElement.getAttribute('aria-label') === 'Find in note'")
+  await type('apple')
+  await js("document.querySelector('input[aria-label=\"Replace with\"]').focus()")
+  await type('plum')
+  await click('Replace all')
+  await waitFor('replaced', "(() => { const x = document.querySelector('.pane-main .ProseMirror').textContent; return x.includes('plum and plum and pear') && !/apple/i.test(x) && document.querySelector('.find-count').textContent === 'No matches' })()")
+  step('find and replace')
   return true
 }
