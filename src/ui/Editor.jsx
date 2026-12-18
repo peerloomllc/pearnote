@@ -21,6 +21,7 @@ import { Picture, isPicture, storePicture } from './pictures.js'
 import { Sheet } from './Devices.jsx'
 import { isDesktop } from './Desktop.jsx'
 import { Find, findKey } from './find.js'
+import { Spelling, SpellingMenu, speller } from './spelling.jsx'
 
 const SAVE_DELAY_MS = 400
 
@@ -44,6 +45,7 @@ export function noteExtensions (doc) {
     Placeholder.configure({ placeholder: 'Start typing. The first line is the title.' }),
     Collaboration.configure({ document: doc, field: 'body' }),
     Find,
+    ...(speller ? [Spelling] : []),
   ]
 }
 
@@ -90,7 +92,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     editable,
     extensions: noteExtensions(doc),
     editorProps: {
-      attributes: { class: 'note-body', 'aria-label': 'Note' },
+      attributes: { class: 'note-body', 'aria-label': 'Note', ...(speller ? { spellcheck: 'false' } : {}) },
       // Plain text that looks like Markdown comes in formatted. Shift paste
       // (plain) keeps the text as typed.
       clipboardTextParser: (text, $context, plain, view) => {
@@ -228,6 +230,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
   return (
     <>
       {slashMenu}
+      {speller && <SpellingMenu id={id} editor={editor} onNotice={onNotice} />}
       {find && <FindBar at={find.at} editor={editor} replace={find.replace} onClose={() => setFind(null)} />}
       <div className='scroll'><EditorContent editor={editor} /></div>
       {editable && <div className={'toolbar' + (toolbarHidden ? ' pane-hidden' : '')} role='toolbar' aria-label='Formatting'>

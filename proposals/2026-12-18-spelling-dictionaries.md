@@ -63,26 +63,22 @@ so a word removed in between can come back and has to be removed again.
 
 ## 2. Showing it
 
+Changed while building (PR #95). The first plan put `spellcheck="false"` on
+each listed word. The browser then dropped the underlines of other words on
+the line and only drew them again after an edit there.
+
+PearNote draws the underlines itself instead. `desktop/preload.js` gives the
+page Electron's `webFrame.isWordMisspelled` and `getWordSuggestions`, and an
+editor plugin (`src/ui/spelling.jsx`) underlines the words that fail and are
+in no dictionary. The browser's own underlines are off in notes. So:
+
+- Misspelled words show as soon as a note is opened. Before, only lines being
+  edited were checked.
+- A word is checked once the cursor has left it.
+- Web and email addresses, file names and words with digits are left alone.
+
 Electron's own custom dictionary cannot do this: it is one list for the whole
 app, and on a Mac and Windows it also writes to the system's dictionary.
-
-Instead, an editor plugin like the one in `src/ui/find.js` puts
-`spellcheck="false"` on each listed word as a decoration. The note is not
-changed. The desktop shell passes the flagged word from the right-click to
-the page, which does the adding.
-
-Tried 2026-12-18 in Electron 44 on Linux with a plain editable page:
-
-| Check | Result |
-| --- | --- |
-| Marked word | not flagged |
-| Same word, unmarked | flagged |
-| Other misspellings in the line | still flagged |
-| Flagged word, then marked | clears without an edit |
-| Mark removed | flagged again after the next edit |
-
-The last row means a word removed in Settings may not be underlined again
-until its line is edited or the note is reopened.
 
 ## Compat
 
@@ -97,8 +93,7 @@ if it still has the old base, otherwise they have to be added again.
 - `test/devices.test.js`: words are still there after removing a device.
 - Desktop smoke: right-click a flagged word for each of the four choices;
   switch vaults and notes and check where it is flagged.
-- macOS separately: it uses Apple's spellchecker, so the mark has to be
-  proven there too.
+- The same smoke test on macOS, which uses Apple's spellchecker.
 
 ## Rollback
 

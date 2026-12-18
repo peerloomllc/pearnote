@@ -151,6 +151,10 @@ async function rows (view, prefix) {
   return out
 }
 
+async function wordsIn (view, where) {
+  return (await rows(view, wire.wordPrefix(where))).map((e) => e.value.word).sort((a, b) => a.localeCompare(b))
+}
+
 // The `y/` rows of a note this device has not applied yet. Rows are keyed
 // y/<note>/<writer>/<seq> and a writer's seq only grows, so `marks` (the
 // highest seq applied per writer) says where each writer's new rows start.
@@ -682,6 +686,7 @@ const methods = {
     if (!row) throw new Error('no such note')
     const nb = await notebook(ctx)
     const shared = await nb.base.view.get('shared/' + id)
+    const ignored = await wordsIn(from.base.view, { note: id })
     if (!shared) {
       const scratch = new Y.Doc()
       Y.applyUpdate(scratch, Y.encodeStateAsUpdate((await noteDoc(ctx, from.base.view, id)).doc))
@@ -697,6 +702,7 @@ const methods = {
       await append(ctx, { type: 'filed', note: id, vault: to.vault })
       if (from.vault !== 'main') await purge(ctx, id, from)
     }
+    for (const word of ignored) await appendIn(ctx, to, { type: 'word', word, on: true, note: id })
     try { ctx.emit('group:updated', { groupId: to.groupId }) } catch {}
     return { ok: true }
   },
@@ -778,6 +784,32 @@ const methods = {
       out.push({ id: r.id, name: st ? st.name : 'Vault', at: r.deleted.at, notes: list })
     }
     return out
+  },
+  // Spelling dictionaries (proposals/2026-12-18-spelling-dictionaries.md).
+  // { id? } -> { in, vault, all, note }: the words of the note's vault, `in`
+  // (the open one without an id), of every vault, and those ignored in the note.
+  'word:list': async ({ id } = {}, ctx) => {
+    const sp = await spaceOf(ctx, id)
+    return {
+      in: sp.vault,
+      vault: await wordsIn(sp.base.view),
+      all: await wordsIn((await notebook(ctx)).base.view, { all: true }),
+      note: wire.isId(id) ? await wordsIn(sp.base.view, { note: id }) : [],
+    }
+  },
+  // { word, on, vaults? | all? | note? | id? }: add or remove a word in those
+  // vaults, in every vault, in one note or in the vault note `id` is in; with
+  // none, in the open vault.
+  'word:set': async ({ word, on = true, vaults, all, note, id } = {}, ctx) => {
+    const clean = wire.cleanWord(word)
+    if (!wire.isWord(clean)) throw new Error('That word cannot be added')
+    const op = { type: 'word', word: clean, on: !!on }
+    if (all) await append(ctx, { ...op, all: true })
+    else if (note) await appendIn(ctx, await spaceOf(ctx, note), { ...op, note })
+    else if (vaults) for (const v of vaults) await appendIn(ctx, await vaultSpace(ctx, v), op)
+    else await appendIn(ctx, await spaceOf(ctx, id), op)
+    try { ctx.emit('group:updated', {}) } catch {}
+    return { ok: true }
   },
   // Every note's title in every vault, for links (wire protocol §5): a link
   // into another vault shows that vault's name too. [{ id, title, vault,

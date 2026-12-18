@@ -265,6 +265,7 @@ async function shellCall (method, args) {
     case 'shell:camera:allow': return { granted: true }
     case 'shell:canBack': canBack = !!args?.can; return { ok: true }
     case 'shell:theme': return { ok: true }
+    case 'shell:spellingMenu': spellingMenu({ word: String(args?.word), suggestions: (args?.suggestions || []).map(String) }); return { ok: true }
     // This computer's name until the person renames it (Your devices).
     case 'shell:deviceModel': return { model: { darwin: 'Mac', win32: 'Windows computer' }[process.platform] || 'Linux computer' }
     // Share as Markdown: save the note as a .md file.
@@ -318,6 +319,22 @@ function editMenu (contents, params) {
   else if (params.selectionText) items.push({ role: 'copy' })
   if (params.linkURL && /^https?:/i.test(params.linkURL)) items.push({ label: 'Copy link', click: () => clipboard.writeText(params.linkURL) })
   if (items.length) Menu.buildFromTemplate(items).popup({ window: win })
+}
+
+// Right-click on an underlined word in a note: the page (src/ui/spelling.jsx)
+// asks for this menu and does what is picked.
+function spellingMenu ({ word, suggestions }) {
+  const pick = (what) => () => emitEvent('spelling:pick', { word, ...what })
+  const items = suggestions.map((s) => ({ label: s, click: pick({ replace: s }) }))
+  if (items.length) items.push({ type: 'separator' })
+  items.push(
+    { label: "Add to this vault's dictionary", click: pick({ where: 'vault' }) },
+    { label: 'Add to dictionary of all vaults', click: pick({ where: 'all' }) },
+    { label: 'Add to selected vaults...', click: pick({ where: 'pick' }) },
+    { label: 'Ignore in this note', click: pick({ where: 'note' }) },
+    { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }
+  )
+  Menu.buildFromTemplate(items).popup({ window: win })
 }
 
 function createWindow () {

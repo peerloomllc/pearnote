@@ -2,11 +2,12 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare, BookOpen } from '@phosphor-icons/react'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
 import { useHidden, setHidden } from './hidden.js'
 import { setTheme, loadTheme, TAG_COLOURS, LOOKS, setLook, loadLook, setMidnight, loadMidnight } from './theme.js'
+import { DictionarySheet } from './spelling.jsx'
 import Editor, { toB64, fromB64, baseExtensions } from './Editor.jsx'
 import { generateHTML } from '@tiptap/core'
 import * as Y from 'yjs'
@@ -318,6 +319,7 @@ function SettingsScreen ({ onBack, onDevices }) {
         {vault && vault.id !== 'main' && <button className='menu-item danger' data-haptic='warn' onClick={() => setSheet('deleteVault')}><Trash size={22} /> Delete this vault</button>}
         <div className='section'>Writing</div>
         <FocusSwitch />
+        {isDesktop() && row(<BookOpen size={22} />, 'Dictionary', () => setSheet('dictionary'))}
         <div className='section'>Devices and sync</div>
         {row(<Devices size={22} />, <>Your devices{!phraseShown() && <span className='nudge-dot' style={{ display: 'inline-block', marginLeft: 8 }} aria-hidden='true' />}</>, onDevices)}
         {!phraseShown() && <p className='muted tight' style={{ margin: '0 16px 8px' }}>Write down your recovery phrase, so you can get your notes back if you lose this device.</p>}
@@ -334,6 +336,7 @@ function SettingsScreen ({ onBack, onDevices }) {
           </div>
         </Sheet>
       )}
+      {sheet === 'dictionary' && <DictionarySheet vault={vault} onClose={() => setSheet(null)} />}
       {sheet === 'computer' && <Sheet title='This computer' onClose={() => setSheet(null)}><ThisComputer /></Sheet>}
       {sheet === 'connection' && <Sheet title='Connection' onClose={() => setSheet(null)}><Connection /><SeederSection /></Sheet>}
     </div>

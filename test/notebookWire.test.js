@@ -113,3 +113,18 @@ test('vault looks: settings take pear, sea, paper or slate', () => {
   assert.equal(d({ type: 'settings', name: 'Work', theme: 'dark', v: 1 }), 'accept')
   assert.equal(d({ type: 'settings', name: 'Work', theme: 'dark', look: 'neon', v: 1 }), 'skip')
 })
+
+test('spelling words: for a vault, every vault or one note', () => {
+  const note = 'a'.repeat(32)
+  const w = (o, ctx) => d({ type: 'word', word: 'zorbify', on: true, v: 1, ...o }, ctx)
+  assert.equal(w({}), 'accept')
+  assert.equal(w({ all: true }), 'accept')
+  assert.equal(w({ on: false }), 'accept')
+  assert.equal(w({ word: 'слово' }), 'accept')
+  assert.equal(w({ note }, { noteExists: true }), 'accept')
+  assert.equal(w({ note }), 'skip')
+  assert.equal(w({ note, all: true }, { noteExists: true }), 'skip')
+  assert.equal(w({ all: false }), 'skip')
+  assert.equal(w({ on: 1 }), 'skip')
+  for (const word of ['', 'Zorbify', 'two words', 'x'.repeat(61), '\ud800', 'don\u2019t', 7]) assert.equal(w({ word }), 'skip')
+})
