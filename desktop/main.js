@@ -425,6 +425,7 @@ app.whenReady().then(async () => {
     log('worklet failed to start:', err.message)
     dialog.showErrorBox('PearNote could not start', err.message)
   }
+  if (process.platform === 'win32') require('./spellcheck').useWordList().catch((err) => log('spellcheck:', err.message))
   syncLoginItem()
   createWindow()
   if (settings.keepOnline) createTray()

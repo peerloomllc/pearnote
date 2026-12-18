@@ -79,6 +79,10 @@ in no dictionary. The browser's own underlines are off in notes. So:
   over 1 ms for each, which would freeze the app on opening a long note.
 - Web and email addresses, file names and words with digits are left alone.
 
+On Windows, Electron uses Windows' own checker for the computer's languages,
+and then `isWordMisspelled` finds nothing. `desktop/spellcheck.js` puts the
+person's word list in the place of a language Windows does not have.
+
 Electron's own custom dictionary cannot do this: it is one list for the whole
 app, and on a Mac and Windows it also writes to the system's dictionary.
 

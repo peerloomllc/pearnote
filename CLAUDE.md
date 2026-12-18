@@ -80,7 +80,7 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   words itself, asking Electron about each one; right-click adds a word to
   this vault's, all vaults' or chosen vaults' dictionary or ignores it in the
   note (`word/`, `word-all/` and `word-note/` rows). Settings > Dictionary
-  lists and removes them.
+  lists and removes them. Windows needs `desktop/spellcheck.js` for this.
 - Midnight (Settings, this device only, `data-midnight` in
   `src/ui/theme.js`): dark mode on pure black in every look.
 - `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your

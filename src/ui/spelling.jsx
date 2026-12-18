@@ -119,9 +119,11 @@ export const Spelling = Extension.create({
 
 // The spellchecker loads its word list on first use and calls every word
 // right until then.
+// One made-up word per alphabet: a language only checks its own.
+const NONSENSE = ['zxqvk', 'щъыэщ', 'ςχψωςχ', 'קקצץקק', 'ضظغضظ', 'ख़ठढखठ', '쀍뛟쀍', 'ծծձձծծ', 'ஞஞஙஙஞ']
 let ready = null
 const whenReady = () => ready || (ready = new Promise((resolve) => {
-  const check = () => speller.misspelled('zxqvk') ? resolve() : setTimeout(check, 500)
+  const check = () => NONSENSE.some((w) => speller.misspelled(w)) ? resolve() : setTimeout(check, 500)
   check()
 }))
 
