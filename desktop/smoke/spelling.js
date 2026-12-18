@@ -9,7 +9,8 @@ module.exports = async function spelling (t) {
   // The menu is kept instead of shown.
   let menu = null
   Menu.buildFromTemplate = (items) => { menu = items; return { popup () {} } }
-  session.defaultSession.setSpellCheckerLanguages(['en-US'])
+  // Windows uses the language of desktop/spellcheck.js.
+  if (process.platform !== 'win32') session.defaultSession.setSpellCheckerLanguages(['en-US'])
 
   // Right-click the nth `word` in the note: the labels of the menu shown.
   async function rightClick (word, nth = 0) {
