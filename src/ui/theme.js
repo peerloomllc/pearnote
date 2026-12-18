@@ -173,7 +173,8 @@ button:disabled:active{transform:none}
 .find-row{display:flex;align-items:center;gap:4px}
 .find-row .field{flex:1;min-width:0;height:40px;border-radius:10px}
 .find-row .btn{flex:none;width:124px;min-height:40px;padding:0 8px}
-.find-count{flex:none;min-width:64px;text-align:center;color:var(--color-text-secondary);font-size:14px}
+.find-end{flex:none;width:252px;display:flex;align-items:center;gap:4px}
+.find-count{flex:1;min-width:0;text-align:center;color:var(--color-text-secondary);font-size:14px}
 .find-row .icon-btn:disabled{opacity:.4}
 .note-body .find-hit{background:var(--color-highlight);border-radius:2px}
 .note-body .find-hit.current{background:var(--color-primary);color:var(--color-text-on-primary)}

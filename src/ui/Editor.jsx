@@ -271,10 +271,13 @@ function FindBar ({ editor, replace, at, onClose }) {
     <div className='find-bar' role='search' onKeyDown={keys}>
       <div className='find-row'>
         <input ref={box} className='field' aria-label='Find in note' placeholder='Find in note' value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey ? -1 : 1) } }} />
-        <span className='find-count'>{q ? (f.n ? (f.current + 1) + ' of ' + f.n : 'No matches') : ''}</span>
-        <button className='icon-btn' aria-label='Previous match' disabled={!f.n} onClick={() => go(-1)}><CaretUp size={20} /></button>
-        <button className='icon-btn' aria-label='Next match' disabled={!f.n} onClick={() => go(1)}><CaretDown size={20} /></button>
-        <button className='icon-btn' aria-label='Close find' onClick={close}><X size={20} /></button>
+        {/* As wide as Replace and Replace all, so both boxes end at the same place. */}
+        <div className='find-end'>
+          <span className='find-count'>{q ? (f.n ? (f.current + 1) + ' of ' + f.n : 'No matches') : ''}</span>
+          <button className='icon-btn' aria-label='Previous match' disabled={!f.n} onClick={() => go(-1)}><CaretUp size={20} /></button>
+          <button className='icon-btn' aria-label='Next match' disabled={!f.n} onClick={() => go(1)}><CaretDown size={20} /></button>
+          <button className='icon-btn' aria-label='Close find' onClick={close}><X size={20} /></button>
+        </div>
       </div>
       {replace && (
         <div className='find-row'>
