@@ -103,12 +103,21 @@ module.exports = async function spelling (t) {
   // words with digits are left alone.
   const underlined = "[...document.querySelectorAll('.pane-main .misspelled')].map((n) => n.textContent).join()"
   await newNote('Odd\n')
-  await js(`document.execCommand('insertText', false, ${JSON.stringify("see https://zorb.example/blorg me@quibb.org v2beta file_nme слово 漢字 don\u2019t (teh) snorfle\u2019d plonkit fine")})`)
-  await waitFor('only the misspelled words', `${underlined} === 'teh,snorfle\u2019d,plonkit'`)
+  await js(`document.execCommand('insertText', false, ${JSON.stringify("see https://zorb.example/blorg me@quibb.org v2beta file_nme слово 漢字 don\u2019t (helllo) snorfle\u2019d plonkit fine")})`)
+  await waitFor('only the misspelled words', `${underlined} === 'helllo,snorfle\u2019d,plonkit'`)
   await openNote('Second')
   await openNote('Odd')
-  await waitFor('underlined on opening', `${underlined} === 'teh,snorfle\u2019d,plonkit'`)
+  await waitFor('underlined on opening', `${underlined} === 'helllo,snorfle\u2019d,plonkit'`)
   step('what is underlined')
+
+  // 4000 different words: the app keeps answering while they are checked.
+  await newNote('Long\n')
+  await js("(() => { const c = (n) => [0, 1, 2].map((i) => 'bcdfghjklmnpqrst'[(n >> (4 * i)) & 15] + 'aeiou'[(n >> i) % 5]).join(''); window.__gap = 0; let last = performance.now(); window.__tick = setInterval(() => { const now = performance.now(); window.__gap = Math.max(window.__gap, now - last); last = now }, 5); window.__words = Array.from({ length: 4000 }, (_, i) => 'zq' + c(i)); return 1 })()")
+  await js("document.execCommand('insertText', false, window.__words.join(' ') + ' fine')")
+  await waitFor('the last word underlined', "document.querySelector('.pane-main .ProseMirror').textContent.length > 20000 && [...document.querySelectorAll('.pane-main .misspelled')].at(-1)?.textContent === window.__words.at(-1)", 40000)
+  const gap = Math.round(await js('clearInterval(window.__tick), window.__gap'))
+  step('4000 words, longest pause ' + gap + ' ms')
+  if (gap > 1500) throw new Error('the page froze for ' + gap + ' ms')
 
   // Settings > Dictionary lists them, and a removed word is flagged again.
   await click('Menu')

@@ -75,6 +75,8 @@ in no dictionary. The browser's own underlines are off in notes. So:
 - Misspelled words show as soon as a note is opened. Before, only lines being
   edited were checked.
 - A word is checked once the cursor has left it.
+- New words are checked a few milliseconds at a time: Apple's checker takes
+  over 1 ms for each, which would freeze the app on opening a long note.
 - Web and email addresses, file names and words with digits are left alone.
 
 Electron's own custom dictionary cannot do this: it is one list for the whole

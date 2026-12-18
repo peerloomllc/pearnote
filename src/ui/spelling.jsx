@@ -21,25 +21,42 @@ const WORD = /[\p{L}\p{M}]+(?:['\u2019][\p{L}\p{M}]+)*/gu
 // Web and email addresses, file names and anything with a digit or a _.
 const NOT_WORDS = /:\/\/|@|[\p{L}\p{N}]\.[\p{L}\p{N}]|[\p{N}_]/u
 
-const known = new Map() // word -> misspelled?
-function misspelled (word) {
-  if (!known.has(word)) known.set(word, speller.misspelled(word))
-  return known.get(word)
+// word -> misspelled? New words wait their turn and are asked about a few
+// milliseconds at a time: a Mac takes over 1 ms for each one.
+const known = new Map()
+const waiting = new Set()
+const refresh = new Set() // called when there are answers to show
+let timer = null
+let shown = 0
+function ask () {
+  const start = performance.now()
+  for (const word of waiting) {
+    known.set(word, speller.misspelled(word))
+    waiting.delete(word)
+    if (performance.now() - start > 8) break
+  }
+  timer = waiting.size ? setTimeout(ask, 0) : null
+  if (!timer || start - shown > 300) { shown = start; for (const fn of refresh) fn() }
 }
 
-// The flagged words of one textblock, as [from, to] inside it.
+// The flagged words of one textblock, as [from, to] inside it; `done` is
+// false while some of its words are still waiting.
 function flags (block, words) {
   const out = []
+  let done = true
   let s = ''
   block.forEach((child) => { s += child.isText ? child.text : ' '.repeat(child.nodeSize) })
   for (const part of s.matchAll(/\S+/g)) {
     if (NOT_WORDS.test(part[0])) continue
     for (const m of part[0].matchAll(WORD)) {
+      if (words.has(clean(m[0]))) continue
+      const word = m[0].replace(/\u2019/g, "'")
       const at = part.index + m.index
-      if (!words.has(clean(m[0])) && misspelled(m[0].replace(/\u2019/g, "'"))) out.push([at, at + m[0].length])
+      if (!known.has(word)) { done = false; waiting.add(word); timer ||= setTimeout(ask, 0) }
+      else if (known.get(word)) out.push([at, at + m[0].length])
     }
   }
-  return out
+  return { out, done }
 }
 
 // `seen` keeps the flags of each textblock: typing only checks its own line.
@@ -47,8 +64,13 @@ function marks (doc, { words, seen }) {
   const out = []
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true
-    if (!seen.has(node)) seen.set(node, flags(node, words))
-    for (const [from, to] of seen.get(node)) out.push(Decoration.inline(pos + 1 + from, pos + 1 + to, { class: 'misspelled' }))
+    let found = seen.get(node)
+    if (!found) {
+      const f = flags(node, words)
+      found = f.out
+      if (f.done) seen.set(node, found)
+    }
+    for (const [from, to] of found) out.push(Decoration.inline(pos + 1 + from, pos + 1 + to, { class: 'misspelled' }))
     return false
   })
   return DecorationSet.create(doc, out)
@@ -64,8 +86,8 @@ export const Spelling = Extension.create({
         // No words until they are loaded and the spellchecker is ready.
         init: () => ({ words: null, set: DecorationSet.empty }),
         apply (tr, old, _, state) {
-          const words = tr.getMeta(spellingKey)
-          if (!words && (!old.words || !tr.docChanged)) return old
+          const { words, answers } = tr.getMeta(spellingKey) || {}
+          if (!words && (!old.words || !(tr.docChanged || answers))) return old
           const st = words ? { words, seen: new WeakMap() } : { words: old.words, seen: old.seen }
           return { ...st, set: marks(state.doc, st) }
         },
@@ -115,10 +137,13 @@ export function SpellingMenu ({ id, editor, onNotice }) {
       const list = [...vault, ...all, ...note]
       if (editor.isDestroyed || list.join(' ') === had) return
       had = list.join(' ')
-      editor.view.dispatch(editor.state.tr.setMeta(spellingKey, new Set(list)))
+      editor.view.dispatch(editor.state.tr.setMeta(spellingKey, { words: new Set(list) }))
     }).catch(() => {})
     load()
-    return on('group:updated', load)
+    const answers = () => { if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(spellingKey, { answers: true })) }
+    refresh.add(answers)
+    const off = on('group:updated', load)
+    return () => { refresh.delete(answers); off() }
   }, [id, editor])
   const save = (args) => call('word:set', args).catch((e) => onNotice?.(e.message))
   useEffect(() => on('spelling:pick', ({ word, where, replace }) => {
