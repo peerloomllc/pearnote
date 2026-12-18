@@ -62,6 +62,18 @@ const THEMES = ['phone', 'light', 'dark']
 const LOOKS = ['pear', 'sea', 'paper', 'slate']
 const isVaultName = (s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_VAULT_NAME && s === s.trim()
 
+// A word the spellchecker leaves alone (proposals/2026-12-18-spelling-dictionaries.md):
+// in this base's vault, in every vault (`all`) or in one note. Rows are keyed
+// by the encoded word: range() stops at U+00FF, so a Cyrillic word as it is
+// would be missed.
+const MAX_WORD = 60
+const cleanWord = (s) => String(s || '').normalize('NFC').replace(/\u2019/g, "'").toLowerCase()
+function wordKey (word) {
+  try { return encodeURIComponent(word) } catch { return null } // half a surrogate pair
+}
+const isWord = (s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_WORD && !/\s/.test(s) && s === cleanWord(s) && wordKey(s) !== null
+const wordPrefix = ({ all, note } = {}) => note ? 'word-note/' + note + '/' : all ? 'word-all/' : 'word/'
+
 function notebookDecision (op, { noteExists = false, tagExists = false, moved = false, vaultExists = false } = {}) {
   if (!op || typeof op !== 'object' || typeof op.type !== 'string') return 'skip'
   if (op.v !== WIRE_VERSION) return Number.isSafeInteger(op.v) && op.v > WIRE_VERSION ? 'future' : 'skip'
@@ -101,6 +113,10 @@ function notebookDecision (op, { noteExists = false, tagExists = false, moved = 
       return isGroupId(op.baseId) && isHex64(op.topicKey) && isHex64(op.bootstrap) && isHex64(op.encryptionKey) ? 'accept' : 'skip'
     case 'settings':
       return isVaultName(op.name) && THEMES.includes(op.theme) && (op.look === undefined || LOOKS.includes(op.look)) ? 'accept' : 'skip'
+    case 'word':
+      if (!isWord(op.word) || typeof op.on !== 'boolean' || (op.all !== undefined && op.all !== true)) return 'skip'
+      if (op.note === undefined) return 'accept'
+      return op.all === undefined && isId(op.note) && noteExists ? 'accept' : 'skip'
     case 'filed':
       return isId(op.note) && noteExists && (op.vault === 'main' || isId(op.vault)) ? 'accept' : 'skip'
     default:
@@ -159,6 +175,7 @@ async function applyNotebookOp (op, ctx) {
       await deleteRange(view, yPrefix(note))
       await view.del('shared/' + note)
       await view.del('filed/' + note)
+      await deleteRange(view, wordPrefix({ note }))
       break
     case 'tag':
       await view.put(tagKey(tag), op.deleted ? { deleted: true } : { name: op.name.trim(), colour: op.colour })
@@ -195,6 +212,12 @@ async function applyNotebookOp (op, ctx) {
         await view.put('settings', { name: op.name, theme: op.theme, ...(look ? { look } : {}) })
       }
       break
+    case 'word': {
+      const key = wordPrefix(op) + wordKey(op.word)
+      if (op.on) await view.put(key, { word: op.word })
+      else await view.del(key)
+      break
+    }
     case 'filed':
       await view.put('filed/' + note, { vault: op.vault })
       break
@@ -216,5 +239,9 @@ module.exports = {
   tagKey,
   yPrefix,
   taggedPrefix,
+  isWord,
+  cleanWord,
+  wordKey,
+  wordPrefix,
   range,
 }

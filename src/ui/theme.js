@@ -176,6 +176,7 @@ button:disabled:active{transform:none}
 .find-end{flex:none;width:252px;display:flex;align-items:center;gap:4px}
 .find-count{flex:1;min-width:0;text-align:center;color:var(--color-text-secondary);font-size:14px}
 .find-row .icon-btn:disabled{opacity:.4}
+.note-body .misspelled{text-decoration:underline wavy var(--color-error) 1px;text-underline-offset:3px;text-decoration-skip-ink:none}
 .note-body .find-hit{background:var(--color-highlight);border-radius:2px}
 .note-body .find-hit.current{background:var(--color-primary);color:var(--color-text-on-primary)}
 .note-body hr{border:0;border-top:1px solid var(--color-divider);margin:16px 0}

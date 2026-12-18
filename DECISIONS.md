@@ -3,6 +3,15 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-18 - Spelling dictionaries: words in each vault's base, underlines drawn by PearNote
+Tier: T2 (proposals/2026-12-18-spelling-dictionaries.md, PRs #94 and #95)
+Context: Tim asked to add flagged words to one, some or all vaults' dictionaries, or ignore them in a note.
+Choice: a `word` op and row in each vault's base, the notebook for all vaults and by note id for ignored
+words. An editor plugin asks Electron about each word and draws the underlines.
+Alternatives: Electron's custom dictionary (one for the whole app, also written to the system's on macOS
+and Windows); the browser's underlines with listed words exempted (other words lost theirs).
+Consequence: old builds skip the words; a word removed while a device was away from a move can come back.
+
 ## 2026-12-16 - Vaults: each vault its own base, keys in the notebook
 Tier: T3 (proposals/2026-12-16-vaults.md, PR #69)
 Context: Tim asked for Obsidian-style vaults: separate collections of notes, one open at a time.

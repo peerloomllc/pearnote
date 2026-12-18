@@ -76,6 +76,11 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   pick several, and the menu then acts on all of them.
 - Find and replace in a note: Ctrl+F (Find), Ctrl+H (with Replace) or the
   note's More menu; `src/ui/find.js` marks the matches, case ignored.
+- Spelling (computers, `src/ui/spelling.jsx`): PearNote underlines misspelled
+  words itself, asking Electron about each one; right-click adds a word to
+  this vault's, all vaults' or chosen vaults' dictionary or ignores it in the
+  note (`word/`, `word-all/` and `word-note/` rows). Settings > Dictionary
+  lists and removes them.
 - Midnight (Settings, this device only, `data-midnight` in
   `src/ui/theme.js`): dark mode on pure black in every look.
 - `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your

@@ -16,7 +16,7 @@ async function until (what, fn, ms = 30000) {
   }
 }
 
-const PARTS = ['notes', 'links', 'files', 'devices', 'computer', 'share', 'first', 'vaults']
+const PARTS = ['notes', 'links', 'files', 'devices', 'computer', 'share', 'first', 'vaults', 'spelling']
 
 // Every part but "first" starts past the first-run welcome (src/ui/Onboarding.jsx).
 const SKIP_FIRST_RUN = "localStorage.getItem('pearnote:firstRun') ? false : (localStorage.setItem('pearnote:firstRun', 'done'), location.reload(), true)"

@@ -201,6 +201,10 @@ test('removing a device moves every vault too', { timeout: 300000 }, async (t) =
   const { id: work } = await a.call('vault:create', { name: 'Work' })
   const { id } = await a.call('note:create')
   await a.call('note:update', { id, data: write(null, ['Budget', 'one']) })
+  // Spelling words (proposals/2026-12-18-spelling-dictionaries.md).
+  await a.call('word:set', { word: 'workword' })
+  await a.call('word:set', { word: 'everyword', all: true })
+  await a.call('word:set', { word: 'noteword', note: id })
   await link(a, b)
   await link(a, c)
   assert.equal(await waitFor(async () => (await a.call('device:list')).length === 3, 60000), true)
@@ -214,6 +218,7 @@ test('removing a device moves every vault too', { timeout: 300000 }, async (t) =
   const { state } = await b.call('note:open', { id })
   await a.call('device:remove', { writerKey: cSelf })
   await b.call('note:update', { id, data: write(state, ['Budget', 'one', 'from B before following']) })
+  await b.call('word:set', { word: 'lateword', id })
 
   const newBase = (await a.call('vault:list')).find((v) => v.id === work).baseId
   assert.notEqual(newBase, oldBase)
@@ -222,6 +227,9 @@ test('removing a device moves every vault too', { timeout: 300000 }, async (t) =
   assert.equal(await waitFor(async () => { await b.call('note:list'); return (await status(b)).groupId === after }, 90000), true)
   assert.equal(await waitFor(async () => { await b.call('note:list'); return (await b.call('vault:list')).find((v) => v.id === work).baseId === newBase }, 90000), true)
   assert.equal(await waitFor(async () => (await a.call('note:list')).find((n) => n.id === id)?.snippet.includes('from B before following'), 90000), true)
+  for (const d of [a, b]) {
+    assert.equal(await waitFor(async () => { const w = await d.call('word:list', { id }); return [w.vault, w.all, w.note].join('|') === 'lateword,workword|everyword|noteword' }, 90000), true)
+  }
   const { id: later } = await b.call('note:create')
   await b.call('note:update', { id: later, data: write(null, ['After the move']) })
   assert.equal(await waitFor(async () => (await a.call('note:list')).some((n) => n.title === 'After the move'), 90000), true)

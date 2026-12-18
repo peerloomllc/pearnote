@@ -456,3 +456,34 @@ test('vault looks: each vault keeps its own look, and renaming keeps it', async 
   const list = await call('vault:list')
   assert.deepEqual(list.map((v) => [v.name, v.look]), [['Notes', 'sea'], ['Job', 'paper']])
 })
+
+test('spelling dictionaries: this vault, all vaults, chosen vaults and one note', async (t) => {
+  const { call } = await setup(t)
+  const home = await call('note:create')
+  await call('note:update', { id: home.id, data: write(null, ['Home note']) })
+  const { id: work } = await call('vault:create', { name: 'Work' })
+  const { id: trip } = await call('vault:create', { name: 'Trip' })
+  await call('vault:open', { vault: 'main' })
+  const words = async (args) => { const r = await call('word:list', args); return [r.in, r.vault, r.all, r.note] }
+
+  await call('word:set', { word: 'Zorbify' })
+  await call('word:set', { word: 'слово' })
+  await call('word:set', { word: 'PearNote', all: true })
+  await call('word:set', { word: 'helo', note: home.id })
+  await call('word:set', { word: 'wrld', vaults: [work, trip] })
+  assert.deepEqual(await words({ id: home.id }), ['main', ['zorbify', 'слово'], ['pearnote'], ['helo']])
+  await call('vault:open', { vault: work })
+  assert.deepEqual(await words(), [work, ['wrld'], ['pearnote'], []])
+  // A note in another vault than the open one uses its own vault.
+  await call('word:set', { word: 'fromwork', id: home.id })
+  assert.deepEqual(await words({ id: home.id }), ['main', ['fromwork', 'zorbify', 'слово'], ['pearnote'], ['helo']])
+
+  // Ignored words go with the note; its old vault keeps none of them.
+  await call('note:move', { id: home.id, vault: trip })
+  assert.deepEqual(await words({ id: home.id }), [trip, ['wrld'], ['pearnote'], ['helo']])
+  await call('word:set', { word: 'WRLD', on: false, vaults: [trip] })
+  await call('word:set', { word: 'pearnote', on: false, all: true })
+  assert.deepEqual(await words({ id: home.id }), [trip, [], [], ['helo']])
+  assert.deepEqual(await words(), [work, ['wrld'], [], []])
+  await assert.rejects(call('word:set', { word: 'two words' }), /cannot be added/)
+})

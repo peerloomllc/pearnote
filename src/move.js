@@ -114,6 +114,13 @@ async function copySeeders (ctx, fromView, groupId, toView = null) {
   for (const r of await rows(fromView, 'filed/')) {
     if (!toView || !(await toView.get(r.key))) await ctx.append(groupId, op({ type: 'filed', note: r.key.slice('filed/'.length), vault: r.value.vault }))
   }
+  // Spelling dictionaries (proposals/2026-12-18-spelling-dictionaries.md).
+  for (const prefix of ['word/', 'word-all/', 'word-note/']) {
+    for (const r of await rows(fromView, prefix)) {
+      if (toView && await toView.get(r.key)) continue
+      await ctx.append(groupId, op({ type: 'word', word: r.value.word, on: true, ...(prefix === 'word-all/' ? { all: true } : {}), ...(prefix === 'word-note/' ? { note: r.key.split('/')[1] } : {}) }))
+    }
+  }
 }
 
 // A shared note's keys (its note base stays as it is).

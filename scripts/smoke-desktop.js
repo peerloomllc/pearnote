@@ -1,7 +1,7 @@
 // Desktop smoke test: builds the UI and the worklet, then runs each part of
 // desktop/smoke-run.js in its own Electron launch with an offscreen window
 // and a throwaway data folder. Prints one ok or not ok line per part.
-//   node scripts/smoke-desktop.js [--part notes,links,files,devices,computer,share,first,vaults]
+//   node scripts/smoke-desktop.js [--part notes,links,files,devices,computer,share,first,vaults,spelling]
 const { execFileSync, spawn } = require('child_process')
 const fs = require('fs')
 const os = require('os')
