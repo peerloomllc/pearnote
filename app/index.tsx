@@ -12,6 +12,7 @@ import { Asset } from 'expo-asset'
 import * as FileSystem from 'expo-file-system/legacy'
 import * as Haptics from 'expo-haptics'
 import * as Sharing from 'expo-sharing'
+import * as Print from 'expo-print'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import * as SecureStore from 'expo-secure-store'
@@ -367,6 +368,18 @@ export default function Shell () {
           const uri = FileSystem.cacheDirectory + safe
           await FileSystem.writeAsStringAsync(uri, String(args?.base64 || ''), { encoding: FileSystem.EncodingType.Base64 })
           await Sharing.shareAsync(uri, { mimeType: args?.mime, dialogTitle: safe, UTI: args?.mime === 'application/zip' ? 'public.zip-archive' : 'public.data' })
+          return reply(id, { ok: true })
+        }
+        // A note's printable page (src/ui/transfer.js) as a PDF. The margins
+        // are for iOS; Android takes them from the page's CSS.
+        case 'shell:savePdf': {
+          const safe = String(args?.name || 'Note.pdf').replace(/[\\/:*?"<>|]/g, ' ')
+          const size = args?.paper === 'letter' ? { width: 612, height: 792 } : { width: 595, height: 842 }
+          const { uri: tmp } = await Print.printToFileAsync({ html: String(args?.html || ''), ...size, margins: { top: 57, bottom: 57, left: 57, right: 57 } })
+          const uri = FileSystem.cacheDirectory + safe
+          await FileSystem.deleteAsync(uri, { idempotent: true })
+          await FileSystem.moveAsync({ from: tmp, to: uri })
+          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: safe, UTI: 'com.adobe.pdf' })
           return reply(id, { ok: true })
         }
         // Import: Markdown or text files, or a zip of them.
