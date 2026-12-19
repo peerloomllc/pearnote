@@ -2,7 +2,7 @@
   "expo": {
     "name": "PearNote",
     "slug": "pearnote",
-    "version": "1.1.2",
+    "version": "1.1.3",
     "newArchEnabled": true,
     "orientation": "portrait",
     "scheme": "pearnote",
@@ -10,7 +10,7 @@
     "icon": "./assets/images/icon.png",
     "ios": {
       "bundleIdentifier": "com.peerloom.pearnote",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "infoPlist": {
         "NSCameraUsageDescription": "Used only to scan the code your other device shows when you link it. Nothing is recorded or sent.",
         "NSLocalNetworkUsageDescription": "PearNote connects directly to your own devices, and to the people you share a note with, on your Wi-Fi.",
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.peerloom.pearnote",
-      "versionCode": 1001002,
+      "versionCode": 1001003,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "monochromeImage": "./assets/images/monochrome-icon.png",
