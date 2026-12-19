@@ -125,6 +125,8 @@ already does.
 
 The title is the first line's text. It is computed, never stored separately,
 so two devices editing the first line cannot leave title and text out of step.
+A note renamed by the person has its own title instead
+(`proposals/2026-12-18-note-titles.md`).
 
 A note's Yjs updates are kept in the base the note lives in: the notebook,
 or its own note base once shared. Loading a note reads its `y/` rows in any

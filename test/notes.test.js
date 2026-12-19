@@ -306,6 +306,60 @@ test('a note\'s rev changes with each saved edit, and only that note\'s', async 
   assert.equal(after[b], before[b])
 })
 
+// Your own title (proposals/2026-12-18-note-titles.md).
+test('rename: the note keeps its text, the title is used everywhere, empty goes back', async (t) => {
+  const { call } = await setup(t)
+  const { id } = await call('note:create')
+  await call('note:update', { id, data: write(null, ['First line', 'body']) })
+  const { id: other } = await call('note:create')
+  await call('note:update', { id: other, data: writeLinks('Other', [id]) })
+  const get = async () => (await call('note:list')).find((n) => n.id === id)
+  assert.equal((await get()).own, false)
+
+  await call('note:rename', { id, title: '  My\n  title ' })
+  let n = await get()
+  assert.deepEqual([n.title, n.own, n.snippet], ['My title', true, 'First line body'])
+  assert.equal((await call('note:open', { id })).ownTitle, 'My title')
+  assert.equal((await call('note:list', { q: 'my title' })).length, 1)
+  assert.equal((await call('note:list', { q: 'first line' })).length, 1)
+  assert.equal((await call('note:titles')).find((x) => x.id === id).title, 'My title')
+
+  // Editing the text, as any build does, leaves the title; so does a move.
+  await call('note:update', { id, data: write((await call('note:open', { id })).state, ['New first line', 'body']) })
+  assert.equal((await get()).title, 'My title')
+  const { id: vault } = await call('vault:create', { name: 'Trips' })
+  await call('note:move', { id, vault })
+  await call('vault:open', { vault })
+  assert.equal((await get()).title, 'My title')
+
+  await call('note:rename', { id, title: 'x'.repeat(500) })
+  assert.equal((await get()).title.length, 200)
+  await call('note:rename', { id, title: ' ' })
+  n = await get()
+  assert.deepEqual([n.title, n.own, n.snippet], ['New first line', false, 'body'])
+  await assert.rejects(call('note:rename', { id: 'nope', title: 'x' }), /bad note id/)
+})
+
+test('rename: a title that came under an older build shows after the update', async (t) => {
+  const dir = tmp()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const first = driver(dir)
+  await first.call('init', { dataDir: dir })
+  const { id } = await first.call('note:create')
+  await first.call('note:update', { id, data: write(null, ['First line', 'body']) })
+  await first.call('note:rename', { id, title: 'Mine' })
+  await first.call('note:list')
+  await new Promise((resolve) => setTimeout(resolve, 2500)) // the copy is saved
+  // What an older build stores: the same note, with the first line as title.
+  const { value } = await first.engine.localDb.get('snap:' + id)
+  await first.engine.localDb.put('snap:' + id, { ...value, sum: { title: 'First line', snippet: 'body', text: 'First line\nbody', links: [], pics: [] } })
+  await first.engine.close()
+  const second = driver(dir)
+  await second.call('init', { dataDir: dir })
+  t.after(() => second.engine.close().catch(() => {}))
+  assert.equal((await second.call('note:list'))[0].title, 'Mine')
+})
+
 // Vaults (proposals/2026-12-16-vaults.md).
 test('vaults: each has its own notes and tags, a name and a theme', async (t) => {
   const { call } = await setup(t)

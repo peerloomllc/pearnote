@@ -1,6 +1,9 @@
 // Smoke test part "notes": the list beside the open note, typing, search,
 // pins, tags and the trash.
 
+const fs = require('node:fs')
+const path = require('node:path')
+
 module.exports = async function notes (t) {
   const { js, step, waitFor, click, type, newNote, openNote, sleep } = t
 
@@ -67,6 +70,32 @@ module.exports = async function notes (t) {
   await click('Unpin')
   await waitFor('Ideas unpinned', "(() => { const s = [...document.querySelectorAll('.pane-list .section')].map((x) => x.textContent); const c = [...document.querySelectorAll('.pane-list .card-title')].map((x) => x.textContent); return s.join() === 'Pinned,Other notes' && c.join() === 'Groceries,Ideas' })()")
   step('right-click menu and picking several')
+
+  // Rename: the list and the open note's bar show the note's own title, its
+  // text stays, and an empty title goes back to the first line.
+  const menuOn = async (title) => { await js(card(title) + ".dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 200 }))"); await waitFor('the menu on ' + title, "!!document.querySelector('.ctx-menu')") }
+  const field = "document.activeElement === document.querySelector('.sheet .field')"
+  await menuOn('Ideas')
+  await click('Rename')
+  await waitFor('the title to edit', field + " && document.querySelector('.sheet .field').value === 'Ideas'")
+  await type('Plans')
+  await click('Save')
+  await waitFor('Plans in the list', '!!' + card('Plans') + ' && !' + card('Ideas') + ' && ' + card('Plans') + ".textContent.includes('Ideas')")
+  await js(card('Plans') + '.click()')
+  await waitFor('Plans in the bar, Ideas in the text', "document.querySelector('.pane-main .own-title')?.textContent === 'Plans' && document.querySelector('.pane-main .ProseMirror').textContent.startsWith('Ideas')")
+  await menuOn('Plans')
+  await click('Export')
+  await click('Word (.docx)')
+  const docx = path.join(t.out, 'Plans.docx')
+  for (let i = 0; i < 50 && !fs.existsSync(docx); i++) await t.sleep(100)
+  if (!fs.existsSync(docx)) throw new Error('the export is not named Plans')
+  await menuOn('Plans')
+  await click('Rename')
+  await waitFor('the title to clear', field)
+  await t.key('Backspace')
+  await click('Save')
+  await waitFor('Ideas again', '!!' + card('Ideas') + " && document.querySelector('.pane-main .own-title').textContent === ''")
+  step('rename')
 
   // Today's note: made once with today's date as its title, opened again after.
   const d = new Date()

@@ -236,6 +236,9 @@ function scheduleSave (ctx, s, id, entry) {
   if (typeof s.saveTimer.unref === 'function') s.saveTimer.unref()
 }
 
+// A summary stored by an older build lacks what was added since.
+const complete = (sum) => !!(sum && sum.links && sum.pics && sum.own !== undefined)
+
 // A note's Y.Doc and summary, brought up to date with its new `y/` rows. A
 // shared note reads its note base and any notebook rows for it too (edits
 // made before sharing, or before this device was added to the note base):
@@ -275,7 +278,7 @@ async function noteDoc (ctx, view, id) {
     entry.sum = null
     scheduleSave(ctx, s, id, entry)
   }
-  if (!entry.sum || !entry.sum.links || !entry.sum.pics) entry.sum = summary(entry.doc)
+  if (!complete(entry.sum)) entry.sum = summary(entry.doc)
   return entry
 }
 
@@ -431,9 +434,16 @@ function links (doc) {
   return [...out]
 }
 
+// A title as one line of at most 200 characters.
+const MAX_TITLE = 200
+const cleanTitle = (t) => (typeof t === 'string' ? [...t.replace(/\s+/g, ' ').trim()].slice(0, MAX_TITLE).join('').trim() : '')
+
+// The title is the first line until the person gives the note their own
+// (proposals/2026-12-18-note-titles.md).
 function summary (doc) {
   const b = blocks(doc)
-  return { title: b[0] || '', snippet: b.slice(1).join(' ').slice(0, SNIPPET), text: b.join('\n'), links: links(doc), pics: pictures.images(doc).map(({ src, hash }) => ({ src, hash })) }
+  const own = cleanTitle(doc.getMap('meta').get('title'))
+  return { title: own || b[0] || '', own: !!own, snippet: b.slice(own ? 0 : 1).join(' ').slice(0, SNIPPET), text: b.join('\n'), links: links(doc), pics: pictures.images(doc).map(({ src, hash }) => ({ src, hash })) }
 }
 
 async function tagsOf (view, id) {
@@ -513,14 +523,14 @@ const methods = {
       const tags = tagRows.get(id) || []
       if (tag && !tags.includes(tag)) continue
       const cached = s.docs.get(id)
-      const fresh = cached && cached.sum && cached.sum.links && cached.sum.pics && !s.stale.has(id) && !sharedRows.has(id)
+      const fresh = cached && complete(cached.sum) && !s.stale.has(id) && !sharedRows.has(id)
       const entry = fresh ? cached : await noteDoc(ctx, base.view, id)
       const nb = await noteBase(ctx, base.view, id)
       if (nb) await replay(ctx, id, entry, nb).catch(() => {})
       const sum = entry.sum
       if (nb) pictures.fetchAll(ctx, nb.row.baseId, sum.pics)
       else pics.push(...sum.pics)
-      if (query && !sum.text.toLowerCase().includes(query)) continue
+      if (query && !(sum.title + '\n' + sum.text).toLowerCase().includes(query)) continue
       const pinned = !!pinRows.get(id)?.on
       const shared = sharedRows.get(id)
       // A note you shared that nobody else is in now (you stopped sharing).
@@ -530,7 +540,7 @@ const methods = {
         for await (const m of nb.base.view.createReadStream({ ...wire.range('member/'), limit: 2 })) if (m) n++
         alone = n < 2
       }
-      out.push({ id, title: sum.title, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), rev: rev(entry), pinned, tags, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone, ...(readOnly ? { readOnly } : {}) })
+      out.push({ id, title: sum.title, own: sum.own, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), rev: rev(entry), pinned, tags, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone, ...(readOnly ? { readOnly } : {}) })
     }
     out.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated))
     // Every own device keeps every picture, for offline use (wire protocol §6).
@@ -591,7 +601,7 @@ const methods = {
     // A notebook restored from a seeder is read-only until this device is let
     // in or copies it (src/restoring.js).
     const restored = !base.writable && !!(await ctx.localDb.get('restore:readonly').catch(() => null))?.value
-    return { id, vault, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64'), shared: shared ? shared.role : null, editable: !restored && (!shared || (shared.role !== 'viewer' && shared.role !== 'removed')) }
+    return { id, vault, ownTitle: entry.sum.own ? entry.sum.title : null, state: b4a.toString(Y.encodeStateAsUpdate(entry.doc), 'base64'), shared: shared ? shared.role : null, editable: !restored && (!shared || (shared.role !== 'viewer' && shared.role !== 'removed')) }
   },
 
   // { id } -> [{ at }]: earlier versions, newest first.
@@ -627,6 +637,22 @@ const methods = {
     if (nb && nb.base.writable) await ctx.append(nb.row.baseId, { type: 'y', data, at: Date.now(), v: wire.WIRE_VERSION })
     else await appendIn(ctx, sp, { type: 'y', note: id, data, at: Date.now() })
     return { ok: true }
+  },
+
+  // { id, title }: the note's own title; empty, or the same as the first
+  // line, goes back to following the first line.
+  'note:rename': async ({ id, title }, ctx) => {
+    if (!wire.isId(id)) throw new Error('bad note id')
+    const { base } = await spaceOf(ctx, id)
+    const { doc } = await noteDoc(ctx, base.view, id)
+    const next = cleanTitle(title)
+    const scratch = new Y.Doc()
+    Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc))
+    const meta = scratch.getMap('meta')
+    if (next && next !== cleanTitle(blocks(doc)[0])) meta.set('title', next)
+    else if (meta.has('title')) meta.delete('title')
+    else return { ok: true }
+    return module.exports['note:update']({ id, data: b4a.toString(Y.encodeStateAsUpdate(scratch, Y.encodeStateVector(doc)), 'base64') }, ctx)
   },
 
   'note:pin': async ({ id, on }, ctx) => { await appendIn(ctx, await spaceOf(ctx, id), { type: 'pin', note: id, on: !!on }); return { ok: true } },

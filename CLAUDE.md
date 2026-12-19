@@ -76,6 +76,8 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   pick several, and the menu then acts on all of them.
 - Find and replace in a note: Ctrl+F (Find), Ctrl+H (with Replace) or the
   note's More menu; `src/ui/find.js` marks the matches, case ignored.
+- Titles: the first line, or the note's own title after Rename in the list's
+  right-click menu (`note:rename`, `meta.title` in the note's Y.Doc).
 - Export one note as PDF, Word or ODT (note's More menu and the list's
   right-click menu): `src/ui/office.js` writes .docx and .odt itself; the PDF
   is a page `exportNote` in `src/ui/transfer.js` makes and the shell prints

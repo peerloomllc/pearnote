@@ -2,7 +2,7 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, FilePdf, FileDoc, FileText, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare, BookOpen } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, PencilSimple, FilePdf, FileDoc, FileText, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare, BookOpen } from '@phosphor-icons/react'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
 import { useHidden, setHidden } from './hidden.js'
@@ -483,6 +483,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
   // or tap picks too.
   const [picked, setPicked] = useState([])
   const [selecting, setSelecting] = useState(false)
+  const [renaming, setRenaming] = useState(null) // the note
   const [ctx, setCtx] = useState(null) // { x, y, step: 'main' | 'vaults' }
   const anchor = useRef(null)
   const ids = notes ? notes.map((n) => n.id) : []
@@ -592,6 +593,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
                 <>
                   <button className='menu-item' role='menuitem' onClick={() => act((id) => call('note:pin', { id, on: !allPinned }))}><PushPin size={20} /> {allPinned ? 'Unpin' : 'Pin'}</button>
                   {!selecting && <button className='menu-item' role='menuitem' onClick={() => { setSelecting(true); setCtx(null) }}><CheckSquare size={20} /> Select</button>}
+                  {chosen.length === 1 && canRename(chosen[0]) && <button className='menu-item' role='menuitem' onClick={() => { setRenaming(chosen[0]); clearPick() }}><PencilSimple size={20} /> Rename</button>}
                   {chosen.length === 1 && <button className='menu-item' role='menuitem' onClick={() => setCtx({ ...ctx, step: 'export' })}><Export size={20} /> Export</button>}
                   <button className='menu-item' role='menuitem' onClick={() => setCtx({ ...ctx, step: 'vaults' })}><FolderSimple size={20} /> Move to vault</button>
                   <button className='menu-item danger' role='menuitem' data-haptic='warn' onClick={() => act((id) => call('note:trash', { id }), true)}><Trash size={20} /> Move to trash</button>
@@ -600,6 +602,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
           </div>
         </div>
       )}
+      {renaming && <RenameSheet note={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); reload() }} />}
       {menu === 'main' && <ListMenu nudge={nudge} onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
       {menu === 'templates' && <TemplatesSheet tags={tags} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} onError={(m) => { setMenu(null); setNotice(m) }} />}
@@ -759,13 +762,13 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
     setSheet(null)
     editorRef.current?.flush()
     const r = await call('note:open', { id })
-    await call('shell:share', { text: markdownOf(r.state, titleOf), title: meta?.title || 'Note' }).catch(() => {})
+    await call('shell:share', { text: markdownOf(r, titleOf), title: meta?.title || 'Note' }).catch(() => {})
   }
   return (
     <div className='app'>
       <div className='bar'>
         {onBack && <button className='icon-btn' aria-label='Back' onClick={back}><ArrowLeft size={24} /></button>}
-        <h1 />
+        <h1 className='own-title'>{meta && meta.own ? meta.title : ''}</h1>
         {meta && <button className={'icon-btn' + (meta.pinned ? ' on' : '')} aria-label={meta.pinned ? 'Unpin' : 'Pin'} aria-pressed={meta.pinned} onClick={() => call('note:pin', { id, on: !meta.pinned }).then(loadMeta)}><PushPin size={22} weight={meta.pinned ? 'fill' : 'regular'} /></button>}
         {meta && <button className='icon-btn' aria-label='Tags' onClick={() => setSheet('tags')}><Tag size={22} /></button>}
         {(backlinks.length > 0 || mentions.length > 0) && <button className={'icon-btn' + (linksOpen ? ' on' : '')} aria-label='Links to this note' aria-pressed={linksOpen} onClick={() => setHidden('linksOpen', !linksOpen)}><LinkSimple size={22} /></button>}
@@ -824,6 +827,33 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
 const FORMATS = [['pdf', 'PDF', FilePdf], ['docx', 'Word (.docx)', FileDoc], ['odt', 'OpenDocument (.odt)', FileText]]
 // -> what to tell the person, or null when it all went well.
 const exportAs = (id, format) => exportNote(id, format).then((missing) => missing ? (missing === 1 ? '1 picture is' : missing + ' pictures are') + ' not on this device yet, so the file leaves ' + (missing === 1 ? 'it' : 'them') + ' out.' : null, (e) => 'Could not export. ' + e.message)
+
+const canRename = (n) => n.shared !== 'viewer' && n.shared !== 'removed' && !n.readOnly
+
+// The note's own title (proposals/2026-12-18-note-titles.md).
+function RenameSheet ({ note, onClose, onDone }) {
+  const [title, setTitle] = useState(note.title)
+  const input = useRef(null)
+  useEffect(() => { input.current.focus(); input.current.select() }, [])
+  const [error, setError] = useState(null)
+  const save = async (e) => {
+    e.preventDefault()
+    try { await call('note:rename', { id: note.id, title }); onDone() } catch (err) { setError(err.message) }
+  }
+  return (
+    <Sheet title='Rename note' onClose={onClose}>
+      <form onSubmit={save}>
+        <input className='field' value={title} maxLength={200} ref={input} onChange={(e) => setTitle(e.target.value)} placeholder='First line of the note' aria-label='Title' />
+        <p className='muted tight' style={{ marginTop: 12 }}>The text of the note stays the same. Leave this empty to use its first line.{note.shared && !note.alone ? ' Everyone in this note sees the new title.' : ''}</p>
+        {error && <p className='muted error tight'>{error}</p>}
+        <div className='btn-pair'>
+          <button type='button' className='btn secondary' onClick={onClose}>Cancel</button>
+          <button type='submit' className='btn' data-haptic='success'>Save</button>
+        </div>
+      </form>
+    </Sheet>
+  )
+}
 
 // Version history: earlier versions of the note (one per editing session),
 // a read-only look at one, and Restore, which puts that text back in the

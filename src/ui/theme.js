@@ -51,6 +51,7 @@ button:active{transform:scale(0.97)}
 .app{display:flex;flex-direction:column;height:100vh;height:100dvh;padding-top:var(--pear-safe-top)}
 .bar{display:flex;align-items:center;gap:8px;padding:8px calc(var(--pear-safe-right) + 12px) 8px calc(var(--pear-safe-left) + 12px);min-height:56px}
 .bar h1{flex:1;font-size:28px;font-weight:700;letter-spacing:-0.4px;margin:0 8px}
+.bar h1.own-title{min-width:0;font-size:17px;letter-spacing:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vault-title{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .icon-btn{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;border-radius:22px;background:transparent;color:var(--color-text-primary)}
 .icon-btn.on{background:var(--color-primary-tint);color:var(--color-primary)}
