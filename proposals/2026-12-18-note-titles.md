@@ -1,6 +1,6 @@
 # Your own title for a note
 
-**Status:** waiting for Tim.
+**Status:** approved by Tim 2026-12-18 (PR #98).
 
 **Goal:** a note's title is its first line, as now, until you rename it from
 the list's right-click (or long-press) menu. Tim asked for this 2026-12-18.
