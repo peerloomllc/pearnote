@@ -6,13 +6,15 @@
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate'
 import { marked } from 'marked'
 import * as Y from 'yjs'
-import { getSchema } from '@tiptap/core'
+import { getSchema, generateHTML } from '@tiptap/core'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
 import { prosemirrorToYDoc, yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { call } from './ipc.js'
 import { toMarkdown, taskify, fileName } from './markdown.js'
 import { baseExtensions, toB64, fromB64 } from './Editor.jsx'
-import { pictureBytes, storePicture } from './pictures.js'
+import { pictureBytes, storePicture, decode } from './pictures.js'
+import { toDocx, toOdt } from './office.js'
+import { FONT_CSS } from './fonts.js'
 
 // The note's text as Markdown, from its saved state.
 // titleOf(noteId) names the notes its links point to; pictureOf(attrs) gives
@@ -50,6 +52,81 @@ export async function exportAll () {
   const zip = zipSync(files, { level: 6 })
   await call('shell:shareFile', { name: 'PearNote notes.zip', mime: 'application/zip', base64: toB64(zip) })
   return notes.length
+}
+
+// Word has no WebP: such a picture is written again, as PNG when it has
+// see-through parts and as JPEG otherwise.
+async function plainPicture (bytes, mime) {
+  if (mime !== 'image/webp') return { bytes, ext: EXT[mime] || 'jpg' }
+  const img = await decode(new Blob([bytes], { type: mime }))
+  const canvas = document.createElement('canvas')
+  canvas.width = img.naturalWidth || img.width
+  canvas.height = img.naturalHeight || img.height
+  const g = canvas.getContext('2d')
+  g.drawImage(img, 0, 0)
+  const { data } = g.getImageData(0, 0, canvas.width, canvas.height)
+  let clear = false
+  for (let i = 3; i < data.length && !clear; i += 4) clear = data[i] < 255
+  const url = canvas.toDataURL(clear ? 'image/png' : 'image/jpeg', 0.9)
+  return { bytes: fromB64(url.slice(url.indexOf(',') + 1)), ext: clear ? 'png' : 'jpg' }
+}
+
+const PDF_CSS = FONT_CSS + `@page{margin:20mm}
+body{margin:0;font:11pt/1.5 Manrope,sans-serif;color:#1c1c1a;overflow-wrap:anywhere}
+h1,h2,h3,h4,h5,h6{line-height:1.25;margin:14pt 0 5pt;break-after:avoid}h1{font-size:20pt}h2{font-size:16pt}h3{font-size:14pt}h4{font-size:12pt}h5,h6{font-size:11pt}
+body>:first-child{margin-top:0}p{margin:0 0 7pt}ul,ol{margin:0 0 7pt;padding-left:20pt}li>p{margin:0 0 2pt}
+ul[data-type=taskList]{list-style:none;padding-left:0}li[data-type=taskItem]{display:flex;gap:7pt}li[data-type=taskItem]>div{flex:1;min-width:0}
+blockquote{margin:0 0 7pt;padding-left:10pt;border-left:2pt solid #bbb;color:#555}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10pt}pre{background:#f2f2f2;padding:7pt;white-space:pre-wrap;margin:0 0 7pt;-webkit-print-color-adjust:exact}
+mark{background:#fff176;-webkit-print-color-adjust:exact}a{color:#0563c1}hr{border:0;border-top:1px solid #999;margin:10pt 0}
+img{display:block;max-width:100%;max-height:240mm;margin:0 0 7pt;break-inside:avoid}`
+
+// The note as a printable page. Nothing in it is fetched: pictures are put in.
+function printPage (json, title, titleOf, pictures) {
+  const doc = new DOMParser().parseFromString(generateHTML(json, baseExtensions()), 'text/html')
+  for (const el of doc.querySelectorAll('[data-note-link]')) el.textContent = titleOf(el.getAttribute('data-note-link')) || ''
+  for (const el of doc.querySelectorAll('img')) {
+    const p = pictures.get(el.getAttribute('data-src'))
+    if (p) { el.src = 'data:' + p.mime + ';base64,' + toB64(p.bytes); el.width = p.width } else el.remove()
+  }
+  doc.title = title
+  const css = doc.createElement('style')
+  css.textContent = PDF_CSS
+  doc.head.append(css)
+  return '<!DOCTYPE html>' + doc.documentElement.outerHTML
+}
+
+const MIMES = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', odt: 'application/vnd.oasis.opendocument.text' }
+
+// One note as a 'pdf', 'docx' or 'odt' file, saved or shared by the shell.
+// -> how many of its pictures are not on this device yet and were left out.
+export async function exportNote (id, format) {
+  const { state } = await call('note:open', { id })
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, fromB64(state))
+  const json = yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body'))
+  const titles = new Map((await call('note:titles')).map((n) => [n.id, n.title || 'Untitled']))
+  const titleOf = (x) => titles.get(x)
+  const title = titleOf(id) || 'Untitled'
+  const pictures = new Map()
+  let missing = 0
+  const walk = async (n) => {
+    if (n.type === 'image' && !pictures.has(n.attrs.src)) {
+      const { src, mime, width, height } = n.attrs
+      try {
+        const bytes = await pictureBytes(n.attrs)
+        pictures.set(src, { mime, width, height, ...(format === 'pdf' ? { bytes } : await plainPicture(bytes, mime)) })
+      } catch { missing++; pictures.set(src, null) }
+    }
+    for (const c of n.content || []) await walk(c)
+  }
+  await walk(json)
+  // Letter where it is the usual paper, A4 everywhere else.
+  const paper = /-(US|CA|MX|CO|VE|CL|PH|GT|CR|PA|DO|SV|NI|PR)\b/i.test(navigator.language || '') ? 'letter' : 'a4'
+  const name = fileName(title, new Set()).replace(/md$/, format)
+  if (format === 'pdf') await call('shell:savePdf', { name, html: printPage(json, title, titleOf, pictures), paper })
+  else await call('shell:shareFile', { name, mime: MIMES[format], base64: toB64((format === 'docx' ? toDocx : toOdt)(json, { title, titleOf, pictures, paper })) })
+  return missing
 }
 
 const TEXT = /\.(md|markdown|txt)$/i

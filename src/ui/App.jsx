@@ -2,7 +2,7 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare, BookOpen } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, FilePdf, FileDoc, FileText, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare, BookOpen } from '@phosphor-icons/react'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
 import { useHidden, setHidden } from './hidden.js'
@@ -12,7 +12,7 @@ import Editor, { toB64, fromB64, baseExtensions } from './Editor.jsx'
 import { generateHTML } from '@tiptap/core'
 import * as Y from 'yjs'
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
-import { markdownOf, exportAll, importFiles, noteState, copyState } from './transfer.js'
+import { markdownOf, exportAll, exportNote, importFiles, noteState, copyState } from './transfer.js'
 import DevicesScreen, { Sheet, nameSelfOnce } from './Devices.jsx'
 import { closeTop, onBackStackChange, backStackDepth } from './backStack.js'
 import { setOpener, titleOf } from './noteLink.js'
@@ -582,7 +582,9 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
             style={{ ...(ctx.y > window.innerHeight / 2 ? { bottom: window.innerHeight - ctx.y } : { top: ctx.y }), left: Math.max(8, Math.min(ctx.x, window.innerWidth - 244)) }}>
             {chosen.length > 1 && <div className='section'>{chosen.length} notes</div>}
             {ctx.step === 'vaults' && vaults.length < 2 && <p className='muted tight' style={{ margin: '4px 8px 8px', fontSize: 14 }}>No other vault yet. Tap the vault name at the top to make one.</p>}
-            {ctx.step === 'vaults'
+            {ctx.step === 'export'
+              ? FORMATS.map(([format, label, Icon]) => <button key={format} className='menu-item' role='menuitem' onClick={() => { const { id } = chosen[0]; clearPick(); exportAs(id, format).then(setNotice) }}><Icon size={20} /> {label}</button>)
+              : ctx.step === 'vaults'
               ? vaults.filter((v) => v.id !== here).map((v) => (
                 <button key={v.id} className='menu-item' role='menuitem' onClick={() => act((id) => call('note:move', { id, vault: v.id }))}><FolderSimple size={20} /> {v.name || 'Vault'}</button>
               ))
@@ -590,6 +592,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
                 <>
                   <button className='menu-item' role='menuitem' onClick={() => act((id) => call('note:pin', { id, on: !allPinned }))}><PushPin size={20} /> {allPinned ? 'Unpin' : 'Pin'}</button>
                   {!selecting && <button className='menu-item' role='menuitem' onClick={() => { setSelecting(true); setCtx(null) }}><CheckSquare size={20} /> Select</button>}
+                  {chosen.length === 1 && <button className='menu-item' role='menuitem' onClick={() => setCtx({ ...ctx, step: 'export' })}><Export size={20} /> Export</button>}
                   <button className='menu-item' role='menuitem' onClick={() => setCtx({ ...ctx, step: 'vaults' })}><FolderSimple size={20} /> Move to vault</button>
                   <button className='menu-item danger' role='menuitem' data-haptic='warn' onClick={() => act((id) => call('note:trash', { id }), true)}><Trash size={20} /> Move to trash</button>
                 </>
@@ -796,10 +799,16 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
           ))}
         </Sheet>
       )}
+      {sheet === 'export' && (
+        <Sheet title='Export' onClose={() => setSheet(null)}>
+          {FORMATS.map(([format, label, Icon]) => <button key={format} className='menu-item' onClick={() => { setSheet(null); editorRef.current?.flush(); exportAs(id, format).then(setNotice) }}><Icon size={22} /> {label}</button>)}
+        </Sheet>
+      )}
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)}>
           <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
+          <button className='menu-item' onClick={() => setSheet('export')}><Export size={22} /> Export</button>
           <button className='menu-item' onClick={() => { setSheet(null); editorRef.current?.openFind(canEdit) }}><MagnifyingGlass size={22} /> {canEdit ? 'Find and replace' : 'Find in note'}</button>
           <button className='menu-item' onClick={() => setSheet('outline')}><TextAlignLeft size={22} /> Outline</button>
           {canEdit && <button className='menu-item' onClick={() => setSheet('versions')}><ClockCounterClockwise size={22} /> Version history</button>}
@@ -810,6 +819,11 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
     </div>
   )
 }
+
+// How to export one note, in the list's right-click menu and the note's own.
+const FORMATS = [['pdf', 'PDF', FilePdf], ['docx', 'Word (.docx)', FileDoc], ['odt', 'OpenDocument (.odt)', FileText]]
+// -> what to tell the person, or null when it all went well.
+const exportAs = (id, format) => exportNote(id, format).then((missing) => missing ? (missing === 1 ? '1 picture is' : missing + ' pictures are') + ' not on this device yet, so the file leaves ' + (missing === 1 ? 'it' : 'them') + ' out.' : null, (e) => 'Could not export. ' + e.message)
 
 // Version history: earlier versions of the note (one per editing session),
 // a read-only look at one, and Restore, which puts that text back in the

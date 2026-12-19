@@ -76,6 +76,10 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   pick several, and the menu then acts on all of them.
 - Find and replace in a note: Ctrl+F (Find), Ctrl+H (with Replace) or the
   note's More menu; `src/ui/find.js` marks the matches, case ignored.
+- Export one note as PDF, Word or ODT (note's More menu and the list's
+  right-click menu): `src/ui/office.js` writes .docx and .odt itself; the PDF
+  is a page `exportNote` in `src/ui/transfer.js` makes and the shell prints
+  (`shell:savePdf`, expo-print on phones).
 - Spelling (computers, `src/ui/spelling.jsx`): PearNote underlines misspelled
   words itself, asking Electron about each one; right-click adds a word to
   this vault's, all vaults' or chosen vaults' dictionary or ignores it in the

@@ -282,6 +282,24 @@ async function shellCall (method, args) {
       fs.writeFileSync(r.filePath, Buffer.from(String(args?.base64 || ''), 'base64'))
       return { ok: true }
     }
+    // A note's printable page (src/ui/transfer.js), laid out in a hidden
+    // window with scripts off.
+    case 'shell:savePdf': {
+      const page = new BrowserWindow({ show: false, webPreferences: { javascript: false } })
+      const tmp = path.join(app.getPath('temp'), 'pearnote-' + process.pid + '-' + Date.now() + '.html')
+      try {
+        fs.writeFileSync(tmp, String(args?.html || ''), { mode: 0o600 })
+        await page.loadFile(tmp)
+        const pdf = await page.webContents.printToPDF({ printBackground: true, pageSize: args?.paper === 'letter' ? 'Letter' : 'A4', margins: { top: 0.79, bottom: 0.79, left: 0.79, right: 0.79 } })
+        const r = await dialog.showSaveDialog(win, { defaultPath: safeName(args?.name), filters: [{ name: 'PDF', extensions: ['pdf'] }] })
+        if (r.canceled || !r.filePath) return { ok: false }
+        fs.writeFileSync(r.filePath, pdf)
+        return { ok: true }
+      } finally {
+        page.destroy()
+        fs.rmSync(tmp, { force: true })
+      }
+    }
     case 'shell:pickPicture': {
       const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Pictures', extensions: Object.keys(PICTURE_TYPES) }] })
       if (r.canceled || !r.filePaths[0]) return { canceled: true }
