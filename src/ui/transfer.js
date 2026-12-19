@@ -16,13 +16,19 @@ import { pictureBytes, storePicture, decode } from './pictures.js'
 import { toDocx, toOdt } from './office.js'
 import { FONT_CSS } from './fonts.js'
 
-// The note's text as Markdown, from its saved state.
+// The note's text as Markdown, from note:open's answer.
 // titleOf(noteId) names the notes its links point to; pictureOf(attrs) gives
 // a picture's path in an export (none: the picture is left out).
-export function markdownOf (state, titleOf, pictureOf) {
+export function markdownOf (note, titleOf, pictureOf) {
+  return toMarkdown(contentOf(note), titleOf, pictureOf)
+}
+// What an export holds, from note:open's answer: the note's text, under the
+// note's own title when it has one.
+function contentOf ({ state, ownTitle }) {
   const doc = new Y.Doc()
   Y.applyUpdate(doc, fromB64(state))
-  return toMarkdown(yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')), titleOf, pictureOf)
+  const json = yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body'))
+  return ownTitle ? { ...json, content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: ownTitle }] }, ...(json.content || [])] } : json
 }
 
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }
@@ -39,14 +45,14 @@ export async function exportAll () {
   const titleOf = (id) => titles.get(id)
   const pics = new Map() // path -> bytes, or null when this device cannot get them
   for (const n of notes) {
-    const { state } = await call('note:open', { id: n.id })
+    const note = await call('note:open', { id: n.id })
     const wanted = []
-    markdownOf(state, titleOf, (a) => { wanted.push(a); return pictureName(a) })
+    markdownOf(note, titleOf, (a) => { wanted.push(a); return pictureName(a) })
     for (const a of wanted) {
       const path = pictureName(a)
       if (!pics.has(path)) pics.set(path, await pictureBytes(a).catch(() => null))
     }
-    files['PearNote/' + fileName(n.title, taken)] = strToU8(markdownOf(state, titleOf, (a) => (pics.get(pictureName(a)) ? pictureName(a) : undefined)))
+    files['PearNote/' + fileName(n.title, taken)] = strToU8(markdownOf(note, titleOf, (a) => (pics.get(pictureName(a)) ? pictureName(a) : undefined)))
   }
   for (const [path, bytes] of pics) if (bytes) files['PearNote/' + path] = bytes
   const zip = zipSync(files, { level: 6 })
@@ -101,10 +107,7 @@ const MIMES = { docx: 'application/vnd.openxmlformats-officedocument.wordprocess
 // One note as a 'pdf', 'docx' or 'odt' file, saved or shared by the shell.
 // -> how many of its pictures are not on this device yet and were left out.
 export async function exportNote (id, format) {
-  const { state } = await call('note:open', { id })
-  const doc = new Y.Doc()
-  Y.applyUpdate(doc, fromB64(state))
-  const json = yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body'))
+  const json = contentOf(await call('note:open', { id }))
   const titles = new Map((await call('note:titles')).map((n) => [n.id, n.title || 'Untitled']))
   const titleOf = (x) => titles.get(x)
   const title = titleOf(id) || 'Untitled'

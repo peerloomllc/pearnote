@@ -3,6 +3,14 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-18 - A note's own title lives in its document
+Tier: T2 (proposals/2026-12-18-note-titles.md, PRs #98 and #99)
+Context: Tim asked to rename notes from the list's menu while the first line stays the default title.
+Choice: `title` in a `Y.Map` named `meta` in the note's Y.Doc; no title means the first line.
+Alternatives: editing the first line (changes the text); a row per note (another thing to carry on moves, and
+everyone in a shared note would see different titles).
+Consequence: old builds keep showing the first line. Renaming Today's note makes that button start a new one.
+
 ## 2026-12-18 - Spelling dictionaries: words in each vault's base, underlines drawn by PearNote
 Tier: T2 (proposals/2026-12-18-spelling-dictionaries.md, PRs #94 and #95)
 Context: Tim asked to add flagged words to one, some or all vaults' dictionaries, or ignore them in a note.

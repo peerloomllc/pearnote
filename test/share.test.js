@@ -135,6 +135,12 @@ test('an editor joins by link, edits go both ways and the link works once', { ti
   const s2 = (await a.call('note:open', { id })).state
   await a.call('note:update', { id, data: write(s2, ['Trip', 'from A', 'and B', 'A again']) })
   assert.equal(await waitFor(async () => (await titleOf(b, id) || '').includes('A again')), true)
+  // Either of them can rename it, for both.
+  const named = async (d) => ((await d.call('note:list')).find((n) => n.id === id) || {}).title
+  await b.call('note:rename', { id, title: 'Our trip' })
+  assert.equal(await waitFor(async () => (await named(a)) === 'Our trip'), true)
+  await a.call('note:rename', { id, title: '' })
+  assert.equal(await waitFor(async () => (await named(b)) === 'Trip'), true)
 
   const members = await a.call('note:members', { id })
   assert.deepEqual(members.map((m) => m.role), ['owner', 'editor'])
@@ -157,6 +163,7 @@ test('a viewer reads along and cannot write', { timeout: 120000 }, async (t) => 
   const { state, editable } = await b.call('note:open', { id })
   assert.equal(editable, false)
   await assert.rejects(b.call('note:update', { id, data: write(state, ['Recipe', 'sugar']) }), /view this note but not edit/)
+  await assert.rejects(b.call('note:rename', { id, title: 'Mine' }), /view this note but not edit/)
   const s2 = (await a.call('note:open', { id })).state
   await a.call('note:update', { id, data: write(s2, ['Recipe', 'flour', 'eggs']) })
   assert.equal(await waitFor(async () => (await titleOf(b, id) || '').includes('eggs')), true)
