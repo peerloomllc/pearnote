@@ -53,6 +53,8 @@ const engine = createGroupEngine({
 })
 
 engine.start()
+// iPhones: go to sleep with the app, so iOS does not end it (src/iosSleep.js).
+if (typeof Bare !== 'undefined' && Bare.platform === 'ios') require('./iosSleep').sleepWithApp(Bare, () => engine.swarm, { log: mark })
 // Backup to the person's seeders, if they paired any (src/seeders.js).
 // Started once the engine has its swarm, which arrives with `init` (as in
 // PearCare).
