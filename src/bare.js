@@ -3,10 +3,6 @@
 // (src/notes.js) into the engine and starts the IPC loop. The RN shell sends
 // { id, method, args } over BareKit IPC.
 
-// Fix hypercore's crash after a flush before any core opens
-// (see hypercoreSnapshotPatch.js, from PearCare).
-require('./hypercoreSnapshotPatch').applySnapshotFlushFix(require('hypercore/lib/session-state'))
-
 const { createGroupEngine } = require('@peerloom/core/engine')
 const noteWire = require('./noteWire')
 const notes = require('./notes')
