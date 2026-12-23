@@ -7,6 +7,7 @@ import { ArrowLeft, CaretDown, CaretRight, Copy, Check, ArrowSquareOut } from '@
 import { call } from './ipc.js'
 import { Sheet } from './Devices.jsx'
 import { isDesktop } from './Desktop.jsx'
+import WhatsNew from './WhatsNew.jsx'
 import {
   LIGHTNING_ADDRESS, STRIKE_TIP_URL, BTC_ONCHAIN_ADDRESS, BUYMEACOFFEE_URL, LIGHTNING_WALLETS, showDonations,
 } from './donations.js'
@@ -99,6 +100,7 @@ export default function AboutScreen ({ onBack, onTour }) {
   const [open, setOpen] = useState(null)
   const [sheet, setSheet] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [notes, setNotes] = useState(false)
   const toggle = (id) => setOpen((o) => (o === id ? null : id))
   const desktop = isDesktop()
   const share = async () => {
@@ -114,7 +116,7 @@ export default function AboutScreen ({ onBack, onTour }) {
       <div className='scroll'>
         <p style={{ fontWeight: 700, textAlign: 'center', marginBottom: 4 }}>PearNote</p>
         <p className='muted' style={{ marginTop: 0 }}>Private notes on all your phones and computers. No account and no ads.</p>
-        <div className='btn-pair' style={{ marginBottom: 16 }}><button className='btn secondary' onClick={onTour}>Take the tour again</button></div>
+        <div className='btn-pair' style={{ marginBottom: 16 }}><button className='btn secondary' onClick={onTour}>Take the tour again</button><button className='btn secondary' onClick={() => setNotes(true)}>What's new</button></div>
 
         <Section id='how' title='How it works' open={open} toggle={toggle}>
           <p>PearNote keeps your notes on your own devices. There is no account and no data collection.</p>
@@ -157,6 +159,7 @@ export default function AboutScreen ({ onBack, onTour }) {
 
         <p className='muted' style={{ fontSize: 13, marginTop: 24 }}>Version {APP_VERSION}<br />© PeerLoom LLC</p>
       </div>
+      {notes && <WhatsNew onClose={() => setNotes(false)} />}
       {sheet && <DonationSheet detected={sheet.detected} onClose={() => setSheet(null)} />}
     </div>
   )

@@ -1,0 +1,112 @@
+[
+  {
+    "version": "1.1.3",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "**Export a note as PDF, Word or OpenDocument.** Choose Export in the note's menu, or right-click the note in your list (press and hold on a phone)",
+          "**Rename your notes.** The first line is still the title, but now you can pick your own. Right-click a note in your list, or press and hold it on a phone, and choose Rename. Leave the title empty to go back to the first line",
+          "**Spelling help on computers.** Right-click an underlined word to see suggestions, ignore it in that note or add it to a dictionary. Save words for one vault, several vaults or all of them, and manage them in Settings > Dictionary"
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "**Misspelled words show right away.** On computers, they are underlined as soon as you open a note",
+          "**Titles work everywhere.** A note's own title shows in your list, links, search and exported files. In a shared note, everyone sees the new title"
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.2",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "**Find and replace.** Press Ctrl+F to find words in a note, or Ctrl+H to replace them one at a time or all at once. On a phone, use Find and replace in the note's menu",
+          "**Act on notes right from the list.** Right-click a note on a computer, or press and hold it on a phone, to pin it, move it to another vault or move it to the trash",
+          "**Work on several notes at once.** On a computer, hold Ctrl (Cmd on a Mac) or Shift while clicking to pick several notes. On a phone, choose Select and tap the notes you want. Then pin, move or trash them all together, and Undo brings back everything you trashed",
+          "**Midnight.** A new switch in Settings makes dark mode pure black, which is easier on the eyes at night and on phones with OLED screens"
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "**A tidier note screen.** The notes that link to or mention a note no longer sit at the bottom of it. Tap the new link button at the top, next to tags, to show or hide them. This also means they stay out of the way in Focus mode"
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.1",
+    "sections": [
+      {
+        "title": "Improvements",
+        "items": [
+          "**Smoother Focus mode.** The notes list hides as soon as you tap its eye button, leaves no line behind, moves your note aside instead of covering it, and tucks away again as soon as you click back into your note",
+          "**Easier linking from the keyboard.** After typing [[, the note the arrow keys are on is now clearly highlighted"
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Fixed a bug where some new letters you typed could go missing from a note made from a [[ link, Today's note, a template or an import. Deleting still worked, so \"hello world\" could end up as \"ello orld\""
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "**Vaults.** Keep separate collections of notes, such as work, home or a hobby. Tap the name at the top of your notes to switch vaults or make a new one. Each vault has its own notes, tags and search",
+          "**A look for each vault.** Choose Pear, Sea, Paper or Slate for each vault, in light or dark. Paper sets your notes in a book-style font",
+          "**Move notes between vaults** from a note's menu, and share a note from any vault",
+          "**Link across vaults.** Type [[ and a vault's name followed by a colon, like [[Work:, to link to a note in another vault",
+          "**Delete a vault** from Settings. Its notes wait in the Trash for 30 days, where you can bring back the whole vault or a single note",
+          "**Focus mode.** Turn it on in Settings > Writing to hide everything but your note. Move the pointer to an edge, or tap where something was, to bring it back",
+          "**Hide what you don't need.** Eye buttons hide the notes list, the formatting bar or the links under a note, and bring them back"
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "**Link notes without the mouse.** After typing [[, keep typing to find a note, use the arrow keys to choose and press Enter",
+          "**Make a note while you link.** Type [[ and a new name, then press Enter, and PearNote makes that note and links to it",
+          "**Tidier Settings.** Everything about the open vault is in one place, and \"Phone\" is now called \"System\"",
+          "**A new card in the welcome tour** explains vaults"
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "The clock and battery icons at the top of your phone are readable again when PearNote's theme differs from your phone's",
+          "On a wide window, the theme buttons in Settings now stay in line when you resize the window"
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.0",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "**Write fast.** A new note in one tap, and the first line is the title",
+          "**Checklists, headings and pictures**, with Markdown shortcuts as you type",
+          "**Find anything.** Search every note as you type, pin notes and sort them with coloured tags",
+          "**Link notes together.** Type [[ to link another note, and see which notes link back",
+          "**All your devices.** Link your phones and computers once and your notes stay in step",
+          "**Recovery phrase.** 12 words bring your notes back on a new device",
+          "**Share one note.** Invite someone to read or edit a single note",
+          "**Version history and trash.** Go back to an earlier version, and deleted notes wait 30 days",
+          "**Bring your notes with you.** Import and export Markdown"
+        ]
+      }
+    ]
+  }
+]

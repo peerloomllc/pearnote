@@ -21,6 +21,7 @@ import { ShareSheet, JoinSheet } from './Share.jsx'
 import { SeederSection } from './Seeder.jsx'
 import AboutScreen from './About.jsx'
 import FirstRun, { firstRunDone } from './Onboarding.jsx'
+import WhatsNew, { readWhatsNew } from './WhatsNew.jsx'
 import { Avatar, makeAvatar } from './Avatar.jsx'
 import { ROUTE } from './screenshot.js'
 
@@ -1062,6 +1063,10 @@ export default function App () {
     take()
     return on('note:siri', take)
   }, [])
+  // What changed, once after an update. It waits until nothing else is open.
+  const [notes, setNotes] = useState(readWhatsNew)
+  const [notesOpen, setNotesOpen] = useState(false)
+  useEffect(() => { if (notes && !first && !tour && screen.name === 'list' && !invite && !asks.length && !switcher && popups === 0) setNotesOpen(true) }, [notes, first, tour, screen.name, invite, asks.length, switcher, popups])
   const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={() => { if (screen.name === 'note') toList() }} trashed={trashed} onTrashedDone={() => setTrashed(null)} onGone={(ids, wasTrashed) => { if (wasTrashed) setTrashed(ids); if (screen.name === 'note' && ids.includes(screen.id)) toList() }} />
   let body
   if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={(trashedId) => { if (typeof trashedId === 'string') setTrashed(trashedId); toList() }} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
@@ -1080,6 +1085,7 @@ export default function App () {
           : wide ? <div className={'split' + (listHidden ? ' list-hidden' : '')}><div className={'pane-list' + (listHidden ? ' pane-hidden' : '')}>{list}</div><div className='pane-main'>{body}</div></div> : body}
       {switcher && <LinkPicker title='Go to a note' quick onClose={() => setSwitcher(false)} onPick={(to) => { setSwitcher(false); setScreen({ name: 'note', id: to }) }} />}
       {invite && <JoinSheet key={invite} link={invite} onClose={() => setInvite(null)} onJoined={(nid) => { setInvite(null); setScreen({ name: 'note', id: nid }) }} />}
+      {notes && notesOpen && <WhatsNew sections={notes} onClose={() => { setNotesOpen(false); setNotes(null) }} />}
       {asks.length > 0 && (
         <Sheet title='Allow a device?' onClose={() => answer(false)}>
           <p style={{ textAlign: 'center' }}>A device with your 12 words wants your notes. Only allow it if it is yours and you are setting it up now.</p>
