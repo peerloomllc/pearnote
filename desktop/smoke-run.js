@@ -16,10 +16,11 @@ async function until (what, fn, ms = 30000) {
   }
 }
 
-const PARTS = ['notes', 'links', 'files', 'devices', 'computer', 'share', 'first', 'vaults', 'spelling']
+const PARTS = ['notes', 'links', 'files', 'devices', 'computer', 'share', 'first', 'vaults', 'spelling', 'whats-new']
 
-// Every part but "first" starts past the first-run welcome (src/ui/Onboarding.jsx).
-const SKIP_FIRST_RUN = "localStorage.getItem('pearnote:firstRun') ? false : (localStorage.setItem('pearnote:firstRun', 'done'), location.reload(), true)"
+// Every part but "first" starts past the first-run welcome (src/ui/Onboarding.jsx)
+// and, but for "whats-new", with the What's new pop-up seen.
+const SKIP_FIRST_RUN = "localStorage.getItem('pearnote:firstRun') ? false : (localStorage.setItem('pearnote:firstRun', 'done'), localStorage.setItem('pearnote:whatsNewSeen', '999.0.0'), location.reload(), true)"
 
 async function runPart ({ app, win, dataDir, getTray }) {
   const part = process.env.PEARNOTE_SMOKE_PART

@@ -118,6 +118,7 @@ button:disabled:active{transform:none}
 .scrim{position:fixed;inset:0;background:var(--scrim);z-index:100;display:flex;align-items:flex-end;justify-content:center}
 .sheet{width:100%;max-width:640px;max-height:85vh;overflow-y:auto;background:var(--color-surface-card);border-radius:20px 20px 0 0;padding:20px calc(var(--pear-safe-right) + 20px) calc(var(--pear-safe-bottom) + 20px) calc(var(--pear-safe-left) + 20px)}
 .sheet h2{font-size:20px;margin:0 0 12px;text-align:center}
+.notes-list h2{font-size:18px;margin:22px 0 0}.notes-list h3{font-size:16px;margin:14px 0 6px;text-align:center;color:var(--color-primary)}.notes-list ul{margin:0;padding-left:22px}.notes-list li{margin-bottom:8px;font-size:15px;line-height:1.45}
 .menu-item{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:0 8px;border:0;background:transparent;color:var(--color-text-primary);font:500 17px ${FONT};text-align:left}
 .link-button{border:0;padding:0;background:transparent;color:var(--color-primary);font:inherit;font-weight:700;text-decoration:underline}
 .data-folder .section{text-align:center}

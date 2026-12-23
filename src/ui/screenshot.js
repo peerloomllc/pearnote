@@ -192,6 +192,7 @@ export function installScreenshotEnv () {
     ls.setItem('pearnote:theme', 'light')
     ls.setItem('pearnote:look', 'pear')
     ls.setItem('pearnote:firstRun', 'done')
+    ls.setItem('pearnote:whatsNewSeen', '999.0.0')
     ls.setItem('pearnote:phraseShown', '1')
     // Scene 3 shows the links to the garden plan.
     ls.setItem('pearnote:hidden', JSON.stringify({ linksOpen: SCENE === 3 }))
