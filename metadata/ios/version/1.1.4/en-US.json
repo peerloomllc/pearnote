@@ -4,5 +4,5 @@
   "marketingUrl": "https://peerloomllc.com/pearnote/",
   "promotionalText": "Quick notes with checklists, tags, pictures and links between notes, the same on your phone and computer. No account, no cloud copy and no ads.",
   "supportUrl": "https://peerloomllc.com/pearnote/support",
-  "whatsNew": "What's Changed\n\nNew features\n  - After an update, PearNote now shows you what's new. You can read it again any time under About.\n\nImprovements\n  - On iPhone, PearNote now goes to sleep when you leave it, so iOS no longer closes it after half a minute. When you come back, you're where you left off and your notes sync again."
+  "whatsNew": "What's Changed\n\nNew features\n  - Export a note as PDF, Word or OpenDocument. Choose Export in the note's menu.\n  - Rename your notes. The first line is still the title, but you can pick your own: press and hold a note in your list and choose Rename.\n  - After an update, PearNote now shows you what's new. You can read it again any time under About.\n\nImprovements\n  - PearNote now goes to sleep when you leave it, so iOS no longer closes it after half a minute. When you come back, you're where you left off and your notes sync again.\n  - A note's own title shows in your list, links, search and exported files. In a shared note, everyone sees the new title."
 }
