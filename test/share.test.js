@@ -443,6 +443,20 @@ test('pictures in a shared note open for the other person, also after a move', {
   assert.equal(await waitFor(async () => (await getsAll(c)) === 2, 60000), true, 'C opens both after the move')
 })
 
+test('a shared note\'s picture opens as soon as the note does, before the list is read', { timeout: 120000 }, async (t) => {
+  const [a, b] = await people(t, 2)
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Photos']) })
+  await a.call('note:share', { id })
+  const pic = await a.call('picture:add', { base64: Buffer.from('picture from A').toString('base64'), note: id })
+  await a.call('note:update', { id, data: withPicture((await a.call('note:open', { id })).state, null, pic) })
+  const inv = await a.call('note:invite', { id, role: 'editor' })
+  await b.call('note:join', { url: inv.url })
+  let pics = []
+  assert.equal(await waitFor(async () => (pics = await srcsOf(b, id)).length === 1, 60000), true, 'B has the note\'s text')
+  assert.ok((await b.call('picture:get', pics[0])).base64.length > 0)
+})
+
 test('a version from before sharing and a template copy get pictures the note\'s people can open', { timeout: 240000 }, async (t) => {
   const [a, b] = await people(t, 2)
   const { id } = await a.call('note:create')
