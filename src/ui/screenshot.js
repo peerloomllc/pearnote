@@ -123,7 +123,7 @@ const stateOf = (id) => {
 
 const summary = ([id, md, o]) => {
   const lines = plain(md).split('\n').map((l) => l.trim()).filter(Boolean)
-  return { id, title: lines[0], snippet: lines.slice(1).join(' ').slice(0, 140), text: plain(md).toLowerCase(), created: o.updated, updated: o.updated, rev: 1, pinned: !!o.pinned, tags: o.tags || [], trashedAt: null, shared: o.shared || null, alone: false }
+  return { id, title: lines[0], snippet: lines.slice(1).join(' ').slice(0, 140), text: plain(md).toLowerCase(), created: o.updated, updated: o.updated, rev: 1, pinned: !!o.pinned, tags: o.tags || [], folder: null, trashedAt: null, shared: o.shared || null, alone: false }
 }
 
 function list ({ trash, tag, q }) {
@@ -163,6 +163,7 @@ export function sceneCall (method, args) {
     case 'note:members': return P(MEMBERS)
     case 'note:versions': return P([])
     case 'tag:list': return P(TAGS)
+    case 'folder:list': return P([])
     case 'picture:get': return P({ base64: GARDEN_PLAN_JPEG })
     case 'device:list': return P(DEVICES)
     case 'notebook:status': return P({})

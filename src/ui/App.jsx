@@ -2,7 +2,8 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, PencilSimple, FilePdf, FileDoc, FileText, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare, BookOpen } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, PencilSimple, FilePdf, FileDoc, FileText, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare, BookOpen, Folder, FolderSimplePlus, FolderOpen } from '@phosphor-icons/react'
+import { useFolders, useMenuPress, FolderRow, FolderPath, FolderNameSheet, FolderPicker, DeleteFolderSheet } from './Folders.jsx'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
 import { useHidden, setHidden } from './hidden.js'
@@ -12,7 +13,7 @@ import Editor, { toB64, fromB64, baseExtensions } from './Editor.jsx'
 import { generateHTML } from '@tiptap/core'
 import * as Y from 'yjs'
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
-import { markdownOf, exportAll, exportNote, importFiles, noteState, copyState } from './transfer.js'
+import { markdownOf, exportAll, exportNote, importFiles, importFolder, noteState, copyState } from './transfer.js'
 import DevicesScreen, { Sheet, nameSelfOnce } from './Devices.jsx'
 import { closeTop, onBackStackChange, backStackDepth } from './backStack.js'
 import { setOpener, titleOf } from './noteLink.js'
@@ -95,27 +96,17 @@ function useTags () {
 }
 
 // onMenu(x, y): a right-click, or a long press on a touch screen.
-function NoteCard ({ note, tags, onOpen, current, picked, onMenu }) {
+// folder: the folder to name on the card (in search and tag results).
+function NoteCard ({ note, tags, folder, onOpen, current, picked, onMenu }) {
   const named = note.tags.map((t) => tags.find((x) => x.id === t)).filter(Boolean)
-  const press = useRef(null)
-  const long = useRef(false)
-  const unpress = () => { clearTimeout(press.current); press.current = null }
-  const down = (e) => {
-    long.current = false
-    if (!onMenu || e.pointerType !== 'touch') return
-    const { clientX: x, clientY: y } = e
-    press.current = setTimeout(() => { long.current = true; onMenu(x, y) }, 500)
-  }
   return (
-    <button className={'card' + (onMenu ? ' pickable' : '') + (picked ? ' picked' : '')} aria-current={current || undefined} aria-pressed={picked || undefined}
-      onPointerDown={down} onPointerUp={unpress} onPointerCancel={unpress} onPointerLeave={unpress}
-      onClick={(e) => { if (long.current) { long.current = false; return } onOpen(e) }}
-      onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(e.clientX, e.clientY) } : undefined}>
+    <button className={'card' + (onMenu ? ' pickable' : '') + (picked ? ' picked' : '')} aria-current={current || undefined} aria-pressed={picked || undefined} {...useMenuPress(onOpen, onMenu)}>
       <div className='card-title'>{note.title || 'Untitled'}</div>
       {note.snippet && <div className='card-snippet'>{note.snippet}</div>}
       <div className='card-meta'>
         <span>{when(note.updated)}</span>
         {note.shared && !note.alone && <span className='row' aria-label='Shared'><Users size={16} /></span>}
+        {folder && <span className='row' aria-label={'In folder ' + folder.name}><Folder size={16} /> {folder.name}</span>}
         {named.map((t) => <span key={t.id} className='row'><span className='dot' style={{ background: TAG_COLOURS[t.colour] || TAG_COLOURS.grey }} /> {t.name}</span>)}
       </div>
     </button>
@@ -185,11 +176,12 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   )
 }
 
-function ListMenu ({ onToday, onTemplates, onTrash, onTags, onJoin, onSettings, onAbout, onClose, nudge }) {
+function ListMenu ({ onToday, onTemplates, onFolder, onTrash, onTags, onJoin, onSettings, onAbout, onClose, nudge }) {
   return (
     <Sheet title='PearNote' onClose={onClose}>
       <button className='menu-item' onClick={onToday}><CalendarBlank size={22} /> Today's note</button>
       <button className='menu-item' onClick={onTemplates}><CopySimple size={22} /> New from template</button>
+      <button className='menu-item' onClick={onFolder}><FolderSimplePlus size={22} /> New folder</button>
       <button className='menu-item' onClick={onTags}><Tag size={22} /> Tags</button>
       <button className='menu-item' onClick={onTrash}><Trash size={22} /> Trash</button>
       <button className='menu-item' onClick={onJoin}><Link size={22} /> Open a shared note</button>
@@ -274,13 +266,14 @@ function SettingsScreen ({ onBack, onDevices }) {
   const doExport = async () => {
     try { const n = await exportAll(); setNotice(n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { setNotice('Could not export. ' + e.message) }
   }
-  const doImport = async () => {
+  const doImport = async (folder) => {
     try {
-      const picked = await call('shell:pickFiles')
+      const picked = await call(folder ? 'shell:pickFolder' : 'shell:pickFiles')
       if (!picked || picked.canceled) return
       setNotice('Importing...')
-      const n = await importFiles(picked.files)
-      setNotice(n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : 'No Markdown or text files found.')
+      const progress = (n, of) => setNotice('Importing ' + n + ' of ' + of + '...')
+      const { notes: n, skipped } = await (folder ? importFolder(picked, progress) : importFiles(picked.files, progress))
+      setNotice((n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : 'No Markdown or text files found.') + (skipped ? ' ' + skipped + (skipped === 1 ? ' other file was' : ' other files were') + ' left out.' : ''))
     } catch (e) { setNotice('Could not import. ' + e.message) }
   }
   return (
@@ -316,7 +309,8 @@ function SettingsScreen ({ onBack, onDevices }) {
         </button>
         <p className='muted tight' style={{ margin: '0 16px 8px' }}>Dark mode on pure black, in every vault. On this device only.</p>
         <button className='menu-item' onClick={doExport}><Export size={22} /> Export this vault</button>
-        <button className='menu-item' onClick={doImport}><DownloadSimple size={22} /> Import Markdown notes</button>
+        <button className='menu-item' onClick={() => doImport(false)}><DownloadSimple size={22} /> Import Markdown notes</button>
+        <button className='menu-item' onClick={() => doImport(true)}><Folder size={22} /> Import a folder</button>
         {vault && vault.id !== 'main' && <button className='menu-item danger' data-haptic='warn' onClick={() => setSheet('deleteVault')}><Trash size={22} /> Delete this vault</button>}
         <div className='section'>Writing</div>
         <FocusSwitch />
@@ -416,22 +410,22 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 // A new note with this content. The content is ready before the note is
 // made, and a note whose content could not be saved is removed again, so a
 // failure leaves no empty note behind.
-async function newNoteWith (data, vault = null) {
-  const { id } = await call('note:create', vault ? { vault } : undefined)
+async function newNoteWith (data, vault = null, folder = null) {
+  const { id } = await call('note:create', { vault, folder })
   try { await call('note:update', { id, data }) } catch (e) { await call('note:purge', { id }).catch(() => {}); throw e }
   return id
 }
 
-async function openToday (onOpen) {
+async function openToday (onOpen, folder) {
   const title = today()
   const found = (await call('note:list')).find((n) => n.title === title)
   if (found) return onOpen(found.id)
-  onOpen(await newNoteWith(toB64(noteState('# ' + title + '\n', ''))))
+  onOpen(await newNoteWith(toB64(noteState('# ' + title + '\n', '')), null, folder))
 }
 
 // Templates are notes tagged Template. Picking one makes a new note with a
 // copy of its content (not its tags) and opens it.
-function TemplatesSheet ({ tags, onClose, onOpen, onError }) {
+function TemplatesSheet ({ tags, folder, onClose, onOpen, onError }) {
   const tag = tags.find((t) => t.name.trim().toLowerCase() === 'template')
   const [list, setList] = useState(tag ? null : [])
   useEffect(() => { if (tag) call('note:list', { tag: tag.id }).then(setList).catch(() => setList([])) }, [tag && tag.id])
@@ -439,7 +433,7 @@ function TemplatesSheet ({ tags, onClose, onOpen, onError }) {
   const use = async (from) => {
     try {
       const { state } = await call('note:open', { id: from })
-      onOpen(await newNoteWith(toB64(copyState((await call('picture:rehome', { note: null, state })).state))))
+      onOpen(await newNoteWith(toB64(copyState((await call('picture:rehome', { note: null, state })).state)), null, folder))
     } catch (e) { onError('Could not copy the template. ' + e.message) }
   }
   return (
@@ -452,7 +446,8 @@ function TemplatesSheet ({ tags, onClose, onOpen, onError }) {
 }
 
 // onGone(ids, trashed): notes moved away or to the trash from the list's menu.
-function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, current, trashed, onTrashedDone, onGone }) {
+// folder, setFolder: the open folder's id, or null.
+function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, current, trashed, onTrashedDone, onGone }) {
   const listHidden = useHidden('list')
   // Store screenshot mode can start with a search typed (screenshot.js).
   const [q, setQ] = useState(ROUTE?.q || '')
@@ -460,10 +455,21 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
   const [menu, setMenu] = useState(null)
   const [notice, setNotice] = useState(null)
   const { tags, reload: reloadTags } = useTags()
-  const { notes, error, reload } = useNotes({ trash: false, tag, q })
+  const { notes: all, error, reload } = useNotes({ trash: false, tag, q })
+  const { folders, ready, reload: reloadFolders } = useFolders()
+  const folder = folders.find((f) => f.id === folderId) || null
+  // Search and tags look in the whole vault.
+  const wholeVault = !!(q || tag)
+  const notes = ready && all && (wholeVault ? all : all.filter((n) => n.folder === (folder ? folder.id : null)))
+  const subfolders = wholeVault ? [] : folders.filter((f) => f.parent === (folder ? folder.id : null))
+  const goTo = (id) => { clearPick(); setFolder(id); scroller.current?.scrollTo(0, 0) }
+  const scroller = useRef(null)
+  const [folderMenu, setFolderMenu] = useState(null) // { x, y, folder }
+  const [folderSheet, setFolderSheet] = useState(null) // { kind, folder?, ids? }
+  const foldersChanged = () => { setFolderSheet(null); reloadFolders(); reload() }
   const { vaults, current: vault, reload: reloadVaults } = useVaults()
   // A note from the old vault does not stay open beside the list.
-  const switched = () => { setMenu(null); setTag(null); setQ(''); reload(); reloadTags(); reloadVaults(); onSwitched?.() }
+  const switched = () => { setMenu(null); setTag(null); setQ(''); setFolder(null); reload(); reloadTags(); reloadFolders(); reloadVaults(); onSwitched?.() }
   const openVault = async (id) => { await call('vault:open', { vault: id }).catch((e) => setNotice(e.message)); switched() }
   // Notes keeps the theme it had, so switching back to it brings that back.
   const newVault = async (name) => {
@@ -473,12 +479,12 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
     switched()
   }
   // Once there is a note to lose (src/ui/phraseNudge.js).
-  const nudge = !phraseShown() && !!notes && notes.length > 0
+  const nudge = !phraseShown() && !!all && all.length > 0
   const [restored, setRestored] = useState(false)
   useEffect(() => { call('notebook:status').then((r) => { if (r && r.removed) setNotice('This device was removed from your notebook. It keeps the notes it had but gets no new changes.') }).catch(() => {}) }, [])
   // Checked again whenever the notes reload: a restore from a seeder happens
   // while the list is open.
-  useEffect(() => { call('notebook:status').then((r) => setRestored(!!(r && r.restored))).catch(() => {}) }, [notes])
+  useEffect(() => { call('notebook:status').then((r) => setRestored(!!(r && r.restored))).catch(() => {}) }, [all])
   // Notes picked for the right-click (or long-press) menu: Ctrl or Cmd+click
   // adds one, Shift+click a run, and after Select in the menu a plain click
   // or tap picks too.
@@ -508,8 +514,8 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
     setCtx({ x, y, step: 'main' })
   }
   useEffect(() => {
-    if (!ctx && !picked.length) return
-    const f = (e) => { if (e.key === 'Escape') { if (ctx) closeMenu(); else clearPick() } }
+    if (!ctx && !folderMenu && !picked.length) return
+    const f = (e) => { if (e.key === 'Escape') { if (folderMenu) setFolderMenu(null); else if (ctx) closeMenu(); else clearPick() } }
     window.addEventListener('keydown', f)
     return () => window.removeEventListener('keydown', f)
   })
@@ -533,7 +539,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
           : <button className='icon-btn hide-list' aria-label='Hide notes list' onClick={(e) => { const z = e.currentTarget.closest('.pane-list'); z.dataset.quiet = '1'; z.classList.remove('revealed'); setHidden('list', true) }}><EyeSlash size={22} /></button>}
         <button className='icon-btn' aria-label='Menu' onClick={() => setMenu('main')}><DotsThreeVertical size={24} weight='bold' />{nudge && <span className='nudge-dot' aria-hidden='true' />}</button>
       </div>
-      <div className='scroll'>
+      <div className='scroll' ref={scroller}>
         <label className='search'>
           <MagnifyingGlass size={20} />
           <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' />
@@ -549,6 +555,7 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
             ))}
           </div>
         )}
+        {folder && !wholeVault && <FolderPath folders={folders} current={folder} vaultName={vault ? vault.name || 'Vault' : 'Notes'} onGo={goTo} />}
         <UpdateBar />
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         {trashed && (
@@ -566,22 +573,19 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
           </div>
         )}
         {error && <p className='empty'>Could not load your notes. {error}</p>}
-        {notes && !notes.length && !error && <p className='empty'>{q || tag ? 'No notes match.' : 'No notes yet. Tap + to write one.'}</p>}
+        {notes && !notes.length && !subfolders.length && !error && <p className='empty'>{wholeVault ? 'No notes match.' : folder ? 'Nothing in this folder yet. Tap + to write a note.' : 'No notes yet. Tap + to write one.'}</p>}
+        {subfolders.map((f) => <FolderRow key={f.id} folder={f} onOpen={() => goTo(f.id)} onMenu={(x, y) => setFolderMenu({ x, y, folder: f })} />)}
         {notes && notes.map((n, i) => (
           <Fragment key={n.id}>
             {n.pinned && i === 0 && <div className='section'>Pinned</div>}
             {!n.pinned && i > 0 && notes[i - 1].pinned && <div className='section'>Other notes</div>}
-            <NoteCard note={n} tags={tags} current={n.id === current} picked={picked.includes(n.id)} onOpen={(e) => tap(e, n.id)} onMenu={(x, y) => menuAt(n.id, x, y)} />
+            <NoteCard note={n} tags={tags} folder={wholeVault ? folders.find((f) => f.id === n.folder) : null} current={n.id === current} picked={picked.includes(n.id)} onOpen={(e) => tap(e, n.id)} onMenu={(x, y) => menuAt(n.id, x, y)} />
           </Fragment>
         ))}
       </div>
       <button className='fab' aria-label='New note' onClick={onNew}><Plus size={26} weight='bold' /></button>
       {ctx && chosen.length > 0 && (
-        // Only a click that starts on the backdrop closes it: lifting the finger
-        // after the long press that opened the menu must not.
-        <div className='ctx-backdrop' onPointerDown={(e) => { e.currentTarget.dataset.armed = '1' }} onClick={(e) => { if (e.currentTarget.dataset.armed) closeMenu() }} onContextMenu={(e) => { e.preventDefault(); closeMenu() }}>
-          <div className='ctx-menu' role='menu' onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
-            style={{ ...(ctx.y > window.innerHeight / 2 ? { bottom: window.innerHeight - ctx.y } : { top: ctx.y }), left: Math.max(8, Math.min(ctx.x, window.innerWidth - 244)) }}>
+        <CtxMenu x={ctx.x} y={ctx.y} onClose={closeMenu}>
             {chosen.length > 1 && <div className='section'>{chosen.length} notes</div>}
             {ctx.step === 'vaults' && vaults.length < 2 && <p className='muted tight' style={{ margin: '4px 8px 8px', fontSize: 14 }}>No other vault yet. Tap the vault name at the top to make one.</p>}
             {ctx.step === 'export'
@@ -596,19 +600,44 @@ function NotesList ({ onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, c
                   {!selecting && <button className='menu-item' role='menuitem' onClick={() => { setSelecting(true); setCtx(null) }}><CheckSquare size={20} /> Select</button>}
                   {chosen.length === 1 && canRename(chosen[0]) && <button className='menu-item' role='menuitem' onClick={() => { setRenaming(chosen[0]); clearPick() }}><PencilSimple size={20} /> Rename</button>}
                   {chosen.length === 1 && <button className='menu-item' role='menuitem' onClick={() => setCtx({ ...ctx, step: 'export' })}><Export size={20} /> Export</button>}
+                  <button className='menu-item' role='menuitem' onClick={() => { setFolderSheet({ kind: 'notes', ids: chosen.map((n) => n.id), at: chosen.every((n) => n.folder === chosen[0].folder) ? chosen[0].folder : undefined }); clearPick() }}><FolderOpen size={20} /> Move to folder</button>
                   <button className='menu-item' role='menuitem' onClick={() => setCtx({ ...ctx, step: 'vaults' })}><FolderSimple size={20} /> Move to vault</button>
                   <button className='menu-item danger' role='menuitem' data-haptic='warn' onClick={() => act((id) => call('note:trash', { id }), true)}><Trash size={20} /> Move to trash</button>
                 </>
               )}
-          </div>
-        </div>
+        </CtxMenu>
       )}
+      {folderMenu && (
+        <CtxMenu x={folderMenu.x} y={folderMenu.y} onClose={() => setFolderMenu(null)}>
+          {[['rename', 'Rename', PencilSimple], ['move', 'Move to folder', FolderOpen], ['delete', 'Delete folder', Trash]].map(([kind, label, Icon]) => (
+            <button key={kind} className={'menu-item' + (kind === 'delete' ? ' danger' : '')} role='menuitem' data-haptic={kind === 'delete' ? 'warn' : undefined} onClick={() => { setFolderSheet({ kind, folder: folderMenu.folder }); setFolderMenu(null) }}><Icon size={20} /> {label}</button>
+          ))}
+        </CtxMenu>
+      )}
+      {folderSheet?.kind === 'new' && <FolderNameSheet title={folder ? 'New folder in ' + folder.name : 'New folder'} action='Create' onClose={() => setFolderSheet(null)} onSave={async (name) => { await call('folder:create', { name, parent: folder ? folder.id : null }); foldersChanged() }} />}
+      {folderSheet?.kind === 'rename' && <FolderNameSheet title='Rename folder' name={folderSheet.folder.name} action='Save' onClose={() => setFolderSheet(null)} onSave={async (name) => { await call('folder:set', { id: folderSheet.folder.id, name }); foldersChanged() }} />}
+      {folderSheet?.kind === 'move' && <FolderPicker folders={folders} moving={folderSheet.folder.id} at={folderSheet.folder.parent} onClose={() => setFolderSheet(null)} onPick={async (parent) => { await call('folder:set', { id: folderSheet.folder.id, parent }); foldersChanged() }} />}
+      {folderSheet?.kind === 'delete' && <DeleteFolderSheet folder={folderSheet.folder} folders={folders} onClose={() => setFolderSheet(null)} onDelete={async () => { await call('folder:delete', { id: folderSheet.folder.id }).catch((e) => setNotice(e.message)); foldersChanged() }} />}
+      {folderSheet?.kind === 'notes' && <FolderPicker folders={folders} at={folderSheet.at} onClose={() => setFolderSheet(null)} onPick={async (to) => { await call('note:folder', { ids: folderSheet.ids, folder: to }); foldersChanged() }} />}
       {renaming && <RenameSheet note={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); reload() }} />}
-      {menu === 'main' && <ListMenu nudge={nudge} onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
+      {menu === 'main' && <ListMenu nudge={nudge} onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen, folder?.id).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onFolder={() => { setMenu(null); setTag(null); setQ(''); setFolderSheet({ kind: 'new' }) }} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
-      {menu === 'templates' && <TemplatesSheet tags={tags} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} onError={(m) => { setMenu(null); setNotice(m) }} />}
+      {menu === 'templates' && <TemplatesSheet tags={tags} folder={folder?.id} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} onError={(m) => { setMenu(null); setNotice(m) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
       {menu === 'vaults' && <VaultSheet vaults={vaults} onClose={() => setMenu(null)} onPick={openVault} onCreate={newVault} />}
+    </div>
+  )
+}
+
+// Only a click that starts on the backdrop closes it: lifting the finger
+// after the long press that opened the menu must not.
+function CtxMenu ({ x, y, onClose, children }) {
+  return (
+    <div className='ctx-backdrop' onPointerDown={(e) => { e.currentTarget.dataset.armed = '1' }} onClick={(e) => { if (e.currentTarget.dataset.armed) onClose() }} onContextMenu={(e) => { e.preventDefault(); onClose() }}>
+      <div className='ctx-menu' role='menu' onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
+        style={{ ...(y > window.innerHeight / 2 ? { bottom: window.innerHeight - y } : { top: y }), left: Math.max(8, Math.min(x, window.innerWidth - 244)) }}>
+        {children}
+      </div>
     </div>
   )
 }
@@ -728,6 +757,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   // The vault the note is in, for Move to vault.
   const [vault, setVault] = useState('main')
   const { vaults } = useVaults()
+  const { folders } = useFolders()
   useEffect(() => { call('note:open', { id }).then((r) => { setEditable(r.editable !== false); setVault(r.vault || 'main'); setState(r.state) }).catch((e) => setError(e.message)) }, [id])
   // Linked from and Mentioned in read every note, so they are asked for only
   // when another note changed, was added or went, or this one's title changed;
@@ -792,6 +822,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
       {sheet === 'outline' && <OutlineSheet editorRef={editorRef} onClose={() => setSheet(null)} />}
       {sheet === 'versions' && <VersionsSheet id={id} editorRef={editorRef} onClose={() => setSheet(null)} />}
+      {sheet === 'folder' && meta && <FolderPicker folders={folders} at={meta.folder} onClose={() => setSheet(null)} onPick={async (to) => { await call('note:folder', { ids: [id], folder: to }); setSheet(null); loadMeta() }} />}
       {sheet === 'move' && (
         <Sheet title='Move to vault' onClose={() => setSheet(null)}>
           {!(meta && meta.shared) && <p className='muted tight' style={{ textAlign: 'center' }}>Its version history stays behind.</p>}
@@ -816,6 +847,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
           <button className='menu-item' onClick={() => { setSheet(null); editorRef.current?.openFind(canEdit) }}><MagnifyingGlass size={22} /> {canEdit ? 'Find and replace' : 'Find in note'}</button>
           <button className='menu-item' onClick={() => setSheet('outline')}><TextAlignLeft size={22} /> Outline</button>
           {canEdit && <button className='menu-item' onClick={() => setSheet('versions')}><ClockCounterClockwise size={22} /> Version history</button>}
+          {meta && <button className='menu-item' onClick={() => setSheet('folder')}><FolderOpen size={22} /> Move to folder</button>}
           {vaults.length > 1 && <button className='menu-item' onClick={() => setSheet('move')}><FolderSimple size={22} /> Move to vault</button>}
           <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose(id) }}><Trash size={22} /> Move to trash</button>
         </Sheet>
@@ -1018,7 +1050,12 @@ export default function App () {
     if (closeTop()) return
     if (screenRef.current.name !== 'list') setScreen(screenRef.current.back || { name: 'list' })
   }), [])
-  const newNote = async () => { const { id } = await call('note:create'); setScreen({ name: 'note', id }) }
+  // The folder open in the list; kept here, since a phone shows a note in
+  // place of the list.
+  const [folder, setFolder] = useState(null)
+  const folderRef = useRef(null)
+  folderRef.current = folder
+  const newNote = async () => { const { id } = await call('note:create', { folder: folderRef.current }); setScreen({ name: 'note', id }) }
   // Another device with the recovery phrase asks for the notes (src/restore.js).
   const [asks, setAsks] = useState([])
   useEffect(() => on('restore:request', (d) => { if (d && d.id) setAsks((a) => [...a, d.id]) }), [])
@@ -1067,7 +1104,7 @@ export default function App () {
   const [notes, setNotes] = useState(readWhatsNew)
   const [notesOpen, setNotesOpen] = useState(false)
   useEffect(() => { if (notes && !first && !tour && screen.name === 'list' && !invite && !asks.length && !switcher && popups === 0) setNotesOpen(true) }, [notes, first, tour, screen.name, invite, asks.length, switcher, popups])
-  const list = <NotesList current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={() => { if (screen.name === 'note') toList() }} trashed={trashed} onTrashedDone={() => setTrashed(null)} onGone={(ids, wasTrashed) => { if (wasTrashed) setTrashed(ids); if (screen.name === 'note' && ids.includes(screen.id)) toList() }} />
+  const list = <NotesList folder={folder} setFolder={setFolder} current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={() => { if (screen.name === 'note') toList() }} trashed={trashed} onTrashedDone={() => setTrashed(null)} onGone={(ids, wasTrashed) => { if (wasTrashed) setTrashed(ids); if (screen.name === 'note' && ids.includes(screen.id)) toList() }} />
   let body
   if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={(trashedId) => { if (typeof trashedId === 'string') setTrashed(trashedId); toList() }} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
   else if (screen.name === 'trash') body = <TrashScreen onBack={toList} />

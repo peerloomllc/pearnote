@@ -10,6 +10,7 @@ const sodium = require('sodium-universal')
 const wire = require('./notebookWire')
 const move = require('./move')
 const pictures = require('./pictures')
+const { isFolder, colourOf, foldersOf, isInside } = require('./folders')
 const { addSkipped } = require('./skipped')
 const { defaultEncodeInvite } = require('@peerloom/core/engine')
 
@@ -480,6 +481,25 @@ async function sweepTrash (ctx, sp, now) {
   }
 }
 
+// Folders (src/folders.js).
+const foldersIn = async (view) => foldersOf((await rows(view, 'tag/')).map((e) => ({ id: e.key.slice('tag/'.length), ...e.value })))
+function folderName (name) {
+  const clean = String(name || '').trim().slice(0, 80).trim()
+  if (!clean) throw new Error('Give the folder a name')
+  return clean
+}
+// Takes notes out of every folder and puts them in `folder`.
+async function putIn (ctx, { groupId, base }, notes, folder) {
+  const all = new Set((await foldersIn(base.view)).map((f) => f.id))
+  for (const note of notes) {
+    if (!wire.isId(note)) throw new Error('bad note id')
+    const was = (await rows(base.view, wire.taggedPrefix(note))).filter((r) => r.value.on).map((r) => r.key.slice(wire.taggedPrefix(note).length))
+    if (folder && !was.includes(folder)) await ctx.append(groupId, { type: 'tagged', note, tag: folder, on: true, v: wire.WIRE_VERSION })
+    for (const tag of was) if (all.has(tag) && tag !== folder) await ctx.append(groupId, { type: 'tagged', note, tag, on: false, v: wire.WIRE_VERSION })
+  }
+  await base.update()
+}
+
 const methods = {
   'notebook:status': async (args, ctx) => {
     const { groupId, base } = await notebook(ctx)
@@ -514,6 +534,7 @@ const methods = {
     // is listed there, not in Notes.
     const sharedRows = await byNote('shared/', nb.base.view)
     const filedRows = await byNote('filed/', nb.base.view)
+    const folders = new Set((await foldersIn(base.view)).map((f) => f.id))
     const tagRows = new Map()
     for (const r of await rows(base.view, 'tagged/')) {
       if (!r.value.on) continue
@@ -532,7 +553,9 @@ const methods = {
       if (sp.vault === 'main' && sharedRows.has(id) && (filedRows.get(id)?.vault || 'main') !== 'main') continue
       const trashed = trashRows.get(id)
       if (!!trashed !== !!trash) continue
-      const tags = tagRows.get(id) || []
+      const tags = (tagRows.get(id) || []).filter((t) => !folders.has(t))
+      // In two folders after two devices moved it at once: the first id.
+      const folder = (tagRows.get(id) || []).find((t) => folders.has(t)) || null
       if (tag && !tags.includes(tag)) continue
       const cached = s.docs.get(id)
       const fresh = cached && complete(cached.sum) && !s.stale.has(id) && !sharedRows.has(id)
@@ -552,7 +575,7 @@ const methods = {
         for await (const m of nb.base.view.createReadStream({ ...wire.range('member/'), limit: 2 })) if (m) n++
         alone = n < 2
       }
-      out.push({ id, title: sum.title, own: sum.own, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), rev: rev(entry), pinned, tags, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone, ...(readOnly ? { readOnly } : {}) })
+      out.push({ id, title: sum.title, own: sum.own, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), rev: rev(entry), pinned, tags, folder, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone, ...(readOnly ? { readOnly } : {}) })
     }
     out.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated))
     // Every own device keeps every picture, for offline use (wire protocol §6).
@@ -597,9 +620,13 @@ const methods = {
     return out
   },
 
-  'note:create': async ({ vault = null } = {}, ctx) => {
+  // folder: the folder it starts in; one that is gone or in another vault is
+  // left out.
+  'note:create': async ({ vault = null, folder = null } = {}, ctx) => {
     const id = newId()
-    await appendIn(ctx, vault ? await vaultSpace(ctx, vault) : await space(ctx), { type: 'note', note: id, created: Date.now() })
+    const sp = vault ? await vaultSpace(ctx, vault) : await space(ctx)
+    await appendIn(ctx, sp, { type: 'note', note: id, created: Date.now() })
+    if (folder && isFolder((await sp.base.view.get(wire.tagKey(folder)))?.value)) await appendIn(ctx, sp, { type: 'tagged', note: id, tag: folder, on: true })
     return { id }
   },
 
@@ -674,7 +701,7 @@ const methods = {
 
   'tag:list': async (args, ctx) => {
     const { base } = await space(ctx)
-    return (await rows(base.view, 'tag/')).filter((e) => !e.value.deleted).map((e) => ({ id: e.key.slice('tag/'.length), name: e.value.name, colour: e.value.colour }))
+    return (await rows(base.view, 'tag/')).filter((e) => !e.value.deleted && !isFolder(e.value)).map((e) => ({ id: e.key.slice('tag/'.length), name: e.value.name, colour: e.value.colour }))
   },
   // Your name and picture (proposals/2026-12-14-profiles.md), kept in the
   // notebook so all your devices have them, then added to shared notes.
@@ -709,6 +736,51 @@ const methods = {
   },
   'tag:delete': async ({ id }, ctx) => { await appendIn(ctx, await space(ctx), { type: 'tag', tag: id, deleted: true }); return { ok: true } },
   'note:tag': async ({ id, tag, on }, ctx) => { await appendIn(ctx, await spaceOf(ctx, id), { type: 'tagged', note: id, tag, on: !!on }); return { ok: true } },
+
+  // Folders in the open vault (src/folders.js): [{ id, name, parent }].
+  'folder:list': async (_args, ctx) => foldersIn((await space(ctx)).base.view),
+  'folder:create': async ({ name, parent = null } = {}, ctx) => {
+    const sp = await space(ctx)
+    const id = newId()
+    if (parent && !(await foldersIn(sp.base.view)).some((f) => f.id === parent)) throw new Error('That folder is gone')
+    await appendIn(ctx, sp, { type: 'tag', tag: id, name: folderName(name), colour: colourOf(parent) })
+    return { id }
+  },
+  // { id, name?, parent? }: rename a folder or put it in another one (null:
+  // the top level).
+  'folder:set': async ({ id, name, parent } = {}, ctx) => {
+    const sp = await space(ctx)
+    const folders = await foldersIn(sp.base.view)
+    const cur = folders.find((f) => f.id === id)
+    const up = parent === undefined ? cur?.parent : parent
+    if (!cur || (up && !folders.some((f) => f.id === up))) throw new Error('That folder is gone')
+    if (parent && isInside(folders, parent, id)) throw new Error('A folder cannot go inside itself')
+    await appendIn(ctx, sp, { type: 'tag', tag: id, name: name === undefined ? cur.name : folderName(name), colour: colourOf(up) })
+    return { ok: true }
+  },
+  // Its notes and folders move up to the folder it was in.
+  'folder:delete': async ({ id } = {}, ctx) => {
+    const sp = await space(ctx)
+    const folders = await foldersIn(sp.base.view)
+    const cur = folders.find((f) => f.id === id)
+    if (!cur) return { ok: true }
+    for (const f of folders) if (f.parent === id) await ctx.append(sp.groupId, { type: 'tag', tag: f.id, name: f.name, colour: colourOf(cur.parent), v: wire.WIRE_VERSION })
+    const inside = []
+    for (const r of await rows(sp.base.view, 'tagged/')) {
+      const [note, tag] = r.key.slice('tagged/'.length).split('/')
+      if (r.value.on && tag === id) inside.push(note)
+    }
+    await putIn(ctx, sp, inside, cur.parent)
+    await appendIn(ctx, sp, { type: 'tag', tag: id, deleted: true })
+    return { ok: true }
+  },
+  // { ids, folder }: put notes of the open vault in a folder (null: in none).
+  'note:folder': async ({ ids, folder = null } = {}, ctx) => {
+    const sp = await space(ctx)
+    if (folder && !(await foldersIn(sp.base.view)).some((f) => f.id === folder)) throw new Error('That folder is gone')
+    await putIn(ctx, sp, ids, folder)
+    return { ok: true }
+  },
 
   // { id, vault }: move a note to another vault (proposals/2026-12-16-vaults.md
   // §3). A private note is copied there with its pictures and pin, keeping
