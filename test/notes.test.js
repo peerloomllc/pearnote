@@ -597,3 +597,13 @@ test('folders: make, nest, put notes in, move, rename, delete', async (t) => {
   await call('tag:delete', { id: other })
   assert.deepEqual(await where(), [null, null])
 })
+
+test('folders: an import part makes its folders and notes at once', async (t) => {
+  const { call } = await setup(t)
+  const [top, sub, a, b] = ['a', 'b', 'c', 'd'].map((c) => c.repeat(32))
+  await call('note:import', { folders: [{ id: top, name: 'Top', parent: null }, { id: sub, name: 'Sub', parent: top }], notes: [{ id: a, folder: sub, data: write(null, ['One']) }] })
+  await call('note:import', { notes: [{ id: b, folder: null, data: write(null, ['Two', 'more']) }] })
+  assert.deepEqual(await call('folder:list'), [{ id: sub, name: 'Sub', parent: top }, { id: top, name: 'Top', parent: null }])
+  assert.deepEqual((await call('note:list')).map((n) => [n.title, n.folder]).sort(), [['One', sub], ['Two', null]])
+  await assert.rejects(call('note:import', { notes: [{ id: 'x', data: '' }] }), /bad id/)
+})

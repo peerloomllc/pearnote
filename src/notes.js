@@ -782,6 +782,24 @@ const methods = {
     return { ok: true }
   },
 
+  // { folders: [{ id, name, parent }], notes: [{ id, folder, data }] }: a part
+  // of an import, with ids the page made so links between the notes work. All
+  // in one append: on a phone each append takes about 40 ms.
+  'note:import': async ({ folders = [], notes = [] } = {}, ctx) => {
+    const v = wire.WIRE_VERSION
+    const at = Date.now()
+    if (![...folders, ...notes].every((x) => wire.isId(x.id))) throw new Error('bad id')
+    const ops = folders.map((f) => ({ type: 'tag', tag: f.id, name: folderName(f.name), colour: colourOf(f.parent), v }))
+    for (const n of notes) {
+      ops.push({ type: 'note', note: n.id, created: at, v }, { type: 'y', note: n.id, data: n.data, at, v })
+      if (n.folder) ops.push({ type: 'tagged', note: n.id, tag: n.folder, on: true, v })
+    }
+    const { groupId, base } = await space(ctx)
+    if (ops.length) await ctx.append(groupId, ops)
+    await base.update()
+    return { ok: true }
+  },
+
   // { id, vault }: move a note to another vault (proposals/2026-12-16-vaults.md
   // §3). A private note is copied there with its pictures and pin, keeping
   // its id so links still work, then purged where it was; its version

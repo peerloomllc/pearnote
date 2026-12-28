@@ -250,28 +250,36 @@ export function importFolder ({ name, files }, onProgress) {
 
 const dirOf = (path) => path.slice(0, path.lastIndexOf('/') + 1)
 
+const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
+
 // [{ path, read }] -> notes in the open vault; top: the folder to put them in.
 async function importAll (files, top, onProgress = () => {}) {
   const texts = []
   const pics = new Map() // path -> read
   let skipped = 0
+  const wanted = files.filter((f) => TEXT.test(f.path))
+  // A few at a time: on a phone each file takes a while to open.
+  for (let i = 0; i < wanted.length; i += 8) {
+    const part = wanted.slice(i, i + 8)
+    const read = await Promise.all(part.map((f) => f.read()))
+    part.forEach((f, j) => texts.push({ name: f.path, text: strFromU8(read[j]).replace(/^\uFEFF/, '') }))
+  }
   for (const f of files) {
-    if (TEXT.test(f.path)) texts.push({ name: f.path, text: strFromU8(await f.read()).replace(/^\uFEFF/, '') })
-    else if (PIC.test(f.path)) pics.set(f.path, f.read)
-    else skipped++
+    if (PIC.test(f.path)) pics.set(f.path, f.read)
+    else if (!TEXT.test(f.path)) skipped++
   }
   // Only folders with a note somewhere in them are made.
-  const made = new Map() // path ending in / -> folder id
-  const folderFor = async (dir) => {
+  const made = new Map() // path ending in / -> { id, name, parent }
+  const folderFor = (dir) => {
     if (dir === '' && top === null) return null
     if (!made.has(dir)) {
-      const parent = dir === '' ? null : await folderFor(dirOf(dir.slice(0, -1)))
+      const parent = dir === '' ? null : folderFor(dirOf(dir.slice(0, -1)))
       const name = dir === '' ? top : dir.slice(0, -1).split('/').pop()
-      made.set(dir, (await call('folder:create', { name: name.trim().slice(0, 80) || 'Folder', parent })).id)
+      made.set(dir, { id: newId(), name: name.trim().slice(0, 80).trim() || 'Folder', parent })
     }
-    return made.get(dir)
+    return made.get(dir).id
   }
-  // Every note is made first, so links between the imported files work.
+  // Every note has its id first, so links between the imported files work.
   // [[Title]] is the note of that title in the same folder, else elsewhere in
   // the import, else in this vault; [[Folder/Title]] the one in that folder;
   // [[Vault name:Title]] links into another vault.
@@ -280,7 +288,8 @@ async function importAll (files, top, onProgress = () => {}) {
   const byTitle = new Map()
   for (const t of texts) {
     const dir = dirOf(t.name)
-    t.id = (await call('note:create', { folder: await folderFor(dir) })).id
+    t.id = newId()
+    t.folder = folderFor(dir)
     const title = importTitle(t.text, t.name)
     if (!byDir.has(dir)) byDir.set(dir, new Map())
     byDir.get(dir).set(title, t.id)
@@ -293,10 +302,18 @@ async function importAll (files, top, onProgress = () => {}) {
     const at = [...byDir.keys()].find((d) => ('/' + d).endsWith('/' + to) && byDir.get(d).has(t.slice(to.length)))
     return at === undefined ? vaultIds.get(t) : byDir.get(at).get(t.slice(to.length))
   }
+  // Saved 50 notes or about 1 MB at a time.
+  let folders = [...made.values()]
+  let notes = []
+  let size = 0
+  const save = async () => { await call('note:import', { folders, notes }); folders = []; notes = []; size = 0 }
   for (const [i, t] of texts.entries()) {
-    if (i % 25 === 0 && texts.length > 25) onProgress(i, texts.length)
     const ids = { get: (x) => find(dirOf(t.name), x), has: (x) => !!find(dirOf(t.name), x) }
-    await call('note:update', { id: t.id, data: toB64(noteState(await withPictures(t.text, t.name, pics), t.name, ids)) })
+    const data = toB64(noteState(await withPictures(t.text, t.name, pics), t.name, ids))
+    notes.push({ id: t.id, folder: t.folder, data })
+    size += data.length
+    if (notes.length === 50 || size > 1e6) { await save(); if (texts.length > 50) onProgress(i + 1, texts.length) }
   }
+  if (notes.length) await save()
   return { notes: texts.length, skipped }
 }
