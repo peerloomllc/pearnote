@@ -1,6 +1,6 @@
 # Asking again after a refused restore
 
-**Status:** proposed 2026-12-28.
+**Status:** approved by Tim 2026-12-28 (PR #110).
 
 **Tier:** T3, because restoring hands over a pair link. No wire change, no new
 message, nothing stored.
