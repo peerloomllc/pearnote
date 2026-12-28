@@ -382,6 +382,25 @@ test('restoring with the phrase needs a tap on another device', { timeout: 24000
   await assert.rejects(d.call('device:restore', { words: 'not a real phrase at all' }), /not a PearNote recovery phrase/)
 })
 
+test('a refused restore can be asked again from the same device', { timeout: 120000 }, async (t) => {
+  const [a, d] = await linkedPair(t, 2)
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Kept', 'safe']) })
+  const words = (await a.call('device:phrase')).words.join(' ')
+  await a.call('note:list')
+  const asks = () => a.events.filter((x) => x.event === 'restore:request')
+
+  const refused = d.call('device:restore', { words }).then(() => null, (err) => err)
+  assert.equal(await waitFor(() => asks().length === 1, 40000), true, 'first ask arrives')
+  await a.call('restore:answer', { id: asks()[0].data.id, allow: false })
+  assert.match(String((await refused)?.message), /did not allow/)
+
+  const allowed = d.call('device:restore', { words }).then(() => true, () => false)
+  assert.equal(await waitFor(() => asks().length === 2, 20000), true, 'second ask arrives')
+  await a.call('restore:answer', { id: asks()[1].data.id, allow: true })
+  assert.equal(await allowed, true)
+})
+
 // An update adding a paragraph with a picture to a note (wire protocol §6).
 function addPicture (state, pic) {
   const doc = new Y.Doc()

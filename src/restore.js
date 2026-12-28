@@ -43,17 +43,41 @@ function stateFor (ctx) {
   return s
 }
 
+// Per connection: the restore channel of each topic and who handles it now.
+const channels = new WeakMap()
+
 // Open the restore channel for a topic on a connection; `onMessage(msg,
 // send)` handles it. The channel id is the topic, so it only opens with a peer
-// on the same topic.
+// on the same topic. A channel still open from an earlier ask is used again,
+// and pair() answers a peer that opens its side later.
 function openChannel (conn, topic, onMessage) {
   const mux = Protomux.from(conn)
-  const ch = mux.createChannel({ protocol: PROTOCOL, id: topic, onopen () { trace('open', { topic: b4a.toString(topic, 'hex').slice(0, 8) }); onMessage({ t: 'open' }, send) } })
-  if (!ch) return null
-  const m = ch.addMessage({ encoding: c.json, onmessage (msg) { try { onMessage(msg, send) } catch {} } })
+  const key = b4a.toString(topic, 'hex')
+  if (!channels.has(mux)) channels.set(mux, new Map())
+  const recs = channels.get(mux)
+  let rec = recs.get(key)
+  if (rec) {
+    rec.onMessage = onMessage
+    if (rec.send) return onMessage({ t: 'open' }, rec.send)
+  } else {
+    rec = { onMessage, send: null }
+    recs.set(key, rec)
+    mux.pair({ protocol: PROTOCOL, id: topic }, () => createChannel(mux, topic, rec))
+  }
+  createChannel(mux, topic, rec)
+}
+
+function createChannel (mux, topic, rec) {
+  const ch = mux.createChannel({
+    protocol: PROTOCOL,
+    id: topic,
+    onopen () { trace('open', { topic: b4a.toString(topic, 'hex').slice(0, 8) }); rec.send = send; rec.onMessage({ t: 'open' }, send) },
+    onclose () { rec.send = null }
+  })
+  if (!ch) return
+  const m = ch.addMessage({ encoding: c.json, onmessage (msg) { try { rec.onMessage(msg, send) } catch {} } })
   function send (msg) { try { m.send(msg) } catch {} }
   ch.open()
-  return ch
 }
 
 // Run `handler` on every connection, open now or later.
@@ -156,6 +180,7 @@ async function ask (ctx, words, { stopped = null } = {}) {
     if (stopped) stopped.then(() => finish(new Error('stopped')))
     const handler = (conn) => {
       openChannel(conn, topic, (msg, send) => {
+        if (done) return
         if (msg.t !== 'open') trace('got', { t: msg.t })
         if (msg.t === 'open') send({ t: 'ask', identity: identityHex })
         else if (msg.t === 'challenge' && typeof msg.nonce === 'string' && /^[0-9a-f]{64}$/.test(msg.nonce)) send({ t: 'proof', sig: signChallenge(msg.nonce, secretKey) })
