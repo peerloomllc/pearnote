@@ -10,6 +10,7 @@ const sodium = require('sodium-universal')
 const wire = require('./notebookWire')
 const move = require('./move')
 const pictures = require('./pictures')
+const { addSkipped } = require('./skipped')
 const { defaultEncodeInvite } = require('@peerloom/core/engine')
 
 const NOTEBOOK = 'notebook:group'
@@ -142,6 +143,16 @@ async function ensureVaults (ctx) {
       require('./seeders').dropBase(ctx, base.key).catch(() => {})
       try { await ctx.destroyGroup(r.baseId) } catch {}
     }
+  }
+}
+
+// In the background: the list does not wait for it (src/skipped.js).
+async function addSkippedRows (ctx) {
+  const nb = await notebook(ctx)
+  await addSkipped(ctx, nb.groupId, nb.base)
+  for (const r of await vaultRows(ctx)) {
+    const base = ctx.bases.get(r.baseId)
+    if (base) await addSkipped(ctx, r.baseId, base)
   }
 }
 
@@ -485,6 +496,7 @@ const methods = {
     await nb.base.update()
     await require('./share').ensureShared(ctx, nb.base.view).catch(() => {})
     await ensureVaults(ctx)
+    addSkippedRows(ctx).catch(() => {})
     // `vault`: another vault's notes (the `Vault name:` search in the [[ picker).
     const sp = vault ? await vaultSpace(ctx, vault) : await space(ctx)
     const { groupId, base } = sp

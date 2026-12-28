@@ -3,6 +3,14 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-28 - No new op types; rows an old version skipped are added again
+
+Tier: T2. Adds ops that already exist, so nothing new is stored or sent.
+Context: a device whose version did not know an op yet (`vault`, `filed` and `settings` before 1.1.0, `word` before 1.1.3) never got its row, not even after updating, because Autobase applies each entry once. A vault made meanwhile stayed missing there.
+Choice: once per base, a device reads the entries it already applied and appends those four ops again where the row is missing (`src/skipped.js`). From now on new data goes in an op every released version already stores as it is.
+Alternatives: Autobase's `nukeTip` - tested, it does not go back that far. Sending the rows again from the other device - it cannot tell what is missing.
+Consequence: a word that any device removed is not added again. Where versions were mixed, the signed length of the view stays at 0; syncing goes on.
+
 ## 2026-12-18 - A note's own title lives in its document
 Tier: T2 (proposals/2026-12-18-note-titles.md, PRs #98 and #99)
 Context: Tim asked to rename notes from the list's menu while the first line stays the default title.
