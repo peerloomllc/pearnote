@@ -39,9 +39,22 @@ const pictureName = (attrs) => 'attachments/' + String(attrs.hash).slice(0, 16) 
 export async function exportAll () {
   const notes = await call('note:list')
   const files = {}
-  const taken = new Set()
-  // A link into another vault is written [[Vault name:Title]].
-  const titles = new Map((await call('note:titles')).map((n) => [n.id, n.here ? n.title || 'Untitled' : n.vaultName + ':' + (n.title || 'Untitled')]))
+  // Each folder's path in the zip ('' for none, else ending in /), two of the
+  // same name in one place told apart as notes are.
+  const folders = await call('folder:list')
+  const dirs = new Map([[null, '']])
+  const taken = new Map([['', new Set(['attachments.md'])]])
+  const nameIn = (dir, title) => { if (!taken.has(dir)) taken.set(dir, new Set()); return fileName(title, taken.get(dir)) }
+  const addDirs = (parent) => {
+    for (const f of folders.filter((x) => x.parent === parent)) { dirs.set(f.id, dirs.get(parent) + nameIn(dirs.get(parent), f.name).slice(0, -3) + '/'); addDirs(f.id) }
+  }
+  addDirs(null)
+  // A link into another vault is written [[Vault name:Title]], and one to a
+  // title that several notes here have, [[Folder/Title]].
+  const count = new Map()
+  for (const n of notes) count.set(n.title, (count.get(n.title) || 0) + 1)
+  const dirOf = new Map(notes.map((n) => [n.id, dirs.get(n.folder) || '']))
+  const titles = new Map((await call('note:titles')).map((n) => [n.id, n.here ? (count.get(n.title) > 1 ? dirOf.get(n.id) || '' : '') + (n.title || 'Untitled') : n.vaultName + ':' + (n.title || 'Untitled')]))
   const titleOf = (id) => titles.get(id)
   const pics = new Map() // path -> bytes, or null when this device cannot get them
   for (const n of notes) {
@@ -52,7 +65,9 @@ export async function exportAll () {
       const path = pictureName(a)
       if (!pics.has(path)) pics.set(path, await pictureBytes(a).catch(() => null))
     }
-    files['PearNote/' + fileName(n.title, taken)] = strToU8(markdownOf(note, titleOf, (a) => (pics.get(pictureName(a)) ? pictureName(a) : undefined)))
+    const dir = dirOf.get(n.id)
+    const up = '../'.repeat(dir.split('/').length - 1)
+    files['PearNote/' + dir + nameIn(dir, n.title)] = strToU8(markdownOf(note, titleOf, (a) => (pics.get(pictureName(a)) ? up + pictureName(a) : undefined)))
   }
   for (const [path, bytes] of pics) if (bytes) files['PearNote/' + path] = bytes
   const zip = zipSync(files, { level: 6 })
@@ -142,7 +157,7 @@ const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').
 // data: URL. Pictures at web addresses are never fetched.
 function findPicture (pics, from, target) {
   const data = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(target)
-  if (data) return { bytes: fromB64(data[2]), mime: data[1] }
+  if (data) return { read: () => fromB64(data[2]), mime: data[1] }
   let t
   try { t = decodeURI(target) } catch { t = target }
   if (/^[a-z]+:/i.test(t) || !PIC.test(t)) return null
@@ -151,7 +166,7 @@ function findPicture (pics, from, target) {
   const path = parts.join('/')
   const base = t.split('/').pop().toLowerCase()
   const hit = pics.has(path) ? path : [...pics.keys()].find((k) => k.split('/').pop().toLowerCase() === base)
-  return hit ? { bytes: pics.get(hit), mime: MIME[hit.split('.').pop().toLowerCase()] } : null
+  return hit ? { read: pics.get(hit), mime: MIME[hit.split('.').pop().toLowerCase()] } : null
 }
 
 // The note's Markdown with each picture stored and put in as the editor's
@@ -170,7 +185,7 @@ async function withPictures (text, from, pics) {
       const found = findPicture(pics, from, target.trim())
       if (found) {
         try {
-          const a = await storePicture(new Blob([found.bytes], { type: found.mime }), found.mime, alt)
+          const a = await storePicture(new Blob([await found.read()], { type: found.mime }), found.mime, alt)
           put = '\n\n<img data-src="' + a.src + '" data-hash="' + a.hash + '" data-mime="' + a.mime + '" data-width="' + a.width + '" data-height="' + a.height + '" alt="' + escAttr(alt) + '">\n\n'
         } catch {}
       }
@@ -210,28 +225,97 @@ export function copyState (state) {
   return Y.encodeStateAsUpdate(prosemirrorToYDoc(pm, 'body'))
 }
 
-// Picked files ([{ name, base64 }]) -> how many notes were made.
-export async function importFiles (files) {
-  const texts = []
-  const pics = new Map() // path in a zip -> bytes
+// Picked files ([{ name, base64 }]) -> { notes, skipped }: how many notes were
+// made, and how many files were neither text nor pictures. Files go into no
+// folder; the folders in a zip are kept.
+export async function importFiles (files, onProgress) {
+  const found = []
   for (const f of files) {
     const bytes = fromB64(f.base64)
     if (/\.zip$/i.test(f.name)) {
-      for (const [path, data] of Object.entries(unzipSync(bytes))) {
-        if (/(^|\/)(__MACOSX|\.)/.test(path)) continue
-        if (TEXT.test(path)) texts.push({ name: path, text: strFromU8(data) })
-        else if (PIC.test(path)) pics.set(path, data)
-      }
-    } else if (TEXT.test(f.name)) texts.push({ name: f.name, text: strFromU8(bytes) })
+      const inside = Object.entries(unzipSync(bytes)).filter(([path]) => !path.endsWith('/') && !/(^|\/)(__MACOSX|\.)/.test(path))
+      // PearNote's own export has everything in one PearNote folder.
+      const own = inside.length > 0 && inside.every(([path]) => path.startsWith('PearNote/'))
+      for (const [path, data] of inside) found.push({ path: own ? path.slice('PearNote/'.length) : path, read: () => data })
+    } else found.push({ path: f.name, read: () => bytes })
   }
-  // Every note is made first, so links between the imported files work.
-  // [[Vault name:Title]] links into another vault; [[Title]] into this one.
-  const ids = new Map((await call('note:titles')).map((n) => [n.here ? n.title : n.vaultName + ':' + n.title, n.id]))
+  return importAll(found, null, onProgress)
+}
+
+// The folder just picked in the shell -> { notes, skipped }. It becomes a
+// folder with that name, its subfolders inside it.
+export async function importFolder ({ name }, onProgress) {
+  const { files } = await call('shell:listFolder')
+  return importAll(files.map((path, index) => ({ path, read: async () => fromB64((await call('shell:folderFile', { index })).base64) })), name, onProgress)
+}
+
+const dirOf = (path) => path.slice(0, path.lastIndexOf('/') + 1)
+
+const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
+
+// [{ path, read }] -> notes in the open vault; top: the folder to put them in.
+async function importAll (files, top, onProgress = () => {}) {
+  const texts = []
+  const pics = new Map() // path -> read
+  let skipped = 0
+  const wanted = files.filter((f) => TEXT.test(f.path))
+  // A few at a time: on a phone each file takes a while to open.
+  for (let i = 0; i < wanted.length; i += 8) {
+    const part = wanted.slice(i, i + 8)
+    const read = await Promise.all(part.map((f) => f.read()))
+    if (i % 40 === 0 && wanted.length > 50) onProgress('Reading', i, wanted.length)
+    part.forEach((f, j) => texts.push({ name: f.path, text: strFromU8(read[j]).replace(/^\uFEFF/, '') }))
+  }
+  for (const f of files) {
+    if (PIC.test(f.path)) pics.set(f.path, f.read)
+    else if (!TEXT.test(f.path)) skipped++
+  }
+  // Only folders with a note somewhere in them are made.
+  const made = new Map() // path ending in / -> { id, name, parent }
+  const folderFor = (dir) => {
+    if (dir === '' && top === null) return null
+    if (!made.has(dir)) {
+      const parent = dir === '' ? null : folderFor(dirOf(dir.slice(0, -1)))
+      const name = dir === '' ? top : dir.slice(0, -1).split('/').pop()
+      made.set(dir, { id: newId(), name: name.trim().slice(0, 80).trim() || 'Folder', parent })
+    }
+    return made.get(dir).id
+  }
+  // Every note has its id first, so links between the imported files work.
+  // [[Title]] is the note of that title in the same folder, else elsewhere in
+  // the import, else in this vault; [[Folder/Title]] the one in that folder;
+  // [[Vault name:Title]] links into another vault.
+  const vaultIds = new Map((await call('note:titles')).map((n) => [n.here ? n.title : n.vaultName + ':' + n.title, n.id]))
+  const byDir = new Map() // dir -> title -> id
+  const byTitle = new Map()
   for (const t of texts) {
-    t.text = t.text.replace(/^﻿/, '')
-    t.id = (await call('note:create')).id
-    ids.set(importTitle(t.text, t.name), t.id)
+    const dir = dirOf(t.name)
+    t.id = newId()
+    t.folder = folderFor(dir)
+    const title = importTitle(t.text, t.name)
+    if (!byDir.has(dir)) byDir.set(dir, new Map())
+    byDir.get(dir).set(title, t.id)
+    byTitle.set(title, t.id)
   }
-  for (const t of texts) await call('note:update', { id: t.id, data: toB64(noteState(await withPictures(t.text, t.name, pics), t.name, ids)) })
-  return texts.length
+  const find = (dir, t) => {
+    const here = byDir.get(dir)?.get(t) || byTitle.get(t)
+    const to = dirOf(t)
+    if (here || !to) return here || vaultIds.get(t)
+    const at = [...byDir.keys()].find((d) => ('/' + d).endsWith('/' + to) && byDir.get(d).has(t.slice(to.length)))
+    return at === undefined ? vaultIds.get(t) : byDir.get(at).get(t.slice(to.length))
+  }
+  // Saved 50 notes or about 1 MB at a time.
+  let folders = [...made.values()]
+  let notes = []
+  let size = 0
+  const save = async () => { await call('note:import', { folders, notes }); folders = []; notes = []; size = 0 }
+  for (const [i, t] of texts.entries()) {
+    const ids = { get: (x) => find(dirOf(t.name), x), has: (x) => !!find(dirOf(t.name), x) }
+    const data = toB64(noteState(await withPictures(t.text, t.name, pics), t.name, ids))
+    notes.push({ id: t.id, folder: t.folder, data })
+    size += data.length
+    if (notes.length === 50 || size > 1e6) { await save(); if (texts.length > 50) onProgress('Importing', i + 1, texts.length) }
+  }
+  if (notes.length) await save()
+  return { notes: texts.length, skipped }
 }

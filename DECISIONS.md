@@ -3,6 +3,14 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-28 - A folder is a tag with a `folder:` colour
+
+Tier: T2. No new op or row (`proposals/2026-12-28-folders.md`).
+Context: folders inside a vault, asked for in GitHub #106, with versions back to 1.0.0 still in use.
+Choice: `folder:` plus the first 12 characters of the parent's id as a tag's colour; a note is in it by a `tagged` row (`src/folders.js`).
+Alternatives: a `folder` op - devices on an old version would miss its rows for good, see the entry below.
+Consequence: 1.1.4 and older show folders as grey tags. Deleting one there puts its notes in no folder.
+
 ## 2026-12-28 - No new op types; rows an old version skipped are added again
 
 Tier: T2. Adds ops that already exist, so nothing new is stored or sent.

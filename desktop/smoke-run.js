@@ -16,7 +16,7 @@ async function until (what, fn, ms = 30000) {
   }
 }
 
-const PARTS = ['notes', 'links', 'files', 'devices', 'computer', 'share', 'first', 'vaults', 'spelling', 'whats-new']
+const PARTS = ['notes', 'links', 'files', 'devices', 'computer', 'share', 'first', 'vaults', 'folders', 'spelling', 'whats-new']
 
 // Every part but "first" starts past the first-run welcome (src/ui/Onboarding.jsx)
 // and, but for "whats-new", with the What's new pop-up seen.

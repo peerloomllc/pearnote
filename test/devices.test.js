@@ -252,6 +252,35 @@ test('removing a device moves the notebook; the others follow, the removed one d
   assert.equal((await status(c)).groupId, before)
 })
 
+// Folders (proposals/2026-12-28-folders.md).
+test('folders: two devices move one note at once and agree; removing a device keeps them', { timeout: 240000 }, async (t) => {
+  const [a, b, c] = await linkedPair(t, 3)
+  const top = (await a.call('folder:create', { name: 'Recipes' })).id
+  const sub = (await a.call('folder:create', { name: 'Soups', parent: top })).id
+  const other = (await a.call('folder:create', { name: 'Garden' })).id
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Leek']) })
+  await link(a, b)
+  await link(a, c)
+  assert.equal(await waitFor(async () => (await b.call('folder:list')).length === 3, 60000), true)
+  await Promise.all([a.call('note:folder', { ids: [id], folder: sub }), b.call('note:folder', { ids: [id], folder: other })])
+  const where = async (d) => (await d.call('note:list')).find((n) => n.id === id)?.folder
+  assert.equal(await waitFor(async () => { const [x, y] = [await where(a), await where(b)]; return !!x && x === y }, 60000), true)
+  await b.call('note:folder', { ids: [id], folder: sub })
+  assert.equal(await waitFor(async () => (await where(a)) === sub, 60000), true)
+
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 3, 60000), true)
+  const cSelf = (await c.call('device:list')).find((d) => d.self).writerKey
+  await a.call('device:remove', { writerKey: cSelf })
+  const after = (await status(a)).groupId
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await status(b)).groupId === after }, 90000), true)
+  const want = [['Garden', null], ['Recipes', null], ['Soups', top]]
+  for (const d of [a, b]) {
+    assert.deepEqual((await d.call('folder:list')).map((f) => [f.name, f.parent]), want)
+    assert.equal(await waitFor(async () => (await where(d)) === sub, 60000), true)
+  }
+})
+
 // Vaults (proposals/2026-12-16-vaults.md §5): each vault moves to new keys
 // with the notebook; the removed device keeps only the old ones, and what a
 // staying device wrote to the old vault before following is carried over.

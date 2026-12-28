@@ -12,6 +12,7 @@ const Corestore = require('corestore')
 const { createGroupEngine } = require('@peerloom/core/engine')
 const { applyNotebookOp } = require('../src/notebookWire')
 const notes = require('../src/notes')
+const { foldersOf, isInside } = require('../src/folders')
 
 function fakeSwarm () {
   const ee = new EventEmitter()
@@ -540,4 +541,69 @@ test('spelling dictionaries: this vault, all vaults, chosen vaults and one note'
   assert.deepEqual(await words({ id: home.id }), [trip, [], [], ['helo']])
   assert.deepEqual(await words(), [work, ['wrld'], [], []])
   await assert.rejects(call('word:set', { word: 'two words' }), /cannot be added/)
+})
+
+test('folders: a missing parent, or a folder inside itself, shows at the top', () => {
+  const id = (c) => c.repeat(32)
+  const f = (c, up, more) => ({ id: id(c), name: c, colour: 'folder:' + (up ? id(up).slice(0, 12) : ''), ...more })
+  const at = (tags) => foldersOf(tags).map((x) => x.name + '>' + (x.parent ? x.parent[0] : '')).join(' ')
+  assert.equal(at([f('b', 'a'), f('a'), f('c', 'b'), { id: id('d'), name: 'd', colour: 'grey' }]), 'a> b>a c>b')
+  assert.equal(at([f('a', 'e'), f('b', 'a', { deleted: true })]), 'a>')
+  // Two devices moved a into b and b into a; c is in b.
+  assert.equal(at([f('a', 'b'), f('b', 'a'), f('c', 'b')]), 'a> b> c>b')
+  assert.equal(isInside(foldersOf([f('b', 'a'), f('a'), f('c', 'b')]), id('c'), id('a')), true)
+})
+
+test('folders: make, nest, put notes in, move, rename, delete', async (t) => {
+  const { call } = await setup(t)
+  const tag = (await call('tag:create', { name: 'Work' })).id
+  const top = (await call('folder:create', { name: ' Recipes ' })).id
+  const sub = (await call('folder:create', { name: 'Soups', parent: top })).id
+  const other = (await call('folder:create', { name: 'Garden' })).id
+  assert.deepEqual((await call('tag:list')).map((x) => x.name), ['Work'])
+  assert.deepEqual(await call('folder:list'), [{ id: other, name: 'Garden', parent: null }, { id: top, name: 'Recipes', parent: null }, { id: sub, name: 'Soups', parent: top }])
+  const a = (await call('note:create', { folder: sub })).id
+  const b = (await call('note:create')).id
+  await call('note:tag', { id: a, tag, on: true })
+  const where = async () => { const l = await call('note:list'); return [a, b].map((id) => l.find((n) => n.id === id).folder) }
+  assert.deepEqual(await where(), [sub, null])
+  assert.deepEqual((await call('note:list')).find((n) => n.id === a).tags, [tag])
+
+  await call('note:folder', { ids: [a, b], folder: other })
+  assert.deepEqual(await where(), [other, other])
+  await call('note:folder', { ids: [b], folder: null })
+  assert.deepEqual(await where(), [other, null])
+  await call('note:folder', { ids: [a, b], folder: sub })
+
+  await assert.rejects(call('folder:set', { id: top, parent: sub }), /inside itself/)
+  await assert.rejects(call('folder:set', { id: top, parent: top }), /inside itself/)
+  await assert.rejects(call('folder:create', { name: '  ' }), /name/)
+  await assert.rejects(call('note:folder', { ids: [a], folder: tag }), /gone/)
+  await call('folder:set', { id: sub, name: 'Soup' })
+  await call('folder:set', { id: other, parent: sub })
+  assert.deepEqual((await call('folder:list')).map((f) => [f.name, f.parent]), [['Garden', sub], ['Recipes', null], ['Soup', top]])
+
+  // Its notes and folders move up one.
+  await call('note:trash', { id: b })
+  await call('folder:delete', { id: sub })
+  await call('note:restore', { id: b })
+  assert.deepEqual(await where(), [top, top])
+  assert.deepEqual((await call('folder:list')).map((f) => [f.name, f.parent]), [['Garden', top], ['Recipes', null]])
+  await call('folder:delete', { id: top })
+  assert.deepEqual(await where(), [null, null])
+  assert.deepEqual((await call('note:list')).find((n) => n.id === a).tags, [tag])
+  // An older version deletes the folder as a tag: the note is in none.
+  await call('note:folder', { ids: [a], folder: other })
+  await call('tag:delete', { id: other })
+  assert.deepEqual(await where(), [null, null])
+})
+
+test('folders: an import part makes its folders and notes at once', async (t) => {
+  const { call } = await setup(t)
+  const [top, sub, a, b] = ['a', 'b', 'c', 'd'].map((c) => c.repeat(32))
+  await call('note:import', { folders: [{ id: top, name: 'Top', parent: null }, { id: sub, name: 'Sub', parent: top }], notes: [{ id: a, folder: sub, data: write(null, ['One']) }] })
+  await call('note:import', { notes: [{ id: b, folder: null, data: write(null, ['Two', 'more']) }] })
+  assert.deepEqual(await call('folder:list'), [{ id: sub, name: 'Sub', parent: top }, { id: top, name: 'Top', parent: null }])
+  assert.deepEqual((await call('note:list')).map((n) => [n.title, n.folder]).sort(), [['One', sub], ['Two', null]])
+  await assert.rejects(call('note:import', { notes: [{ id: 'x', data: '' }] }), /bad id/)
 })
