@@ -204,14 +204,14 @@ function nameOf (uri: string): string | null {
 }
 
 // Every file in a folder and its subfolders. Hidden ones are left out.
-async function listFolder (dir: Directory, prefix: string, out: { path: string, file: File }[]) {
+function listFolder (dir: Directory, prefix: string, out: { path: string, file: File }[]) {
   const items = dir.list()
   // Android asks for each name by itself here, which is slow.
   const names = items.some((x) => !nameOf(x.uri)) ? dir.info().files || [] : items.map((x) => nameOf(x.uri) as string)
   if (names.length !== items.length) throw new Error('This folder could not be read.')
   for (const [i, item] of items.entries()) {
     if (names[i].startsWith('.')) continue
-    if (item instanceof Directory) await listFolder(item, prefix + names[i] + '/', out)
+    if (item instanceof Directory) listFolder(item, prefix + names[i] + '/', out)
     else out.push({ path: prefix + names[i], file: item })
   }
 }
@@ -221,7 +221,8 @@ export default function Shell () {
   const [html, setHtml] = useState<string | null>(null)
   const webViewLoaded = useRef(false)
   const canBackRef = useRef(false)
-  const pickedFolder = useRef<File[]>([]) // the folder last picked for an import
+  // The folder last picked for an import, and its files.
+  const pickedFolder = useRef<{ dir: Directory | null, files: File[] }>({ dir: null, files: [] })
   const insets = useSafeAreaInsets()
   const [theme, setTheme] = useState<Theme>(phoneTheme)
   const [keyboardPad, setKeyboardPad] = useState(0)
@@ -423,21 +424,25 @@ export default function Shell () {
           const base64 = photo.base64 || await FileSystem.readAsStringAsync(photo.uri, { encoding: FileSystem.EncodingType.Base64 })
           return reply(id, { mime: photo.mimeType || 'image/jpeg', base64 })
         }
-        // A folder to import: the paths of its files, then each file's bytes
-        // as the page asks for them.
+        // A folder to import: its name, then the paths of its files (slow for
+        // a big folder on Android), then each file's bytes as asked for.
         case 'shell:pickFolder': {
           let dir
           try { dir = await Directory.pickDirectoryAsync() } catch (e: any) {
             if (/cancel/i.test(String(e?.code) + String(e?.message))) return reply(id, { canceled: true })
             throw e
           }
+          pickedFolder.current = { dir: dir as Directory, files: [] }
+          return reply(id, { name: nameOf(dir.uri) || 'Imported' })
+        }
+        case 'shell:listFolder': {
           const found: { path: string, file: File }[] = []
-          await listFolder(dir as Directory, '', found)
-          pickedFolder.current = found.map((f) => f.file)
-          return reply(id, { name: nameOf(dir.uri) || 'Imported', files: found.map((f) => f.path) })
+          if (pickedFolder.current.dir) listFolder(pickedFolder.current.dir, '', found)
+          pickedFolder.current.files = found.map((f) => f.file)
+          return reply(id, { files: found.map((f) => f.path) })
         }
         case 'shell:folderFile': {
-          const file = pickedFolder.current[args?.index]
+          const file = pickedFolder.current.files[args?.index]
           if (!file) return replyError(id, 'no such file')
           return reply(id, { base64: await file.base64() })
         }

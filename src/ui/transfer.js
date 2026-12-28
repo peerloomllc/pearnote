@@ -242,9 +242,10 @@ export async function importFiles (files, onProgress) {
   return importAll(found, null, onProgress)
 }
 
-// A picked folder ({ name, files: [path] }) -> { notes, skipped }. It becomes
-// a folder with that name, its subfolders inside it.
-export function importFolder ({ name, files }, onProgress) {
+// The folder just picked in the shell -> { notes, skipped }. It becomes a
+// folder with that name, its subfolders inside it.
+export async function importFolder ({ name }, onProgress) {
+  const { files } = await call('shell:listFolder')
   return importAll(files.map((path, index) => ({ path, read: async () => fromB64((await call('shell:folderFile', { index })).base64) })), name, onProgress)
 }
 
@@ -262,6 +263,7 @@ async function importAll (files, top, onProgress = () => {}) {
   for (let i = 0; i < wanted.length; i += 8) {
     const part = wanted.slice(i, i + 8)
     const read = await Promise.all(part.map((f) => f.read()))
+    if (i % 40 === 0 && wanted.length > 50) onProgress('Reading', i, wanted.length)
     part.forEach((f, j) => texts.push({ name: f.path, text: strFromU8(read[j]).replace(/^\uFEFF/, '') }))
   }
   for (const f of files) {
@@ -312,7 +314,7 @@ async function importAll (files, top, onProgress = () => {}) {
     const data = toB64(noteState(await withPictures(t.text, t.name, pics), t.name, ids))
     notes.push({ id: t.id, folder: t.folder, data })
     size += data.length
-    if (notes.length === 50 || size > 1e6) { await save(); if (texts.length > 50) onProgress(i + 1, texts.length) }
+    if (notes.length === 50 || size > 1e6) { await save(); if (texts.length > 50) onProgress('Importing', i + 1, texts.length) }
   }
   if (notes.length) await save()
   return { notes: texts.length, skipped }

@@ -271,7 +271,7 @@ function SettingsScreen ({ onBack, onDevices }) {
       const picked = await call(folder ? 'shell:pickFolder' : 'shell:pickFiles')
       if (!picked || picked.canceled) return
       setNotice('Importing...')
-      const progress = (n, of) => setNotice('Importing ' + n + ' of ' + of + '...')
+      const progress = (what, n, of) => setNotice(what + ' ' + n + ' of ' + of + '...')
       const { notes: n, skipped } = await (folder ? importFolder(picked, progress) : importFiles(picked.files, progress))
       setNotice((n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : 'No Markdown or text files found.') + (skipped ? ' ' + skipped + (skipped === 1 ? ' other file was' : ' other files were') + ' left out.' : ''))
     } catch (e) { setNotice('Could not import. ' + e.message) }

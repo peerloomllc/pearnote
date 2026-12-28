@@ -208,8 +208,8 @@ const timeoutFor = (method) => method === 'seeder:pair' ? 330000 : method === 'd
 const safeName = (name) => String(name || 'PearNote').replace(/[\\/:*?"<>|]/g, ' ')
 const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }
 
-// The files of the folder last picked for an import.
-let pickedFolder = []
+// The folder last picked for an import, and its files.
+let pickedFolder = { root: null, files: [] }
 async function shellCall (method, args) {
   switch (method) {
     case 'shell:haptic': return { ok: true }
@@ -309,21 +309,26 @@ async function shellCall (method, args) {
       const mime = PICTURE_TYPES[path.extname(file).slice(1).toLowerCase()] || 'image/jpeg'
       return { mime, base64: fs.readFileSync(file).toString('base64') }
     }
-    // A folder to import: the paths of its files, then each file's bytes as
-    // the page asks for them. Hidden files and folders are left out.
+    // A folder to import: its name, then the paths of its files, then each
+    // file's bytes as asked for. Hidden files and folders are left out.
     case 'shell:pickFolder': {
       const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
       if (r.canceled || !r.filePaths[0]) return { canceled: true }
-      const root = r.filePaths[0]
-      pickedFolder = fs.readdirSync(root, { recursive: true, withFileTypes: true })
+      pickedFolder = { root: r.filePaths[0], files: [] }
+      return { name: path.basename(pickedFolder.root) }
+    }
+    case 'shell:listFolder': {
+      const { root } = pickedFolder
+      if (!root) return { files: [] }
+      pickedFolder.files = fs.readdirSync(root, { recursive: true, withFileTypes: true })
         .filter((e) => e.isFile())
         .map((e) => path.join(e.parentPath, e.name))
         .filter((f) => !path.relative(root, f).split(path.sep).some((part) => part.startsWith('.')))
-      return { name: path.basename(root), files: pickedFolder.map((f) => path.relative(root, f).split(path.sep).join('/')) }
+      return { files: pickedFolder.files.map((f) => path.relative(root, f).split(path.sep).join('/')) }
     }
     case 'shell:folderFile': {
-      if (!pickedFolder[args?.index]) throw new Error('no such file')
-      return { base64: (await fs.promises.readFile(pickedFolder[args.index])).toString('base64') }
+      if (!pickedFolder.files[args?.index]) throw new Error('no such file')
+      return { base64: (await fs.promises.readFile(pickedFolder.files[args.index])).toString('base64') }
     }
     case 'shell:pickFiles': {
       const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Markdown, text or zip', extensions: ['md', 'markdown', 'txt', 'zip'] }, { name: 'All files', extensions: ['*'] }] })
