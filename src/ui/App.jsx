@@ -263,6 +263,9 @@ function SettingsScreen ({ onBack, onDevices }) {
     if (vault) call('vault:set', { vault: vault.id, theme: t }).then(reloadVaults).catch((e) => setNotice(e.message))
   }
   const row = (icon, label, onClick) => <button className='menu-item' onClick={onClick}>{icon}<span style={{ flex: 1 }}>{label}</span><CaretRight size={20} /></button>
+  // The notice is at the top; Import and Export are further down.
+  const scroller = useRef(null)
+  useEffect(() => { if (notice) scroller.current.scrollTo(0, 0) }, [!!notice])
   const doExport = async () => {
     try { const n = await exportAll(); setNotice(n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { setNotice('Could not export. ' + e.message) }
   }
@@ -282,7 +285,7 @@ function SettingsScreen ({ onBack, onDevices }) {
         <button className='icon-btn' aria-label='Back' onClick={onBack}><ArrowLeft size={24} /></button>
         <h1>Settings</h1>
       </div>
-      <div className='scroll'>
+      <div className='scroll' ref={scroller}>
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         <ProfileSection onNotice={setNotice} />
         <div className='section'>This vault</div>
