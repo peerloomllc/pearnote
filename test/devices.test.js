@@ -18,7 +18,9 @@ const notes = require('../src/notes')
 const devices = require('../src/devices')
 const pictures = require('../src/pictures')
 
-function driver (dir, bootstrap) {
+// `flags.old`: this device runs 1.0.0, which skips the ops added since.
+const NEWER = ['vault', 'filed', 'settings', 'word']
+function driver (dir, bootstrap, flags = {}) {
   const responses = []
   const events = []
   const read = new EventEmitter()
@@ -26,7 +28,7 @@ function driver (dir, bootstrap) {
     appId: 'pearnote',
     corestore: new Corestore(dir),
     createSwarm: ({ keyPair }) => new Hyperswarm({ keyPair, bootstrap }),
-    applyOps: applyNotebookOp,
+    applyOps: (op, ctx) => flags.old && NEWER.includes(op && op.type) ? undefined : applyNotebookOp(op, ctx),
     methods: { ...notes, ...devices.methods, ...pictures.methods },
   })
   engine.start({
@@ -128,6 +130,63 @@ test('a second device links, gets the phrase and the notes, and can write', { ti
   assert.equal((await b.call('vault:list')).find((v) => v.current).id, work)
   await b.call('vault:open', { vault: 'main' })
   assert.equal((await b.call('note:list')).some((n) => n.title === 'Written on B'), false)
+})
+
+test('a device that updates gets the vaults, names and words its old version skipped', { timeout: 120000 }, async (t) => {
+  const testnet = await createTestnet(3)
+  const dirs = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'pearnote-dev-')))
+  const flags = { old: true }
+  const a = driver(dirs[0], testnet.bootstrap)
+  let b = driver(dirs[1], testnet.bootstrap, flags)
+  t.after(async () => {
+    await a.engine.close().catch(() => {})
+    await b.engine.close().catch(() => {})
+    await testnet.destroy()
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
+  })
+  await a.call('init', { dataDir: dirs[0] })
+  await b.call('init', { dataDir: dirs[1] })
+  await a.call('device:provisionMnemonic', { mnemonic: null })
+  await b.call('device:provisionMnemonic', { mnemonic: null })
+  await b.call('note:list')
+  await link(a, b)
+
+  const { id: work } = await a.call('vault:create', { name: 'Work' })
+  const { id: w1 } = await a.call('note:create')
+  await a.call('note:update', { id: w1, data: write(null, ['Work note']) })
+  const { id: gone } = await a.call('vault:create', { name: 'Gone' })
+  await a.call('vault:delete', { vault: gone })
+  await a.call('vault:open', { vault: 'main' })
+  await a.call('vault:set', { vault: 'main', name: 'Home' })
+  await a.call('word:set', { word: 'umbrel', all: true })
+  await a.call('word:set', { word: 'typo', all: true })
+  await a.call('word:set', { word: 'typo', all: true, on: false })
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Last']) })
+  assert.equal(await waitFor(async () => (await b.call('note:list')).some((n) => n.title === 'Last')), true)
+  assert.deepEqual((await b.call('vault:list')).map((v) => v.name), ['Notes'])
+
+  // 1.0.0 did not have the check, so it left no mark.
+  const nb = [...b.engine.bases.keys()]
+  for (const g of nb) await b.engine.localDb.del('skipped:checked:' + g)
+  await b.engine.close()
+  flags.old = false
+  b = driver(dirs[1], testnet.bootstrap, flags)
+  await b.call('init', { dataDir: dirs[1] })
+  const names = async (d) => { await d.call('note:list'); return (await d.call('vault:list')).map((v) => v.name).join() }
+  assert.equal(await waitFor(async () => (await names(b)) === 'Home,Work'), true)
+  await b.call('vault:open', { vault: work })
+  assert.equal(await waitFor(async () => (await b.call('note:list')).some((n) => n.title === 'Work note')), true)
+  assert.deepEqual((await b.call('word:list', {})).all, ['umbrel'])
+  assert.deepEqual((await b.call('vault:trash')).map((v) => v.name), ['Gone'])
+
+  // What B writes there reaches A, and A is unchanged.
+  const { id: w2 } = await b.call('note:create')
+  await b.call('note:update', { id: w2, data: write(null, ['From B']) })
+  await a.call('vault:open', { vault: work })
+  assert.equal(await waitFor(async () => (await a.call('note:list')).some((n) => n.title === 'From B')), true)
+  assert.equal(await names(a), 'Home,Work')
+  assert.deepEqual((await a.call('word:list', {})).all, ['umbrel'])
 })
 
 test('a device that has notes cannot be linked', { timeout: 60000 }, async (t) => {
