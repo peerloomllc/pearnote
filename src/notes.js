@@ -633,9 +633,12 @@ const methods = {
   // The note's whole state, for the editor to start from.
   'note:open': async ({ id }, ctx) => {
     if (!wire.isId(id)) throw new Error('bad note id')
-    const { base, vault } = await spaceOf(ctx, id)
+    const { base, groupId, vault } = await spaceOf(ctx, id)
     if (!(await base.view.get(wire.noteKey(id)))) throw new Error('no such note')
     const entry = await noteDoc(ctx, base.view, id)
+    // Before the editor asks for them: this is how picture:get knows their base.
+    const nb = await noteBase(ctx, base.view, id)
+    pictures.fetchAll(ctx, nb ? nb.row.baseId : groupId, entry.sum.pics)
     const shared = (await (await notebook(ctx)).base.view.get('shared/' + id))?.value
     // A notebook restored from a seeder is read-only until this device is let
     // in or copies it (src/restoring.js).
