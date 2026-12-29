@@ -585,3 +585,68 @@ test('shared notes in vaults: shared from one, joined into one, moved between th
   await a.call('vault:open', { vault: 'main' })
   assert.equal(await waitFor(async () => (await titleOf(a, id) || '').includes('and B')), true)
 })
+
+// Opens an invite from `a` for note `id` on `d` and waits for the answer.
+const answerTo = async (a, d, id) => {
+  const from = d.events.length
+  const inv = await a.call('note:invite', { id, role: 'editor' })
+  await d.call('note:join', { url: inv.url })
+  let e = null
+  await waitFor(() => { e = d.events.slice(from).find((x) => x.event === 'note:joined' || (x.event === 'join:progress' && x.data.stage === 'refused')); return e }, 45000)
+  return e
+}
+
+test('an invite only adds a note: your own stay as they are, in every vault', { timeout: 240000 }, async (t) => {
+  const [a, b] = await people(t, 2)
+  const { id: work } = await b.call('vault:create', { name: 'Work' })
+  for (const vault of ['main', work]) {
+    await b.call('vault:open', { vault })
+    const { id } = await b.call('note:create')
+    await b.call('note:update', { id, data: write(null, ['Mine', 'as it was']) })
+    await a.call('note:import', { folders: [], notes: [{ id, folder: null, data: write(null, ['Theirs']) }] })
+    await a.call('note:share', { id })
+    const e = await answerTo(a, b, id)
+    assert.match(e.data.reason, /already have/)
+    const n = (await b.call('note:list')).find((x) => x.id === id)
+    assert.deepEqual([n.title, n.snippet, n.shared], ['Mine', 'as it was', null])
+    assert.equal(b.engine.bases.has(e.data.baseId), false, 'the note base is closed')
+    assert.deepEqual(await b.call('note:joins'), [])
+    assert.deepEqual((await a.call('note:list')).map((x) => x.snippet).filter(Boolean), [])
+  }
+})
+
+test('invited again after being removed, and after sharing stopped', { timeout: 240000 }, async (t) => {
+  const { ds: [a, b], id } = await sharedWith(t, ['editor'])
+  b._id = id
+  await a.call('note:removeMember', { id, identity: await idOf(b) })
+  assert.equal(await waitFor(async () => (await roleOf(b, id)) === 'removed'), true)
+  await edit(a, id, ['People', 'while away'])
+  assert.equal((await answerTo(a, b, id)).event, 'note:joined')
+  assert.equal(await waitFor(async () => (await titleOf(b, id) || '').includes('while away')), true)
+  await a.call('note:stopSharing', { id })
+  assert.equal(await waitFor(async () => (await roleOf(b, id)) === 'removed'), true)
+  assert.equal((await answerTo(a, b, id)).event, 'note:joined')
+  assert.equal(await waitFor(async () => { await edit(b, id, ['People', 'back again']); return true }), true)
+  assert.equal(await waitFor(async () => (await titleOf(a, id) || '').includes('back again')), true)
+})
+
+test('a note shared with you starts from what is in it', { timeout: 240000 }, async (t) => {
+  const [a, b, b2] = await people(t, 3)
+  const { id } = await b.call('note:create')
+  await b.call('note:update', { id, data: write(null, ['Old', 'deleted since']) })
+  const { url } = await b.call('device:startPairing')
+  await b2.call('device:consumePairLink', { url })
+  assert.equal(await waitFor(async () => (await titleOf(b2, id) || '').includes('deleted since')), true)
+  await new Promise((resolve) => setTimeout(resolve, 3000)) // b2 keeps its copy
+  await b.call('note:purge', { id })
+  assert.equal(await waitFor(async () => !(await b2.call('note:list')).some((n) => n.id === id)), true)
+  await a.call('note:import', { folders: [], notes: [{ id, folder: null, data: write(null, ['New', 'text']) }] })
+  await a.call('note:share', { id })
+  assert.equal((await answerTo(a, b2, id)).event, 'note:joined')
+  for (const d of [b2, b]) {
+    assert.equal(await waitFor(async () => (await titleOf(d, id)) === 'text'), true)
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    assert.equal(await titleOf(d, id), 'text')
+  }
+  assert.equal(await titleOf(a, id), 'text')
+})

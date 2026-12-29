@@ -10,7 +10,7 @@ import { getSchema, generateHTML } from '@tiptap/core'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
 import { prosemirrorToYDoc, yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { call } from './ipc.js'
-import { toMarkdown, taskify, fileName } from './markdown.js'
+import { toMarkdown, readHtml, fileName } from './markdown.js'
 import { baseExtensions, toB64, fromB64 } from './Editor.jsx'
 import { pictureBytes, storePicture, decode } from './pictures.js'
 import { toDocx, toOdt } from './office.js'
@@ -37,7 +37,7 @@ const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'im
 const pictureName = (attrs) => 'attachments/' + String(attrs.hash).slice(0, 16) + '.' + (EXT[attrs.mime] || 'jpg')
 
 export async function exportAll () {
-  const notes = await call('note:list')
+  const notes = (await call('note:list')).filter((n) => !n.broken)
   const files = {}
   // Each folder's path in the zip ('' for none, else ending in /), two of the
   // same name in one place told apart as notes are.
@@ -210,9 +210,7 @@ export function noteState (text, name, ids) {
   const title = fileTitle(name)
   let md = title && firstLine(text) !== title ? '# ' + title + '\n\n' + text : text
   if (ids) md = md.replace(/\[\[([^\]|\n]+)(\|[^\]\n]*)?\]\]/g, (m, t) => ids.has(t.trim()) ? '<span data-note-link="' + ids.get(t.trim()) + '"></span>' : m)
-  const dom = document.createElement('div')
-  dom.innerHTML = marked.parse(md, { gfm: true, async: false })
-  const pm = PMDOMParser.fromSchema(getSchema(baseExtensions())).parse(taskify(dom))
+  const pm = PMDOMParser.fromSchema(getSchema(baseExtensions())).parse(readHtml(marked.parse(md, { gfm: true, async: false })))
   return Y.encodeStateAsUpdate(prosemirrorToYDoc(pm, 'body'))
 }
 

@@ -142,6 +142,10 @@ export function taskify (root) {
   return root
 }
 
+// HTML made from Markdown, in the editor's form, as a document that is only
+// read: nothing in it runs or loads.
+export const readHtml = (html) => taskify(new DOMParser().parseFromString(html, 'text/html').body)
+
 // A file name from a title: no characters that a phone, Windows or a Mac
 // refuses, not too long, and unique in the zip.
 export function fileName (title, taken) {

@@ -607,3 +607,29 @@ test('folders: an import part makes its folders and notes at once', async (t) =>
   assert.deepEqual((await call('note:list')).map((n) => [n.title, n.folder]).sort(), [['One', sub], ['Two', null]])
   await assert.rejects(call('note:import', { notes: [{ id: 'x', data: '' }] }), /bad id/)
 })
+
+test('a note that cannot be read is listed as such, and the others still open', async (t) => {
+  const { call } = await setup(t)
+  const { id: good } = await call('note:create')
+  const nested = (n) => {
+    const doc = new Y.Doc()
+    doc.transact(() => {
+      let at = doc.getXmlFragment('body')
+      for (let i = 0; i < n; i++) { const el = new Y.XmlElement('blockquote'); at.insert(0, [el]); at = el }
+      at.insert(0, [new Y.XmlText('inside')])
+    })
+    return Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64')
+  }
+  await call('note:update', { id: good, data: nested(100) })
+  const { id: bad } = await call('note:create')
+  await call('note:update', { id: bad, data: nested(20000) })
+  const list = await call('note:list')
+  assert.equal(list.length, 2)
+  assert.equal(list.find((n) => n.id === good).title, 'inside')
+  assert.equal(list.find((n) => n.id === bad).broken, true)
+  await assert.rejects(call('note:open', { id: bad }), /cannot be shown/)
+  assert.equal((await call('note:titles')).length, 2)
+  await call('note:backlinks', { id: good })
+  await call('note:purge', { id: bad })
+  assert.equal((await call('note:list')).length, 1)
+})

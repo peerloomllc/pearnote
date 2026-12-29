@@ -3,6 +3,14 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-29 - A link asks first, and an invite only adds a note
+
+Tier: T2 for the invites, T1 for the rest. No new op, row or message.
+Context: joining a note or linking a device is a choice to make each time, and the page needs only part of what the worklet offers.
+Choice: an invite or device link asks in a pop-up before anything is sent. An invite for a note already here, in any vault, is refused unless the same person shared that note with you before (`onJoined` in `src/share.js`). The page has a content policy, web links open in the browser, and the page can only call the methods in `ALLOWED` (`app/index.tsx`, `desktop/main.js`). The shell shows the 12 words itself.
+Alternatives: taking device links only while Link another is open - scanning with the phone's own camera would stop working.
+Consequence: a new worklet method needs a prefix that is in `ALLOWED`. A device set up after you were removed from a note cannot open a new invite to it until you leave the old copy.
+
 ## 2026-12-28 - A folder is a tag with a `folder:` colour
 
 Tier: T2. No new op or row (`proposals/2026-12-28-folders.md`).

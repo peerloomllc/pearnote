@@ -20,6 +20,8 @@ module.exports = async function files (t) {
   await waitFor('import notice', notice('1 note imported.'))
   await waitFor('imported note listed', "[...document.querySelectorAll('.pane-list .card-title')].some((t) => t.textContent === 'Imported')")
   step('import')
+  if (!await js("(() => { const s = document.createElement('script'); s.textContent = 'window.__added = 1'; document.head.append(s); return window.__added === undefined })()")) throw new Error('a script that is not the app ran')
+  step('only the app runs')
 
   await openNote('Imported')
   await js("(() => { const ed = document.querySelector('.pane-main .ProseMirror'); ed.focus(); const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r) })()")

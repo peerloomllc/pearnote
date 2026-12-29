@@ -5,6 +5,7 @@
 // browser preview.
 
 import { build } from 'esbuild'
+import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 // app.json is the release version of record (it drives the store builds); the
@@ -31,10 +32,14 @@ mkdirSync('dist', { recursive: true })
 writeFileSync('dist/ui-meta.json', JSON.stringify(result.metafile))
 
 const js = readFileSync('assets/app-ui.bundle', 'utf8').replace(/<\/script>/g, '<\\/script>')
+// Only this script runs, and the page loads nothing from the internet (the
+// phone's page has the same policy, app/index.tsx).
+const hash = createHash('sha256').update(js).digest('base64')
 const html = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#f7f6f1">
   <title>PearNote</title>

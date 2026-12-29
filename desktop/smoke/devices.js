@@ -1,13 +1,13 @@
 // Smoke test part "devices": Your devices says only this computer has the
-// notes, Link another shows a code, and the recovery phrase is kept by the
-// shell and shown. Until it is shown, a dot on Menu reminds you to write it
-// down.
+// notes, Link another shows a code, linking asks first, and the recovery
+// phrase is kept and shown by the shell, not the page. Until it is shown, a
+// dot on Menu reminds you to write it down.
 
 const fs = require('node:fs')
 const path = require('node:path')
 
 module.exports = async function devices (t) {
-  const { js, step, waitFor, click, dataDir, newNote } = t
+  const { js, step, waitFor, click, type, boxes, dataDir, newNote } = t
   const dot = "!!document.querySelector('[aria-label=\"Menu\"] .nudge-dot')"
 
   await newNote('Keep\nthis one')
@@ -25,14 +25,30 @@ module.exports = async function devices (t) {
   await waitFor('sheet closed', "!document.querySelector('.sheet')")
   step('link code')
 
+  await click('Link this one')
+  await js("document.querySelector('.sheet textarea').focus()")
+  await type('hello')
+  await click('Link')
+  await waitFor('the question', "document.querySelector('.scrim.center .sheet')?.textContent.includes('Link this computer to another device?')")
+  await click('Cancel')
+  await waitFor('nothing was linked', "!!document.querySelector('.sheet textarea') && !document.querySelector('.sheet .error')")
+  await js("document.querySelector('.sheet textarea').focus()")
+  await type('hello')
+  await click('Link')
+  await waitFor('the question again', "!!document.querySelector('.scrim.center')")
+  await js("[...document.querySelectorAll('.scrim.center button')].find((b) => b.textContent === 'Link').click()")
+  await waitFor('bad link refused', "document.querySelector('.sheet .error')?.textContent.includes('not a PearNote link')")
+  await click('Cancel')
+  step('linking asks first')
+
   // The worklet hands the phrase to the shell, which keeps it (main.js storePhrase).
   if (!fs.existsSync(path.join(dataDir, 'electron', 'phrase'))) throw new Error('recovery phrase not stored')
   await click('Recovery phrase')
   await click('Show the words')
-  await waitFor('12 words', "document.querySelectorAll('.sheet ol li').length === 12")
-  const words = await js("[...document.querySelectorAll('.sheet ol li')].every((li) => /^[a-z]+$/.test(li.textContent))")
-  if (!words) throw new Error('the phrase is not 12 words')
-  await click('Close')
+  for (let i = 0; i < 100 && !boxes.length; i++) await t.sleep(100)
+  if (!/^(\d+\. [a-z]+(\n|$)){12}$/.test(boxes[0]?.detail || '')) throw new Error('the phrase is not 12 words')
+  const answer = await js("new Promise((resolve) => { const was = window.__pearResponse; window.__pearResponse = (m) => { if (m.id !== -1) return was(m); window.__pearResponse = was; resolve(m) }; window.ReactNativeWebView.postMessage(JSON.stringify({ id: -1, method: 'device:phrase' })) })")
+  if (answer.result || answer.error !== 'not available') throw new Error('the page got an answer: ' + answer.error)
   await waitFor('reminder gone', "!document.querySelector('.sheet') && !document.querySelector('.nudge-dot')")
   await click('Back')
   await click('Back')

@@ -205,6 +205,10 @@ const SLOW = new Set(['init', 'notebook:status', 'device:startPairing', 'device:
 // PAIR_WINDOW_MS), as in PearCare.
 const timeoutFor = (method) => method === 'seeder:pair' ? 330000 : method === 'device:restore' ? 240000 : SLOW.has(method) ? 120000 : 20000
 
+// What the page may ask the worklet for. The recovery phrase is not in it: the
+// shell shows the words itself (shell:phrase). app/index.tsx has the same list.
+const ALLOWED = /^((note|notebook|vault|folder|tag|word|picture|profile|relay|seeder|restore):[A-Za-z]+|device:(list|remove|restore|setNickname|startPairing|cancelPairing|consumePairLink))$/
+
 const safeName = (name) => String(name || 'PearNote').replace(/[\\/:*?"<>|]/g, ' ')
 const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }
 
@@ -264,6 +268,11 @@ async function shellCall (method, args) {
     case 'shell:openUrl':
       if (/^(https:\/\/|mailto:|lightning:)/i.test(String(args?.url))) shell.openExternal(String(args.url))
       return { ok: true }
+    case 'shell:phrase': {
+      const { words } = await worklet.call('device:phrase', {}, { timeoutMs: timeoutFor('device:phrase') })
+      dialog.showMessageBox(win, { title: 'PearNote', message: 'Your 12 words', detail: words.map((w, i) => (i + 1) + '. ' + w).join('\n'), buttons: ['Close'] })
+      return { ok: true }
+    }
     case 'shell:camera:allow': return { granted: true }
     case 'shell:canBack': canBack = !!args?.can; return { ok: true }
     case 'shell:theme': return { ok: true }
@@ -346,6 +355,7 @@ ipcMain.on('pear:message', async (e, text) => {
   const { id, method, args } = msg || {}
   try {
     if (String(method).startsWith('shell:')) return reply(id, await shellCall(method, args))
+    if (!ALLOWED.test(String(method))) throw new Error('not available')
     if (!worklet) throw new Error('the engine is not running yet')
     reply(id, await worklet.call(method, args || {}, { timeoutMs: timeoutFor(method) }))
   } catch (err) {

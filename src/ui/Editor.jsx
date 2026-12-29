@@ -15,7 +15,7 @@ import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
 import { ArrowCounterClockwise, ArrowClockwise, BracketsSquare, CheckSquare, Image, ListBullets, ListNumbers, TextHTwo, TextB, TextItalic, Code, Quotes, Highlighter, CodeBlock, Minus, Eye, EyeSlash, CaretUp, CaretDown, X } from '@phosphor-icons/react'
 import { useHidden, setHidden } from './hidden.js'
 import { call, on } from './ipc.js'
-import { markdownToHtml, taskify } from './markdown.js'
+import { markdownToHtml, readHtml } from './markdown.js'
 import { NoteLink, setTitles } from './noteLink.js'
 import { Picture, isPicture, storePicture } from './pictures.js'
 import { Sheet } from './Devices.jsx'
@@ -98,9 +98,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
       clipboardTextParser: (text, $context, plain, view) => {
         const html = plain ? null : markdownToHtml(text)
         if (!html) return null
-        const dom = document.createElement('div')
-        dom.innerHTML = html
-        return PMDOMParser.fromSchema(view.state.schema).parseSlice(taskify(dom), { context: $context })
+        return PMDOMParser.fromSchema(view.state.schema).parseSlice(readHtml(html), { context: $context })
       },
       // A pasted picture (a screenshot) is stored and added.
       handlePaste: (view, event) => {

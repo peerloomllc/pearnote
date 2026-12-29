@@ -58,16 +58,34 @@ async function sharedRow (view, id) {
   return (await view.get('shared/' + id))?.value || null
 }
 
+// The person who shared the note in this note base, or null when it is not
+// open here.
+async function ownerOf (ctx, baseId) {
+  const base = ctx.bases.get(baseId)
+  return base ? (await base.view.get('note'))?.value?.owner || null : null
+}
+
 // The joiner is in: the note goes into its notebook like any other, filed
-// in the vault open here (proposals/2026-12-16-vaults.md).
+// in the vault open here (proposals/2026-12-16-vaults.md). An invite only
+// adds a note: one for a note already here is refused, unless the same
+// person shared it with you before. Returns why it was refused, or null.
 async function onJoined (ctx, baseId, welcome) {
   const notes = notesOwn()
   const { base } = await notes.notebook(ctx)
   const id = welcome.noteId
+  const note = (await ctx.bases.get(baseId).view.get('note'))?.value
+  if (!note || note.noteId !== id) return 'This invite does not check out, so it was not opened.'
+  const row = await sharedRow(base.view, id)
+  // Already here from another of your devices.
+  if (row && row.baseId === baseId) return null
+  if (await notes.hasNote(ctx, id)) {
+    if (!row || row.role === 'owner' || await ownerOf(ctx, row.baseId) !== note.owner) return 'This invite is for a note you already have, so it was not opened.'
+  }
   if (!(await base.view.get(wire.noteKey(id)))) await notes.append(ctx, { type: 'note', note: id, created: Date.now() })
   await notes.append(ctx, { type: 'shared', note: id, baseId, topicKey: welcome.groupKey, bootstrap: welcome.bootstrap, encryptionKey: welcome.encryptionKey, role: welcome.role })
   const sp = await notes.space(ctx)
   if (sp.vault !== 'main') await fileIn(ctx, sp, id, Date.now())
+  return null
 }
 
 // A shared note filed in a vault other than Notes: a row there for its pin,

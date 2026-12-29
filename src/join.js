@@ -35,7 +35,7 @@ const hex = (buf) => b4a.toString(buf, 'hex')
 // ctx: the worklet's method context (bases, localDb, swarm, append,
 // joinGroup). identity(): the person's identity key pair (device-link).
 // onJoined(baseId, welcome): the joiner got in (share.js writes the notebook
-// rows).
+// rows, or answers why the note was not taken).
 function createJoinService ({ ctx, identity, onJoined = async () => {}, log = () => {}, now = () => Date.now() }) {
   const muxes = new Set()
   const joins = new Map() // baseId -> { link, welcome, channels, timer, done }
@@ -346,8 +346,14 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     clearTimeout(j.lookup)
     for (const ch of j.channels) { try { ch.close() } catch {} }
     joins.delete(baseId)
-    await onJoined(baseId, { ...j.welcome, groupKey: j.link.groupKey })
+    const refused = await onJoined(baseId, { ...j.welcome, groupKey: j.link.groupKey })
     await ctx.localDb.del('joins:pending:' + baseId)
+    if (refused) {
+      await ctx.localDb.del('groups:joined:' + baseId).catch(() => {})
+      try { await ctx.destroyGroup(baseId) } catch {}
+      ctx.emit('join:progress', { baseId, stage: 'refused', reason: refused })
+      return
+    }
     ctx.emit('note:joined', { baseId, id: j.welcome.noteId })
   }
 

@@ -10,6 +10,7 @@ import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash, PencilSimple } 
 import { call, on } from './ipc.js'
 import { phraseShown, markPhraseShown } from './phraseNudge.js'
 import { useBackClose } from './backStack.js'
+import { isDesktop } from './Desktop.jsx'
 
 export function QrImage ({ text, size = 220 }) {
   const [url, setUrl] = useState(null)
@@ -83,10 +84,10 @@ export function Scanner ({ onClose, onDecode }) {
   )
 }
 
-export function Sheet ({ title, onClose, children }) {
+export function Sheet ({ title, onClose, children, center = false }) {
   useBackClose(onClose)
   return (
-    <div className='scrim' onClick={onClose}>
+    <div className={'scrim' + (center ? ' center' : '')} onClick={onClose}>
       <div className='sheet' role='dialog' aria-label={title} onClick={(e) => e.stopPropagation()}>
         {title && <h2>{title}</h2>}
         {children}
@@ -95,6 +96,19 @@ export function Sheet ({ title, onClose, children }) {
   )
 }
 
+// Asks before a link does anything. Cancel, Back and a tap outside all leave
+// things as they were.
+export function Ask ({ title, text, yes, onYes, onClose }) {
+  return (
+    <Sheet title={title} center onClose={onClose}>
+      <p style={{ textAlign: 'center', margin: '0 0 12px' }}>{text}</p>
+      <div className='btn-pair'>
+        <button className='btn secondary' onClick={onClose}>Cancel</button>
+        <button className='btn' data-haptic='success' onClick={onYes}>{yes}</button>
+      </div>
+    </Sheet>
+  )
+}
 
 // The device with the notes shows this. Closes by itself once another device
 // links (`count` is the number of other devices).
@@ -119,15 +133,16 @@ function ShowCode ({ onClose, count }) {
   )
 }
 
-// The new device reads the code (or a pasted link) and links.
+// The new device reads the code (or a pasted link), asks and links.
 export function LinkThis ({ onClose, onLinked }) {
   const [scan, setScan] = useState(false)
+  const [asking, setAsking] = useState(null) // the link read
   const [words, setWords] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const link = async (url) => {
-    setScan(false)
+    setAsking(null)
     setBusy(true)
     setError(null)
     try { await call('device:consumePairLink', { url }); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
@@ -137,7 +152,8 @@ export function LinkThis ({ onClose, onLinked }) {
     setError(null)
     try { await call('device:restore', { words }); markPhraseShown(); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
-  if (scan) return <Scanner onClose={() => setScan(false)} onDecode={link} />
+  if (scan) return <Scanner onClose={() => setScan(false)} onDecode={(url) => { setScan(false); setAsking(url) }} />
+  if (asking) return <Ask title={'Link this ' + (isDesktop() ? 'computer' : 'phone') + ' to another device?'} text='Only continue if you made this link yourself on your own device. The two will then share everything in PearNote.' yes='Link' onYes={() => link(asking)} onClose={() => setAsking(null)} />
   if (words !== null) {
     return (
       <Sheet title='Use your 12 words' onClose={busy ? () => {} : onClose}>
@@ -168,7 +184,7 @@ export function LinkThis ({ onClose, onLinked }) {
             <textarea className='search' value={text} onChange={(e) => setText(e.target.value)} placeholder='Or paste the link here' rows={3} style={{ width: '100%', marginTop: 12, resize: 'none', boxSizing: 'border-box' }} />
             <div className='btn-pair'>
               <button className='btn secondary' onClick={onClose}>Cancel</button>
-              <button className='btn' data-haptic='success' disabled={!text.trim()} onClick={() => link(text.trim())}>Link</button>
+              <button className='btn' data-haptic='success' disabled={!text.trim()} onClick={() => setAsking(text.trim())}>Link</button>
             </div>
             <button className='menu-item' style={{ marginTop: 12, justifyContent: 'center' }} onClick={() => { setError(null); setWords('') }}><Key size={22} /> Use my 12 words instead</button>
           </>
@@ -199,24 +215,18 @@ function RemoveDevice ({ device, onClose, onRemoved }) {
   )
 }
 
+// The shell shows the words in a window of its own; the page never gets them.
 function Phrase ({ onClose }) {
-  const [words, setWords] = useState(null)
   const [error, setError] = useState(null)
-  const show = () => call('device:phrase').then((r) => { setWords(r.words); markPhraseShown() }).catch((e) => setError(e.message))
+  const show = () => call('shell:phrase').then(() => { markPhraseShown(); onClose() }).catch((e) => setError(e.message))
   return (
     <Sheet title='Recovery phrase' onClose={onClose}>
       <p className='muted tight'>These 12 words are who you are in PearNote. Write them down and keep them somewhere safe. Anyone with them can read your notes.</p>
       <p className='muted tight'>If you lose this device, the words get your notes back from another linked device, which has to allow it, or from your seeder if you added one. Export your notes to keep your own copy too.</p>
-      {words
-        ? (
-          <ol style={{ columns: 2, margin: '8px 0 0', padding: '0 0 0 28px', fontSize: 18, lineHeight: 1.8 }}>
-            {words.map((w, i) => <li key={i}>{w}</li>)}
-          </ol>
-          )
-        : error ? <p className='muted tight error'>{error}</p> : null}
+      {error && <p className='muted tight error'>{error}</p>}
       <div className='btn-pair'>
         <button className='btn secondary' onClick={onClose}>Close</button>
-        {!words && <button className='btn' onClick={show}>Show the words</button>}
+        <button className='btn' onClick={show}>Show the words</button>
       </div>
     </Sheet>
   )

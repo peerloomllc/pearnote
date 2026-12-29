@@ -28,7 +28,15 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
 - `src/notes.js` - note methods on the notebook base (one per person); each
   note is a Yjs document stored as `y/` rows. Rules in `src/notebookWire.js`.
 - `src/devices.js` - own devices and the recovery phrase (device-link). The
-  phrase lives in the OS keystore, owned by the shell.
+  phrase lives in the OS keystore, owned by the shell, which also shows it
+  (`shell:phrase`: `src/PhraseWindow.tsx` on phones, a message box on
+  computers); the page never gets it.
+- The page (`app/index.tsx`, `scripts/build-ui.mjs`, `desktop/main.js`): a
+  content policy lets only the app's own script run and loads nothing from
+  the internet, web links open in the browser, and `ALLOWED` in both shells
+  lists what the page may ask the worklet for. A new worklet method needs a
+  prefix in it. HTML from outside goes through `readHtml`
+  (`src/ui/markdown.js`), never `innerHTML`.
 - `src/restore.js`, `src/restoring.js` - restoring with the 12 words from
   another own device, or from a seeder's keyring (`src/keyring.js`,
   `src/keyringRecord.js`).
@@ -119,7 +127,9 @@ Invites are single-use links for 24 hours, Can edit or Can view; the other
 person pastes or scans one in Open a shared note, and `src/join.js` runs the
 `pearnote/join/1` handshake that hands over the key. Your other devices add
 themselves to the note base when they next come online; until then their
-edits wait in the notebook and are copied over. In the Share sheet the owner
+edits wait in the notebook and are copied over. A tapped invite asks before it
+joins (`Ask` in `src/ui/Devices.jsx`; so does every device link), and one for
+a note you already have is refused (`onJoined`). In the Share sheet the owner
 taps a person to make them Can view or Can edit, or to remove them, and can
 Stop sharing; anyone else can Leave this note (amendment "people on a shared
 note, as built"). Removing someone or stopping moves the note to new keys the
@@ -164,9 +174,10 @@ real UI in Electron with an offscreen window and real key events, in eight
 parts, each its own launch with a throwaway data folder: `notes` (the list
 beside the note, search, pins, tags, trash, Today's note, New from template, Version history, Focus mode, the list's right-click menu and picking several), `links` (`[[`, the link button and Linked from, hiding and showing with the eye buttons, Mentioned in, Outline, Ctrl+O and Ctrl+N, Ctrl+F and Ctrl+H),
 `files` (import, a picture, Share as Markdown, export, with the file dialogs
-answered by `desktop/smoke/common.js`), `devices` (Link another's code, the
-recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`
-(sharing a note, both invite links, People, a bad link refused), `first`
+answered by `desktop/smoke/common.js`), `devices` (Link another's code,
+linking asks first, the recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`
+(sharing a note, both invite links, People, a bad link refused, a tapped
+link asks first), `first`
 (the first-run welcome, tour and name, and the tour again from About) and
 `vaults` (a new vault, its own notes, name and theme, switching back, Move to vault, a `Vault:` link, deleting and restoring a vault). The
 other parts start past first run. `--part
