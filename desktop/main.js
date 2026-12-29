@@ -84,6 +84,7 @@ function sendLink (url) {
 // keepOnline).
 const loginItem = createLoginItem({ app, autostartDir: SMOKE ? path.join(dataDir, 'autostart') : null, fake: SMOKE })
 const settingsFile = path.join(dataDir, 'desktop-settings.json')
+const unsavedFile = path.join(dataDir, 'unsaved.json')
 const DEFAULTS = { keepOnline: false, startAtLogin: false }
 function readSettings () {
   try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) } } catch { return { ...DEFAULTS } }
@@ -274,6 +275,24 @@ async function shellCall (method, args) {
       return { ok: true }
     }
     case 'shell:camera:allow': return { granted: true }
+    // Typing the worklet could not save (src/ui/unsaved.js). Written beside the
+    // old file first, so a full disk does not leave half of one.
+    case 'shell:unsaved': { try { return { text: fs.readFileSync(unsavedFile, 'utf8') } } catch { return { text: '' } } }
+    case 'shell:keepUnsaved':
+      if (args?.text) {
+        fs.writeFileSync(unsavedFile + '.new', String(args.text), { flush: true })
+        fs.renameSync(unsavedFile + '.new', unsavedFile)
+      } else {
+        fs.rmSync(unsavedFile, { force: true })
+        fs.rmSync(unsavedFile + '.new', { force: true })
+      }
+      return { ok: true }
+    // The notes' store is shut (src/ui/unsaved.js): a new worklet opens it.
+    case 'shell:restart':
+      await worklet.stop().catch(() => {})
+      await startWorklet()
+      emitEvent('group:updated', {})
+      return { ok: true }
     case 'shell:canBack': canBack = !!args?.can; return { ok: true }
     case 'shell:theme': return { ok: true }
     case 'shell:spellingMenu': spellingMenu({ word: String(args?.word), suggestions: (args?.suggestions || []).map(String) }); return { ok: true }
@@ -420,9 +439,13 @@ function createWindow () {
   win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward' && canBack) emitEvent('back') })
   win.loadFile(paths.ui)
   if (SMOKE) require('./smoke-run').run({ app, win, worklet: () => worklet, dataDir, getTray: () => tray })
-  // With the tray on, closing the window hides it and syncing goes on.
+  // With the tray on, closing the window hides it and syncing goes on. Else
+  // it stays until the typing in it is saved (before-quit).
   win.on('close', (e) => {
-    if (!quitting && settings.keepOnline) { e.preventDefault(); win.hide() }
+    if (quitting) return
+    e.preventDefault()
+    if (settings.keepOnline) win.hide()
+    else app.quit()
   })
   win.on('closed', () => { win = null })
 }
@@ -486,11 +509,38 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => { if (!MOVING) app.quit() })
 
+let leaving = false
 app.on('before-quit', async (e) => {
   if (quitting || MOVING) return
-  quitting = true
-  if (!worklet) return
+  if (!worklet) { quitting = true; return }
   e.preventDefault()
-  await worklet.stop().catch(() => {})
-  app.quit()
+  if (leaving) return
+  leaving = true
+  if (await typingSafe() || await quitAnyway()) {
+    quitting = true
+    await worklet.stop().catch(() => {})
+    app.quit()
+  }
+  leaving = false
 })
+
+// The page saves what was typed, or keeps it for the next start.
+async function typingSafe () {
+  if (!win || win.isDestroyed() || win.webContents.isCrashed()) return true
+  const asked = win.webContents.executeJavaScript('window.__pearLeave ? window.__pearLeave() : true').catch(() => true)
+  return await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, 10000))]) === true
+}
+
+async function quitAnyway () {
+  showWindow()
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'PearNote',
+    message: 'Your last changes are not saved',
+    detail: 'PearNote could not save what you typed last. It is lost if you quit now. The disk may be full.',
+    buttons: ['Keep PearNote open', 'Quit anyway'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  return response === 1
+}

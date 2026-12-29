@@ -14,6 +14,7 @@ const sodium = require('sodium-universal')
 const { defaultEncodeInvite } = require('@peerloom/core/engine')
 const wire = require('./notebookWire')
 const pictures = require('./pictures')
+const { yParts } = require('./yParts')
 
 const REMOVED = 'local:removed'
 
@@ -83,7 +84,7 @@ async function copyInto (ctx, fromView, groupId, fromId) {
     const { doc, at } = await docOf(fromView, note)
     // A shared note's pictures stay under its note base.
     if (fromId && !(await fromView.get('shared/' + note))) await pictures.rehome(ctx, fromId, groupId, doc)
-    await ctx.append(groupId, op({ type: 'y', note, data: b4a.toString(Y.encodeStateAsUpdate(doc), 'base64'), ...(at ? { at } : {}) }))
+    for (const data of yParts(doc)) await ctx.append(groupId, op({ type: 'y', note, data, ...(at ? { at } : {}) }))
     const pin = (await fromView.get('pin/' + note))?.value
     if (pin && pin.on) await ctx.append(groupId, op({ type: 'pin', note, on: true }))
     const trash = (await fromView.get('trash/' + note))?.value
@@ -144,7 +145,7 @@ async function carryOver (ctx, fromView, groupId, toView, fromId) {
     const diff = Y.encodeStateAsUpdate(oldDoc, Y.encodeStateVector(newDoc))
     const empty = Y.encodeStateAsUpdate(new Y.Doc())
     if (!b4a.equals(diff, empty) && diff.length > 2) {
-      await ctx.append(groupId, op({ type: 'y', note, data: b4a.toString(diff, 'base64'), ...(at ? { at } : {}) }))
+      for (const data of yParts(oldDoc, Y.encodeStateVector(newDoc))) await ctx.append(groupId, op({ type: 'y', note, data, ...(at ? { at } : {}) }))
     }
     await copyShared(ctx, fromView, groupId, note, toView)
   }

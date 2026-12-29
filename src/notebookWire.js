@@ -227,6 +227,7 @@ async function applyNotebookOp (op, ctx) {
 module.exports = {
   WIRE_VERSION,
   LOOKS,
+  MAX_Y,
   notebookDecision,
   applyNotebookOp,
   isId,

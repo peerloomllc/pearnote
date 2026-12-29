@@ -24,6 +24,8 @@ import AboutScreen from './About.jsx'
 import FirstRun, { firstRunDone } from './Onboarding.jsx'
 import WhatsNew, { readWhatsNew } from './WhatsNew.jsx'
 import { Avatar, makeAvatar } from './Avatar.jsx'
+import { flush, forget, useUnsaved } from './unsaved.js'
+import { tryTo, FailedPopup } from './Failed.jsx'
 import { ROUTE } from './screenshot.js'
 
 const when = (ms) => {
@@ -116,17 +118,20 @@ function NoteCard ({ note, tags, folder, onOpen, current, picked, onMenu }) {
 function TagPicker ({ note, tags, reloadTags, onClose }) {
   const [name, setName] = useState('')
   const [on, setOn] = useState(new Set(note.tags))
-  const toggle = async (id) => {
+  const toggle = (id) => tryTo(async () => {
     const next = !on.has(id)
     await call('note:tag', { id: note.id, tag: id, on: next })
     const s = new Set(on); next ? s.add(id) : s.delete(id); setOn(s)
-  }
-  const add = async () => {
+  })
+  const add = () => {
     if (!name.trim()) return
     const colours = Object.keys(TAG_COLOURS)
-    const { id } = await call('tag:create', { name: name.trim(), colour: colours[(tags.length + 1) % colours.length] })
-    await call('note:tag', { id: note.id, tag: id, on: true })
-    setOn(new Set([...on, id])); setName(''); reloadTags()
+    let id // made once, also when tagging the note has to be tried again
+    tryTo(async () => {
+      id = id || (await call('tag:create', { name: name.trim(), colour: colours[(tags.length + 1) % colours.length] })).id
+      await call('note:tag', { id: note.id, tag: id, on: true })
+      setOn(new Set([...on, id])); setName(''); reloadTags()
+    })
   }
   return (
     <Sheet title='Tags' onClose={onClose}>
@@ -149,7 +154,7 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   const [editing, setEditing] = useState(null)
   const [name, setName] = useState('')
   const [deleting, setDeleting] = useState(null)
-  const save = async () => { if (name.trim()) await call('tag:rename', { id: editing, name: name.trim() }); setEditing(null); reloadTags() }
+  const save = () => tryTo(async () => { if (name.trim()) await call('tag:rename', { id: editing, name: name.trim() }); setEditing(null); reloadTags() })
   return (
     <Sheet title='Tags' onClose={onClose}>
       {!tags.length && <p className='empty' style={{ padding: 16 }}>No tags yet. Add one from a note's tag button.</p>}
@@ -159,7 +164,7 @@ function ManageTags ({ tags, reloadTags, onClose }) {
             <p className='muted' style={{ margin: '0 0 8px' }}>Delete the tag {t.name}? It comes off every note. The notes stay.</p>
             <div className='btn-pair'>
               <button className='btn secondary' onClick={() => setDeleting(null)}>Cancel</button>
-              <button className='btn danger' data-haptic='warn' onClick={async () => { await call('tag:delete', { id: t.id }); setDeleting(null); reloadTags() }}>Delete</button>
+              <button className='btn danger' data-haptic='warn' onClick={() => tryTo(async () => { await call('tag:delete', { id: t.id }); setDeleting(null); reloadTags() })}>Delete</button>
             </div>
           </div>
           )
@@ -275,8 +280,8 @@ function SettingsScreen ({ onBack, onDevices }) {
       if (!picked || picked.canceled) return
       setNotice('Importing...')
       const progress = (what, n, of) => setNotice(what + ' ' + n + ' of ' + of + '...')
-      const { notes: n, skipped } = await (folder ? importFolder(picked, progress) : importFiles(picked.files, progress))
-      setNotice((n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : 'No Markdown or text files found.') + (skipped ? ' ' + skipped + (skipped === 1 ? ' other file was' : ' other files were') + ' left out.' : ''))
+      const { notes: n, skipped, tooBig } = await (folder ? importFolder(picked, progress) : importFiles(picked.files, progress))
+      setNotice((n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : tooBig.length ? 'Nothing was imported.' : 'No Markdown or text files found.') + (tooBig.length ? ' Too big for a note: ' + tooBig.slice(0, 5).join(', ') + (tooBig.length > 5 ? ' and ' + (tooBig.length - 5) + ' more' : '') + '.' : '') + (skipped ? ' ' + skipped + (skipped === 1 ? ' other file was' : ' other files were') + ' left out.' : ''))
     } catch (e) { setNotice('Could not import. ' + e.message) }
   }
   return (
@@ -330,7 +335,7 @@ function SettingsScreen ({ onBack, onDevices }) {
           <p style={{ textAlign: 'center' }}>Its notes go to the trash on all your devices. You can restore the vault from there for 30 days.</p>
           <div className='btn-pair'>
             <button className='btn secondary' onClick={() => setSheet(null)}>Keep</button>
-            <button className='btn danger' data-haptic='warn' onClick={async () => { setSheet(null); await call('vault:delete', { vault: vault.id }).catch((e) => setNotice(e.message)); reloadVaults() }}>Delete</button>
+            <button className='btn danger' data-haptic='warn' onClick={() => { setSheet(null); tryTo(async () => { await call('vault:delete', { vault: vault.id }); reloadVaults() }) }}>Delete</button>
           </div>
         </Sheet>
       )}
@@ -473,7 +478,7 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
   const { vaults, current: vault, reload: reloadVaults } = useVaults()
   // A note from the old vault does not stay open beside the list.
   const switched = () => { setMenu(null); setTag(null); setQ(''); setFolder(null); reload(); reloadTags(); reloadFolders(); reloadVaults(); onSwitched?.() }
-  const openVault = async (id) => { await call('vault:open', { vault: id }).catch((e) => setNotice(e.message)); switched() }
+  const openVault = (id) => tryTo(async () => { await call('vault:open', { vault: id }); switched() })
   // Notes keeps the theme it had, so switching back to it brings that back.
   const newVault = async (name) => {
     const main = vaults.find((v) => v.id === 'main')
@@ -526,10 +531,11 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
   const act = async (fn, trash = false) => {
     const list = chosen.map((n) => n.id)
     clearPick()
-    if (list.includes(current)) { onGone(list, false); await new Promise((resolve) => setTimeout(resolve, 50)) }
-    try { for (const id of list) await fn(id) } catch (e) { setNotice(e.message) }
-    if (trash) onGone(list, true)
-    reload()
+    if (list.includes(current)) { onGone(list, false); await new Promise((resolve) => setTimeout(resolve, 50)); await flush(current) }
+    await tryTo(async () => {
+      try { for (const id of list) await fn(id) } finally { reload() }
+      if (trash) onGone(list, true)
+    })
   }
   const allPinned = chosen.length > 0 && chosen.every((n) => n.pinned)
   const here = vault ? vault.id : 'main'
@@ -560,11 +566,12 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
         )}
         {folder && !wholeVault && <FolderPath folders={folders} current={folder} vaultName={vault ? vault.name || 'Vault' : 'Notes'} onGo={goTo} />}
         <UpdateBar />
+        {!current && <UnsavedBar />}
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
         {trashed && (
           <div className='notice' style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span style={{ flex: 1, textAlign: 'left' }}>Moved to the trash.</span>
-            <button className='btn secondary' style={{ flex: 'none', minHeight: 40, padding: '0 16px' }} data-haptic='success' onClick={async () => { for (const id of [].concat(trashed)) await call('note:restore', { id }); onTrashedDone(); reload() }}><ArrowCounterClockwise size={18} /> Undo</button>
+            <button className='btn secondary' style={{ flex: 'none', minHeight: 40, padding: '0 16px' }} data-haptic='success' onClick={() => tryTo(async () => { for (const id of [].concat(trashed)) await call('note:restore', { id }); onTrashedDone(); reload() })}><ArrowCounterClockwise size={18} /> Undo</button>
           </div>
         )}
         {restored && <Restored onDone={() => { setRestored(false); reload() }} />}
@@ -620,7 +627,7 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
       {folderSheet?.kind === 'new' && <FolderNameSheet title={folder ? 'New folder in ' + folder.name : 'New folder'} action='Create' onClose={() => setFolderSheet(null)} onSave={async (name) => { await call('folder:create', { name, parent: folder ? folder.id : null }); foldersChanged() }} />}
       {folderSheet?.kind === 'rename' && <FolderNameSheet title='Rename folder' name={folderSheet.folder.name} action='Save' onClose={() => setFolderSheet(null)} onSave={async (name) => { await call('folder:set', { id: folderSheet.folder.id, name }); foldersChanged() }} />}
       {folderSheet?.kind === 'move' && <FolderPicker folders={folders} moving={folderSheet.folder.id} at={folderSheet.folder.parent} onClose={() => setFolderSheet(null)} onPick={async (parent) => { await call('folder:set', { id: folderSheet.folder.id, parent }); foldersChanged() }} />}
-      {folderSheet?.kind === 'delete' && <DeleteFolderSheet folder={folderSheet.folder} folders={folders} onClose={() => setFolderSheet(null)} onDelete={async () => { await call('folder:delete', { id: folderSheet.folder.id }).catch((e) => setNotice(e.message)); foldersChanged() }} />}
+      {folderSheet?.kind === 'delete' && <DeleteFolderSheet folder={folderSheet.folder} folders={folders} onClose={() => setFolderSheet(null)} onDelete={() => tryTo(async () => { await call('folder:delete', { id: folderSheet.folder.id }); foldersChanged() })} />}
       {folderSheet?.kind === 'notes' && <FolderPicker folders={folders} at={folderSheet.at} onClose={() => setFolderSheet(null)} onPick={async (to) => { await call('note:folder', { ids: folderSheet.ids, folder: to }); foldersChanged() }} />}
       {renaming && <RenameSheet note={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); reload() }} />}
       {menu === 'main' && <ListMenu nudge={nudge} onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen, folder?.id).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onFolder={() => { setMenu(null); setTag(null); setQ(''); setFolderSheet({ kind: 'new' }) }} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
@@ -792,23 +799,26 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   const back = () => { editorRef.current?.flush(); onBack() }
   // The owner can change your role while the note is open.
   const canEdit = meta ? meta.shared !== 'viewer' && meta.shared !== 'removed' && !meta.readOnly : editable
-  const share = async () => {
+  const share = () => {
     setSheet(null)
-    editorRef.current?.flush()
-    const r = await call('note:open', { id })
-    await call('shell:share', { text: markdownOf(r, titleOf), title: meta?.title || 'Note' }).catch(() => {})
+    tryTo(async () => {
+      await flush(id)
+      const r = await call('note:open', { id })
+      await call('shell:share', { text: markdownOf(r, titleOf), title: meta?.title || 'Note' }).catch(() => {})
+    })
   }
   return (
     <div className='app'>
       <div className='bar'>
         {onBack && <button className='icon-btn' aria-label='Back' onClick={back}><ArrowLeft size={24} /></button>}
         <h1 className='own-title'>{meta && meta.own ? meta.title : ''}</h1>
-        {meta && <button className={'icon-btn' + (meta.pinned ? ' on' : '')} aria-label={meta.pinned ? 'Unpin' : 'Pin'} aria-pressed={meta.pinned} onClick={() => call('note:pin', { id, on: !meta.pinned }).then(loadMeta)}><PushPin size={22} weight={meta.pinned ? 'fill' : 'regular'} /></button>}
+        {meta && <button className={'icon-btn' + (meta.pinned ? ' on' : '')} aria-label={meta.pinned ? 'Unpin' : 'Pin'} aria-pressed={meta.pinned} onClick={() => tryTo(() => call('note:pin', { id, on: !meta.pinned }).then(loadMeta))}><PushPin size={22} weight={meta.pinned ? 'fill' : 'regular'} /></button>}
         {meta && <button className='icon-btn' aria-label='Tags' onClick={() => setSheet('tags')}><Tag size={22} /></button>}
         {(backlinks.length > 0 || mentions.length > 0) && <button className={'icon-btn' + (linksOpen ? ' on' : '')} aria-label='Links to this note' aria-pressed={linksOpen} onClick={() => setHidden('linksOpen', !linksOpen)}><LinkSimple size={22} /></button>}
         <button className='icon-btn' aria-label='More' onClick={() => setSheet('more')}><DotsThreeVertical size={24} weight='bold' /></button>
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}
+      <UnsavedBar />
       {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
       {!canEdit && <p className='muted' style={{ margin: '0 16px', fontSize: 14 }}>{meta && meta.readOnly ? 'Restored from your seeder. You can read it here for now.' : meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
       {linksOpen && (backlinks.length > 0 || mentions.length > 0) && (
@@ -830,16 +840,13 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
         <Sheet title='Move to vault' onClose={() => setSheet(null)}>
           {!(meta && meta.shared) && <p className='muted tight' style={{ textAlign: 'center' }}>Its version history stays behind.</p>}
           {vaults.filter((v) => v.id !== vault).map((v) => (
-            <button key={v.id} className='menu-item' onClick={async () => {
-              editorRef.current?.flush()
-              try { await call('note:move', { id, vault: v.id }); onClose() } catch (e) { setSheet(null); setNotice(e.message) }
-            }}><FolderSimple size={22} /> {v.name || 'Vault'}</button>
+            <button key={v.id} className='menu-item' onClick={() => { setSheet(null); tryTo(async () => { await flush(id); await call('note:move', { id, vault: v.id }); onClose() }) }}><FolderSimple size={22} /> {v.name || 'Vault'}</button>
           ))}
         </Sheet>
       )}
       {sheet === 'export' && (
         <Sheet title='Export' onClose={() => setSheet(null)}>
-          {FORMATS.map(([format, label, Icon]) => <button key={format} className='menu-item' onClick={() => { setSheet(null); editorRef.current?.flush(); exportAs(id, format).then(setNotice) }}><Icon size={22} /> {label}</button>)}
+          {FORMATS.map(([format, label, Icon]) => <button key={format} className='menu-item' onClick={() => { setSheet(null); flush(id).then(() => exportAs(id, format)).then(setNotice) }}><Icon size={22} /> {label}</button>)}
         </Sheet>
       )}
       {sheet === 'more' && (
@@ -852,7 +859,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
           {canEdit && <button className='menu-item' onClick={() => setSheet('versions')}><ClockCounterClockwise size={22} /> Version history</button>}
           {meta && <button className='menu-item' onClick={() => setSheet('folder')}><FolderOpen size={22} /> Move to folder</button>}
           {vaults.length > 1 && <button className='menu-item' onClick={() => setSheet('move')}><FolderSimple size={22} /> Move to vault</button>}
-          <button className='menu-item danger' data-haptic='warn' onClick={async () => { editorRef.current?.flush(); await call('note:trash', { id }); onClose(id) }}><Trash size={22} /> Move to trash</button>
+          <button className='menu-item danger' data-haptic='warn' onClick={() => { setSheet(null); tryTo(async () => { await flush(id); await call('note:trash', { id }); onClose(id) }) }}><Trash size={22} /> Move to trash</button>
         </Sheet>
       )}
     </div>
@@ -897,23 +904,23 @@ function RenameSheet ({ note, onClose, onDone }) {
 function VersionsSheet ({ id, editorRef, onClose }) {
   const [list, setList] = useState(null)
   const [pick, setPick] = useState(null) // { at, json }
-  useEffect(() => { editorRef.current?.flush(); call('note:versions', { id }).then(setList).catch(() => setList([])) }, [id])
-  const look = async (at) => {
+  useEffect(() => { flush(id).then(() => call('note:versions', { id })).then(setList).catch(() => setList([])) }, [id])
+  const look = (at) => tryTo(async () => {
     const { state } = await call('note:version', { id, at })
     const doc = new Y.Doc()
     Y.applyUpdate(doc, fromB64(state))
     setPick({ at, state, json: yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body')) })
-  }
+  })
   // Pictures from before the note was shared or moved are stored again
   // under the base it lives in now, so everyone in it can open them.
-  const restore = async () => {
+  const restore = () => tryTo(async () => {
     const { state } = await call('picture:rehome', { note: id, state: pick.state })
     const doc = new Y.Doc()
     Y.applyUpdate(doc, fromB64(state))
     const ed = editorRef.current
     if (ed && ed.editor) { ed.editor.commands.setContent(yXmlFragmentToProsemirrorJSON(doc.getXmlFragment('body'))); ed.flush() }
     onClose()
-  }
+  })
   const label = (at) => new Date(at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   if (pick) {
     let html = ''
@@ -956,6 +963,37 @@ function OutlineSheet ({ editorRef, onClose }) {
   )
 }
 
+// While some typing is not saved (unsaved.js).
+function UnsavedBar () {
+  const { late, cannotKeep } = useUnsaved()
+  return late ? <div className='notice' role='status'>Not saved yet. {cannotKeep ? 'This device may be full. Make some room and keep PearNote open.' : 'Trying again...'}</div> : null
+}
+
+// Typing for a note that was deleted on another device, or that you may no
+// longer edit: it can become a note of its own.
+function LostNote ({ onSaved }) {
+  const { lost } = useUnsaved()
+  const [asked, setAsked] = useState(false)
+  if (!lost) return null
+  const save = () => tryTo(async () => {
+    const { state } = await call('picture:rehome', { note: null, state: toB64(lost.state()) })
+    const id = await newNoteWith(toB64(copyState(state)))
+    forget(lost.id)
+    setAsked(false)
+    onSaved(id)
+  })
+  return (
+    <Sheet title='Your last changes are not saved' center onClose={() => {}}>
+      <p style={{ textAlign: 'center', margin: '0 0 12px' }}>{asked ? 'Your last changes to this note will be gone for good.' : lost.error + '. You can save your text as a new note.'}</p>
+      <div className='btn-pair'>
+        {asked
+          ? <><button className='btn secondary' onClick={() => setAsked(false)}>Back</button><button className='btn danger' data-haptic='warn' onClick={() => { forget(lost.id); setAsked(false) }}>Discard</button></>
+          : <><button className='btn secondary' onClick={() => setAsked(true)}>Discard</button><button className='btn' data-haptic='success' onClick={save}>Save as a new note</button></>}
+      </div>
+    </Sheet>
+  )
+}
+
 function TrashScreen ({ onBack }) {
   const { notes, reload: reloadNotes } = useNotes({ trash: true, tag: null, q: '' })
   const [confirm, setConfirm] = useState(null)
@@ -979,7 +1017,7 @@ function TrashScreen ({ onBack }) {
             <div className='card-title'>{n.title || 'Untitled'}</div>
             {n.snippet && <div className='card-snippet'>{n.snippet}</div>}
             <div className='btn-pair'>
-              <button className='btn secondary' data-haptic='success' onClick={() => call('note:restore', { id: n.id }).then(reload)}><ArrowCounterClockwise size={18} /> Restore</button>
+              <button className='btn secondary' data-haptic='success' onClick={() => tryTo(() => call('note:restore', { id: n.id }).then(reload))}><ArrowCounterClockwise size={18} /> Restore</button>
               <button className='btn danger' data-haptic='warn' onClick={() => setConfirm(n)}><Trash size={18} /> Delete</button>
             </div>
           </div>
@@ -988,14 +1026,14 @@ function TrashScreen ({ onBack }) {
           <Fragment key={v.id}>
             <div className='section'>From {v.name}, a deleted vault</div>
             <div className='btn-pair' style={{ marginTop: 8, padding: '0 8px' }}>
-              <button className='btn secondary' data-haptic='success' onClick={() => call('vault:restore', { vault: v.id }).then(reload)}><ArrowCounterClockwise size={18} /> Restore {v.name}</button>
+              <button className='btn secondary' data-haptic='success' onClick={() => tryTo(() => call('vault:restore', { vault: v.id }).then(reload))}><ArrowCounterClockwise size={18} /> Restore {v.name}</button>
             </div>
             {v.notes.map((n) => (
               <div key={n.id} className='card'>
                 <div className='card-title'>{n.title || 'Untitled'}</div>
                 {n.snippet && <div className='card-snippet'>{n.snippet}</div>}
                 <div className='btn-pair'>
-                  <button className='btn secondary' data-haptic='success' onClick={async () => { await call('note:move', { id: n.id, vault: 'main' }); await call('note:restore', { id: n.id }); reload() }}><ArrowCounterClockwise size={18} /> Restore to Notes</button>
+                  <button className='btn secondary' data-haptic='success' onClick={() => tryTo(async () => { await call('note:move', { id: n.id, vault: 'main' }); await call('note:restore', { id: n.id }); reload() })}><ArrowCounterClockwise size={18} /> Restore to Notes</button>
                   <button className='btn danger' data-haptic='warn' onClick={() => setConfirm(n)}><Trash size={18} /> Delete</button>
                 </div>
               </div>
@@ -1008,7 +1046,7 @@ function TrashScreen ({ onBack }) {
           <p style={{ textAlign: 'center' }}>"{confirm.title || 'Untitled'}" will be gone from this device and your others.</p>
           <div className='btn-pair'>
             <button className='btn secondary' onClick={() => setConfirm(null)}>Keep</button>
-            <button className='btn danger' data-haptic='warn' onClick={async () => { await call('note:purge', { id: confirm.id }); setConfirm(null); reload() }}>Delete</button>
+            <button className='btn danger' data-haptic='warn' onClick={() => tryTo(async () => { await call('note:purge', { id: confirm.id }); setConfirm(null); reload() })}>Delete</button>
           </div>
         </Sheet>
       )}
@@ -1058,7 +1096,7 @@ export default function App () {
   const [folder, setFolder] = useState(null)
   const folderRef = useRef(null)
   folderRef.current = folder
-  const newNote = async () => { const { id } = await call('note:create', { folder: folderRef.current }); setScreen({ name: 'note', id }) }
+  const newNote = () => tryTo(async () => { const { id } = await call('note:create', { folder: folderRef.current }); setScreen({ name: 'note', id }) })
   // Another device with the recovery phrase asks for the notes (src/restore.js).
   const [asks, setAsks] = useState([])
   useEffect(() => on('restore:request', (d) => { if (d && d.id) setAsks((a) => [...a, d.id]) }), [])
@@ -1097,7 +1135,7 @@ export default function App () {
   useEffect(() => {
     const take = () => call('shell:siri:take').then(async (r) => {
       let id = null
-      for (const text of (r && r.texts) || []) id = await newNoteWith(toB64(noteState(String(text), '')))
+      for (const text of (r && r.texts) || []) id = await tryTo(() => newNoteWith(toB64(noteState(String(text), '')))) || id
       if (id) setScreen({ name: 'note', id })
     }).catch(() => {})
     take()
@@ -1135,6 +1173,8 @@ export default function App () {
           </div>
         </Sheet>
       )}
+      <LostNote onSaved={(id) => setScreen({ name: 'note', id })} />
+      <FailedPopup />
     </>
   )
 }

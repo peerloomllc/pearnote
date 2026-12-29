@@ -25,6 +25,7 @@ import { requestLocalNetworkPermission } from '../modules/local-network'
 
 // The worklet keeps everything under <documents>/pearnote (appId in src/bare.js).
 const APP_STORE_DIR = 'pearnote'
+const UNSAVED = FileSystem.documentDirectory! + APP_STORE_DIR + '/unsaved.json'
 
 // The recovery phrase lives in the OS keystore, as in PearCare: handed to the
 // worklet at boot, and written here when the worklet makes or receives one.
@@ -165,6 +166,16 @@ async function startWorkletOnce (): Promise<string | null> {
     console.warn('[pearnote] recovery phrase not provisioned: ' + (e?.message ?? String(e)))
   }
   return initRes?.error ? `dataDir=${dataDir}\n${String(initRes.error)}` : null
+}
+
+// Throw the worklet away and start a clean one (from PearCare).
+async function restartWorklet (): Promise<string | null> {
+  try { _worklet?.terminate() } catch {}
+  _worklet = null
+  _startPromise = null
+  for (const resolve of [..._pending.values()]) { try { resolve({ error: 'PearNote is starting again' }) } catch {} }
+  _pending.clear()
+  return startWorklet()
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as any)[c])
@@ -405,6 +416,30 @@ export default function Shell () {
         }
         case 'shell:siri:take':
           return reply(id, { texts: takeSiriNotes() })
+        // Typing the worklet could not save (src/ui/unsaved.js). Written beside
+        // the old file first, so a full phone does not leave half of one.
+        case 'shell:unsaved': {
+          const read = (uri: string) => FileSystem.readAsStringAsync(uri).catch(() => '')
+          return reply(id, { text: await read(UNSAVED) || await read(UNSAVED + '.new') })
+        }
+        case 'shell:keepUnsaved': {
+          if (args?.text) {
+            await FileSystem.writeAsStringAsync(UNSAVED + '.new', String(args.text))
+            await FileSystem.deleteAsync(UNSAVED, { idempotent: true })
+            await FileSystem.moveAsync({ from: UNSAVED + '.new', to: UNSAVED })
+          } else {
+            await FileSystem.deleteAsync(UNSAVED, { idempotent: true })
+            await FileSystem.deleteAsync(UNSAVED + '.new', { idempotent: true })
+          }
+          return reply(id, { ok: true })
+        }
+        // The notes' store is shut (src/ui/unsaved.js): a new worklet opens it.
+        case 'shell:restart': {
+          const err = await restartWorklet()
+          if (err) return replyError(id, err)
+          emitEvent('group:updated', {})
+          return reply(id, { ok: true })
+        }
         case 'shell:canBack':
           canBackRef.current = !!args?.can
           return reply(id, { ok: true })

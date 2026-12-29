@@ -97,6 +97,14 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   lists and removes them. Windows needs `desktop/spellcheck.js` for this.
 - Midnight (Settings, this device only, `data-midnight` in
   `src/ui/theme.js`): dark mode on pure black in every look.
+- Saving: `src/ui/unsaved.js` holds what was typed until `note:update` has
+  saved it, tries again and keeps it in `unsaved.json` meanwhile
+  (`shell:keepUnsaved`); `UnsavedBar` and `LostNote` in `src/ui/App.jsx` show
+  it. A button's work goes in `tryTo` (`src/ui/Failed.jsx`), which says what
+  failed in a pop-up with Try again. Anything over one `y` op's size goes
+  through `src/yParts.js`.
+- Typing that comes in for a note after it moved to another vault is added to
+  it there (`src/lateEdits.js`, from `note:list`).
 - `src/ui/Onboarding.jsx` - first run: welcome, a four-card tour and your
   name (with Skip), once per install (`pearnote:firstRun` in localStorage);
   the tour again from About.
@@ -178,7 +186,8 @@ answered by `desktop/smoke/common.js`), `devices` (Link another's code,
 linking asks first, the recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`
 (sharing a note, both invite links, People, a bad link refused, a tapped
 link asks first), `first`
-(the first-run welcome, tour and name, and the tour again from About) and
+(the first-run welcome, tour and name, and the tour again from About),
+`saving` (saves and buttons that fail, quitting meanwhile, what is too big) and
 `vaults` (a new vault, its own notes, name and theme, switching back, Move to vault, a `Vault:` link, deleting and restoring a vault). The
 other parts start past first run. `--part
 notes,links` runs some. It skips on Linux without a display.

@@ -3,6 +3,22 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-29 - Typing for a note that moved follows it
+
+Tier: T2. No new op, row or message.
+Context: moving a note to another vault copies it there and takes it out of the old one. Typing from a device that was offline comes in under the old vault, where the note no longer is.
+Choice: each device reads what is new in its vaults' logs, and adds typing of a note that left to that note where it is now, as an ordinary `y` op with the time it was typed (`src/lateEdits.js`). The first run reads everything, so typing from before this version comes back too. A note deleted for good stays deleted. One device with this version is enough for all of them.
+Alternatives: a row saying where a note went - versions up to 1.1.4 would skip it for good. Keeping the note in both vaults for a while - it would show twice on those versions.
+Consequence: two devices may add the same typing, which Yjs stores as one. How far each log was read is in localDb (`late:`).
+
+## 2026-12-29 - A save is done when the worklet says so
+
+Tier: T1. What is bigger than one `y` op holds is written as several (`src/yParts.js`), which every version reads.
+Context: the page counted a save as done once it was sent.
+Choice: the page keeps typing until the worklet has it, tries again, and meanwhile writes the notes to `unsaved.json` in PearNote's own folder, which the next start saves (`src/ui/unsaved.js`). Quitting on a computer waits for this. A full disk shuts the notes' store until the worklet starts again, so once there is room the shell starts a new one (`shell:restart`). A paste or imported file over 3 MB is refused, since such a note could not be shared or moved.
+Alternatives: localStorage for the unsaved text - on Android it is part of Google's backup.
+Consequence: `note:update` fails for a note that is not here, and the page then offers to save the text as a new note.
+
 ## 2026-12-29 - A link asks first, and an invite only adds a note
 
 Tier: T2 for the invites, T1 for the rest. No new op, row or message.
