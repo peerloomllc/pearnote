@@ -1,6 +1,9 @@
 // Smoke test part "share": share a note, make Can edit and Can view links
 // (QR and link shown), the People list, no shared mark or Stop sharing while
-// nobody else is in it, and Open a shared note refusing a link that is not one.
+// nobody else is in it, Open a shared note refusing a link that is not one, and
+// a link opened from outside asking first.
+
+const { app } = require('electron')
 
 module.exports = async function share (t) {
   const { js, step, waitFor, click, type, newNote } = t
@@ -36,5 +39,18 @@ module.exports = async function share (t) {
   await waitFor('bad link refused', "document.querySelector('.sheet').textContent.includes('not a PearNote invite link')")
   await click('Cancel')
   step('open a shared note')
+
+  const openLink = () => app.emit('second-instance', {}, ['pearnote://join#v=1'])
+  const question = "document.querySelector('.scrim.center .sheet')?.textContent.includes('Join this note?')"
+  openLink()
+  await waitFor('the question', question)
+  await click('Cancel')
+  await waitFor('nothing opened', "!document.querySelector('.sheet')")
+  openLink()
+  await waitFor('the question again', question)
+  await click('Join')
+  await waitFor('damaged link refused', "document.querySelector('.sheet')?.textContent.includes('This invite link is damaged')")
+  await click('Cancel')
+  step('a link asks first')
   return true
 }

@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import { Camera } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
-import { QrImage, Scanner, Sheet } from './Devices.jsx'
+import { Ask, QrImage, Scanner, Sheet } from './Devices.jsx'
 import { MemberAvatar } from './Avatar.jsx'
 import { isDesktop } from './Desktop.jsx'
 
@@ -155,21 +155,22 @@ export function ShareSheet ({ id, shared, alone, onClose, onShared, onLeft }) {
 }
 
 // Open a shared note from a link: paste it or scan its code (or `link`, one
-// tapped outside the app), then wait for someone in the note to let this
-// device in.
+// tapped outside the app, which asks first), then wait for someone in the
+// note to let this device in.
 export function JoinSheet ({ link = null, onClose, onJoined }) {
+  const [asking, setAsking] = useState(!!link)
   const [text, setText] = useState('')
   const [scan, setScan] = useState(false)
   const [waiting, setWaiting] = useState(null)
   const [error, setError] = useState(null)
   useEffect(() => on('note:joined', (d) => { if (d && d.id) onJoined(d.id) }), [])
-  useEffect(() => on('join:progress', (d) => { if (d && d.reason) setError(d.reason) }), [])
+  useEffect(() => on('join:progress', (d) => { if (d && d.reason) setError(d.reason); if (d && d.stage === 'refused') setWaiting(null) }), [])
   const join = async (url) => {
     setError(null)
     try { setWaiting(await call('note:join', { url })) } catch (e) { setError(e.message) }
   }
-  useEffect(() => { if (link) join(link) }, [])
   const cancel = async () => { if (waiting) await call('note:cancelJoin', { baseId: waiting.baseId }).catch(() => {}); onClose() }
+  if (asking) return <Ask title='Join this note?' text='The people in it will see your name and photo. Only join if you know who sent this link.' yes='Join' onYes={() => { setAsking(false); join(link) }} onClose={onClose} />
   if (scan) return <Scanner onClose={() => setScan(false)} onDecode={(t) => { setScan(false); join(t) }} />
   return (
     <Sheet title='Open a shared note' onClose={onClose}>

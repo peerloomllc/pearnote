@@ -58,17 +58,23 @@ function sizeOk (r) {
   return len >= 1 && len <= MAX_FETCH && r.id.blockLength >= 1 && r.id.blockLength <= Math.ceil(len / BLOCK) + 1
 }
 
+// How deep lists and quotes in a note may be nested. Nobody nests them this
+// deep; a note that does is listed as one that cannot be shown.
+const MAX_DEPTH = 200
+function checkDepth (depth) { if (depth > MAX_DEPTH) throw new Error('nested too deeply') }
+
 // The pictures in a note's Y.Doc: [{ node, src, hash }].
 function images (doc) {
   const out = []
-  const walk = (node) => {
+  const walk = (node, depth) => {
+    checkDepth(depth)
     if (node instanceof Y.XmlElement && node.nodeName === 'image') {
       const src = node.getAttribute('src')
       if (parseRef(src)) out.push({ node, src, hash: node.getAttribute('hash') || '' })
     }
-    if (node instanceof Y.XmlElement || node instanceof Y.XmlFragment) for (const child of node.toArray()) walk(child)
+    if (node instanceof Y.XmlElement || node instanceof Y.XmlFragment) for (const child of node.toArray()) walk(child, depth + 1)
   }
-  walk(doc.getXmlFragment('body'))
+  walk(doc.getXmlFragment('body'), 0)
   return out
 }
 
@@ -247,4 +253,4 @@ const methods = {
   },
 }
 
-module.exports = { methods, coresOf, put, get, fetchAll, rehome, baseOf, images, parseRef, hashOf, pictureKey, MAX_BYTES, TOO_BIG }
+module.exports = { methods, coresOf, put, get, fetchAll, rehome, baseOf, images, checkDepth, parseRef, hashOf, pictureKey, MAX_BYTES, TOO_BIG }

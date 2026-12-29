@@ -71,7 +71,11 @@ function helpers ({ win, dataDir, result }) {
   dialog.showSaveDialog = async (_win, opts) => ({ canceled: false, filePath: path.join(out, path.basename(opts.defaultPath)) })
   dialog.showOpenDialog = async () => { const filePaths = toOpen; toOpen = []; return { canceled: !filePaths.length, filePaths } }
 
-  return { wc, js, step, waitFor, click, type, key, newNote, openNote, willOpen, out, dataDir, result, sleep }
+  // Message boxes close by themselves; what they said is kept here.
+  const boxes = []
+  dialog.showMessageBox = async (_win, opts) => { boxes.push(opts); return { response: 0 } }
+
+  return { wc, js, step, waitFor, click, type, key, newNote, openNote, willOpen, boxes, out, dataDir, result, sleep }
 }
 
 module.exports = { helpers, sleep }

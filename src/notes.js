@@ -251,6 +251,8 @@ function scheduleSave (ctx, s, id, entry) {
 // A summary stored by an older build lacks what was added since.
 const complete = (sum) => !!(sum && sum.links && sum.pics && sum.own !== undefined)
 
+const emptyEntry = () => ({ doc: new Y.Doc(), marks: {}, baseMarks: {}, updated: 0, sum: null })
+
 // A note's Y.Doc and summary, brought up to date with its new `y/` rows. A
 // shared note reads its note base and any notebook rows for it too (edits
 // made before sharing, or before this device was added to the note base):
@@ -260,7 +262,7 @@ async function noteDoc (ctx, view, id) {
   s.stale.delete(id)
   let entry = s.docs.get(id)
   if (!entry) {
-    entry = { doc: new Y.Doc(), marks: {}, baseMarks: {}, updated: 0, sum: null }
+    entry = emptyEntry()
     const snap = (await ctx.localDb.get(SNAP + id).catch(() => null))?.value
     if (snap) {
       try {
@@ -270,14 +272,20 @@ async function noteDoc (ctx, view, id) {
         entry.baseId = snap.baseId || null
         entry.updated = snap.updated || 0
         entry.sum = snap.sum || null
-      } catch { entry = { doc: new Y.Doc(), marks: {}, baseMarks: {}, updated: 0, sum: null } }
+      } catch { entry = emptyEntry() }
     }
+    s.docs.set(id, entry)
+  }
+  let nb = await noteBase(ctx, view, id)
+  const same = nb ? await continues(ctx, entry, nb) : true
+  if (same === null) nb = null
+  else if (!same) {
+    entry = emptyEntry()
     s.docs.set(id, entry)
   }
   let changed = false
   const fresh = await newRows(view, wire.yPrefix(id), entry.marks)
   if (fresh.length) { applyRows(entry, id, fresh, wire.yPrefix(id), entry.marks); changed = true }
-  const nb = await noteBase(ctx, view, id)
   if (nb) {
     // The note moved to a new base (someone was removed): its writer keys
     // and seqs start over there.
@@ -290,8 +298,21 @@ async function noteDoc (ctx, view, id) {
     entry.sum = null
     scheduleSave(ctx, s, id, entry)
   }
-  if (!complete(entry.sum)) entry.sum = summary(entry.doc)
+  if (!complete(entry.sum)) entry.sum = safeSummary(entry.doc, id)
   return entry
+}
+
+// Does this device's copy of a note belong to the note base it is in now? A
+// note someone else shared starts from the synced rows, and its copy is kept
+// when the note moves to a new base of the same person. null: not known until
+// the new base has synced.
+async function continues (ctx, entry, nb) {
+  if (nb.row.role === 'owner' || entry.baseId === nb.row.baseId) return true
+  const owner = async (base) => base ? (await base.view.get('note'))?.value?.owner : null
+  const was = entry.baseId ? await owner(ctx.bases.get(entry.baseId)) : null
+  if (!was) return false
+  const now = await owner(nb.base)
+  return now ? was === now : null
 }
 
 // Notes with notebook rows added since the last list, or null when that
@@ -395,7 +416,7 @@ async function noteBase (ctx, view, id) {
 // base lacks (made before sharing reached it, or before it was added) are
 // written to the note base once this device can (wire protocol §9).
 async function replay (ctx, id, entry, nb) {
-  if (!nb.base.writable || nb.row.role === 'viewer' || nb.row.role === 'removed') return
+  if (!nb.base.writable || nb.row.role === 'viewer' || nb.row.role === 'removed' || entry.baseId !== nb.row.baseId) return
   if (await nb.base.view.get('moved')) return
   const key = nb.row.baseId + JSON.stringify(entry.marks)
   if (entry.replayed === key) return
@@ -415,12 +436,13 @@ async function replay (ctx, id, entry, nb) {
 // The note's text as blocks (paragraphs, headings, list items), in order.
 function blocks (doc) {
   const out = []
-  const walk = (node) => {
+  const walk = (node, depth) => {
+    pictures.checkDepth(depth)
     if (node instanceof Y.XmlText) return node.toString().replace(/<[^>]+>/g, '')
     if (node instanceof Y.XmlElement || node instanceof Y.XmlFragment) {
       let own = ''
       for (const child of node.toArray()) {
-        const t = walk(child)
+        const t = walk(child, depth + 1)
         if (child instanceof Y.XmlText) own += t
       }
       if (node instanceof Y.XmlElement && own.trim()) out.push(own.trim())
@@ -428,21 +450,22 @@ function blocks (doc) {
     }
     return ''
   }
-  walk(doc.getXmlFragment('body'))
+  walk(doc.getXmlFragment('body'), 0)
   return out
 }
 
 // The notes a note links to (wire protocol §5): its noteLink nodes' ids.
 function links (doc) {
   const out = new Set()
-  const walk = (node) => {
+  const walk = (node, depth) => {
+    pictures.checkDepth(depth)
     if (node instanceof Y.XmlElement && node.nodeName === 'noteLink') {
       const id = node.getAttribute('noteId')
       if (wire.isId(id)) out.add(id)
     }
-    if (node instanceof Y.XmlElement || node instanceof Y.XmlFragment) for (const child of node.toArray()) walk(child)
+    if (node instanceof Y.XmlElement || node instanceof Y.XmlFragment) for (const child of node.toArray()) walk(child, depth + 1)
   }
-  walk(doc.getXmlFragment('body'))
+  walk(doc.getXmlFragment('body'), 0)
   return [...out]
 }
 
@@ -456,6 +479,14 @@ function summary (doc) {
   const b = blocks(doc)
   const own = cleanTitle(doc.getMap('meta').get('title'))
   return { title: own || b[0] || '', own: !!own, snippet: b.slice(own ? 0 : 1).join(' ').slice(0, SNIPPET), text: b.join('\n'), links: links(doc), pics: pictures.images(doc).map(({ src, hash }) => ({ src, hash })) }
+}
+
+// A note that cannot be read is listed as such; the others are not affected.
+function safeSummary (doc, id) {
+  try { return summary(doc) } catch (err) {
+    try { console.warn('[pearnote] cannot show ' + id.slice(0, 8) + ': ' + (err && err.message)) } catch {}
+    return { title: "This note can't be shown", own: false, snippet: '', text: '', links: [], pics: [], broken: true }
+  }
 }
 
 async function tagsOf (view, id) {
@@ -575,7 +606,7 @@ const methods = {
         for await (const m of nb.base.view.createReadStream({ ...wire.range('member/'), limit: 2 })) if (m) n++
         alone = n < 2
       }
-      out.push({ id, title: sum.title, own: sum.own, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), rev: rev(entry), pinned, tags, folder, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone, ...(readOnly ? { readOnly } : {}) })
+      out.push({ id, title: sum.title, own: sum.own, snippet: sum.snippet, created: e.value.created, updated: Math.max(entry.updated, e.value.created), rev: rev(entry), pinned, tags, folder, trashedAt: trashed ? trashed.at : null, shared: shared ? shared.role : null, alone, ...(sum.broken ? { broken: true } : {}), ...(readOnly ? { readOnly } : {}) })
     }
     out.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated))
     // Every own device keeps every picture, for offline use (wire protocol §6).
@@ -636,6 +667,7 @@ const methods = {
     const { base, groupId, vault } = await spaceOf(ctx, id)
     if (!(await base.view.get(wire.noteKey(id)))) throw new Error('no such note')
     const entry = await noteDoc(ctx, base.view, id)
+    if (entry.sum.broken) throw new Error('What is in it cannot be shown.')
     // Before the editor asks for them: this is how picture:get knows their base.
     const nb = await noteBase(ctx, base.view, id)
     pictures.fetchAll(ctx, nb ? nb.row.baseId : groupId, entry.sum.pics)
@@ -963,6 +995,15 @@ const methods = {
   },
 }
 
+// Is this note in any vault, a deleted one or the trash included?
+async function hasNote (ctx, id) {
+  if (await (await notebook(ctx)).base.view.get(wire.noteKey(id))) return true
+  for (const r of await vaultRows(ctx)) {
+    if (!gone(r) && await (await vaultSpace(ctx, r.id)).base.view.get(wire.noteKey(id))) return true
+  }
+  return false
+}
+
 // Does this device's notebook hold any note, in the trash or not?
 async function hasNotes (ctx) {
   const id = await notebookId(ctx)
@@ -987,5 +1028,5 @@ async function useNotebook (ctx, groupId, { keepOld = false, since = Date.now() 
 }
 
 module.exports = methods
-module.exports.own = { notebookId, notebookSince, hasNotes, useNotebook, notebook, append, noteDoc, purge, space, spaceOf }
+module.exports.own = { notebookId, notebookSince, hasNote, hasNotes, useNotebook, notebook, append, noteDoc, purge, space, spaceOf }
 module.exports._internal = { blocks, links, summary, versionTimes, versionAt, TRASH_DAYS }

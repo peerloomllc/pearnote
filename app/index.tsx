@@ -17,6 +17,8 @@ import * as Print from 'expo-print'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import * as SecureStore from 'expo-secure-store'
+import { uuid } from 'expo-modules-core'
+import PhraseWindow from '../src/PhraseWindow'
 import { excludeFromBackup } from '../modules/backup-exclusion'
 import { takeSiriNotes, onSiriNote } from '../modules/siri-note'
 import { requestLocalNetworkPermission } from '../modules/local-network'
@@ -43,6 +45,21 @@ async function storeMnemonic (mnemonic: string) {
   } catch (e: any) {
     console.warn('[pearnote] recovery phrase not stored: ' + (e?.message ?? String(e)))
   }
+}
+
+// What the page may ask the worklet for. The recovery phrase is not in it: the
+// shell shows the words itself (shell:phrase). desktop/main.js has the same list.
+const ALLOWED = /^((note|notebook|vault|folder|tag|word|picture|profile|relay|seeder|restore):[A-Za-z]+|device:(list|remove|restore|setNickname|startPairing|cancelPairing|consumePairLink))$/
+
+// The WebView only ever shows the app's own page (from PearOffice). Android
+// reports a message's sender as an origin, with no trailing slash.
+const PAGE_URL = 'https://localhost/'
+const isOwnPage = (url: any) => url === 'about:blank' || /^https:\/\/localhost(\/|$)/.test(String(url))
+// A web link opens in the phone's browser; anything else is dropped.
+const onShouldStartLoad = (req: any) => {
+  if (isOwnPage(req.url)) return true
+  if (req.isTopFrame !== false && /^(https?|mailto|tel):/i.test(req.url)) Linking.openURL(req.url).catch(() => {})
+  return false
 }
 
 const BG = { light: '#f7f6f1', dark: '#151813' } as const
@@ -159,7 +176,11 @@ async function loadUiHtml (bg: string, scene: number | null = null) {
   const asset = Asset.fromModule(require('../assets/app-ui.bundle'))
   await asset.downloadAsync()
   const js = await FileSystem.readAsStringAsync(asset.localUri!, { encoding: FileSystem.EncodingType.UTF8 })
-  return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" /><style>html,body,#root{height:100%;margin:0;padding:0;background:${bg}}body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}</style><script>window.__pearPlatform=${JSON.stringify(Platform.OS)};${scene != null ? `window.__PEARNOTE_SCREENSHOT_SCENE=${scene};` : ''}</script></head><body><div id="root"></div><script>${js}</script></body></html>`
+  // Only these two scripts run, and the page loads nothing from the internet
+  // (scripts/build-ui.mjs has the same policy for computers).
+  const nonce = uuid.v4()
+  const csp = `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'`
+  return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta http-equiv="Content-Security-Policy" content="${csp}" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" /><style>html,body,#root{height:100%;margin:0;padding:0;background:${bg}}body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}</style><script nonce="${nonce}">window.__pearPlatform=${JSON.stringify(Platform.OS)};${scene != null ? `window.__PEARNOTE_SCREENSHOT_SCENE=${scene};` : ''}</script></head><body><div id="root"></div><script nonce="${nonce}">${js}</script></body></html>`
 }
 
 // Store screenshot mode (src/ui/screenshot.js): a file named
@@ -226,6 +247,8 @@ export default function Shell () {
   const insets = useSafeAreaInsets()
   const [theme, setTheme] = useState<Theme>(phoneTheme)
   const [keyboardPad, setKeyboardPad] = useState(0)
+  // The recovery phrase while its window is open.
+  const [words, setWords] = useState<string[] | null>(null)
 
   // Android draws edge to edge, so the keyboard does not resize the window.
   // Pad the WebView by the keyboard's height above the navigation bar; the
@@ -324,6 +347,7 @@ export default function Shell () {
     webViewRef.current?.injectJavaScript(`window.__pearResponse(${JSON.stringify({ id, error: String(error) })}); true;`)
 
   const onMessage = async (e: any) => {
+    if (!isOwnPage(e.nativeEvent.url)) return
     let msg: any
     try { msg = JSON.parse(e.nativeEvent.data) } catch { return }
     const { id, method, args } = msg
@@ -359,13 +383,19 @@ export default function Shell () {
         }
         // The About page's links (website, GitHub, email, donations).
         case 'shell:openUrl': {
-          if (!args?.url) return replyError(id, 'url required')
+          if (!/^(https|mailto|lightning):/i.test(String(args?.url))) return replyError(id, 'this link cannot be opened')
           await Linking.openURL(String(args.url)); return reply(id, { ok: true })
         }
         // The donation sheet asks whether a Lightning wallet is installed
         // (lightning: is declared in plugins/with-android-queries.js).
         case 'shell:canOpenURL': {
           try { return reply(id, { can: !!(await Linking.canOpenURL(String(args?.url ?? ''))) }) } catch { return reply(id, { can: false }) }
+        }
+        case 'shell:phrase': {
+          const wm = await callRaw('device:phrase')
+          if (wm?.error) return replyError(id, wm.error)
+          setWords(wm.result.words)
+          return reply(id, { ok: true })
         }
         case 'shell:link:take': {
           await readInitialLink()
@@ -454,6 +484,7 @@ export default function Shell () {
           return reply(id, { files })
         }
         default: {
+          if (!ALLOWED.test(String(method))) return replyError(id, 'not available')
           const wm = await callRaw(method, args)
           if (wm?.error) return replyError(id, wm.error)
           return reply(id, wm?.result)
@@ -474,7 +505,9 @@ export default function Shell () {
       <StatusBar barStyle={barStyle} translucent backgroundColor='transparent' />
       <WebView
         ref={webViewRef}
-        source={{ html, baseUrl: 'https://localhost/' }}
+        source={{ html, baseUrl: PAGE_URL }}
+        onShouldStartLoadWithRequest={onShouldStartLoad}
+        setSupportMultipleWindows={false}
         onMessage={onMessage}
         onLoad={() => { webViewLoaded.current = true; injectInsets() }}
         onRenderProcessGone={() => { webViewLoaded.current = false; webViewRef.current?.reload() }}
@@ -490,6 +523,7 @@ export default function Shell () {
         automaticallyAdjustContentInsets={false}
         contentInsetAdjustmentBehavior='never'
       />
+      {words && <PhraseWindow words={words} dark={theme === 'dark'} onClose={() => setWords(null)} />}
     </KeyboardAvoidingView>
   )
 }
