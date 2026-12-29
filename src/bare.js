@@ -33,6 +33,12 @@ try {
   mark('autobase:appendSpinFix', { applied: fixed })
 } catch (e) { mark('autobase:appendSpinFix', { applied: false, err: (e && e.message) || String(e) }) }
 
+// Hyperswarm can swap a working connection for a dead one; see
+// src/hyperswarmDupPatch.js.
+try {
+  mark('hyperswarm:dupFix', { applied: require('./hyperswarmDupPatch').applyDupFix(Hyperswarm) })
+} catch (e) { mark('hyperswarm:dupFix', { applied: false, err: (e && e.message) || String(e) }) }
+
 const engine = createGroupEngine({
   mark,
   // The relay backstop (wire protocol §10, src/relay.js, as in PearCare):
