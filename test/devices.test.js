@@ -187,7 +187,8 @@ test('a device that updates gets the vaults, names and words its old version ski
   await b.call('vault:open', { vault: work })
   assert.equal(await waitFor(async () => (await b.call('note:list')).some((n) => n.title === 'Work note')), true)
   assert.deepEqual((await b.call('word:list', {})).all, ['umbrel'])
-  assert.deepEqual((await b.call('vault:trash')).map((v) => v.name), ['Gone'])
+  // Called "Vault" until its name has synced.
+  assert.equal(await waitFor(async () => (await b.call('vault:trash')).map((v) => v.name).join() === 'Gone'), true)
 
   // What B writes there reaches A, and A is unchanged.
   const { id: w2 } = await b.call('note:create')
