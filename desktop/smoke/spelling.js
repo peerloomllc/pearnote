@@ -1,16 +1,36 @@
 // Smoke test part "spelling" (proposals/2026-12-18-spelling-dictionaries.md):
 // right-clicks words the spellchecker flags and takes each choice of the menu.
-// Electron downloads its word list into the empty test profile first.
+// Before that: the app has every language's list, and none is fetched.
 
-const { Menu, session } = require('electron')
+const { app, Menu, session } = require('electron')
+const { putLists } = require('../spellcheck')
+const { resolvePaths } = require('../paths')
 
 module.exports = async function spelling (t) {
   const { wc, js, step, waitFor, click, type, newNote, openNote, sleep } = t
   // The menu is kept instead of shown.
   let menu = null
   Menu.buildFromTemplate = (items) => { menu = items; return { popup () {} } }
+  const ses = session.defaultSession
+  if (process.platform !== 'darwin') {
+    await waitFor('spelling on the first start', "window.__pearSpelling.misspelled('hellllo')")
+    const was = ses.getSpellCheckerLanguages()
+    const all = ses.availableSpellCheckerLanguages
+    const ready = new Set()
+    const fetched = []
+    ses.on('spellcheck-dictionary-initialized', (_e, code) => ready.add(code))
+    ses.on('spellcheck-dictionary-download-begin', (_e, code) => fetched.push(code))
+    putLists(resolvePaths({ packaged: app.isPackaged, resourcesPath: process.resourcesPath }).spelling, all)
+    ses.setSpellCheckerLanguages([])
+    ses.setSpellCheckerLanguages(all)
+    for (let i = 0; i < 200 && ready.size + fetched.length < all.length; i++) await sleep(100)
+    const missing = all.filter((code) => !ready.has(code))
+    if (fetched.length || missing.length) throw new Error('no list in the app for ' + (fetched.join(', ') || missing.join(', ')))
+    ses.setSpellCheckerLanguages(was)
+    step('first start, ' + all.length + ' languages, none fetched')
+  }
   // Windows uses the language of desktop/spellcheck.js.
-  if (process.platform !== 'win32') session.defaultSession.setSpellCheckerLanguages(['en-US'])
+  if (process.platform !== 'win32') ses.setSpellCheckerLanguages(['en-US'])
 
   // Right-click the nth `word` in the note: the labels of the menu shown.
   async function rightClick (word, nth = 0) {

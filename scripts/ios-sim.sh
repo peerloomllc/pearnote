@@ -23,7 +23,7 @@ rm -rf ios
 CI=1 npx expo prebuild -p ios --no-install
 
 step "rsync to ${MAC_MINI}:${MAC_REPO_PATH}/"
-rsync -az --delete --exclude='node_modules/' --exclude='ios/Pods/' --exclude='ios/build/' --exclude='android/' --exclude='.git/' --exclude='.expo/' \
+rsync -az --delete --exclude='node_modules/' --exclude='ios/Pods/' --exclude='ios/build/' --exclude='android/' --exclude='.git/' --exclude='.expo/' --exclude='desktop/build/spelling/' \
   "$REPO_ROOT/" "${MAC_MINI}:${MAC_REPO_PATH}/"
 # The file: siblings too, so the Mac's addons match the bundle's.
 for sib in peerloom-core peerloom-device-link; do

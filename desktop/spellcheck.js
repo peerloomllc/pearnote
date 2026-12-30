@@ -1,46 +1,81 @@
-// Windows only. For a language Windows can check itself, Electron loads no
-// word list and webFrame.isWordMisspelled (src/ui/spelling.jsx) always says a
-// word is right. So the person's word list is put in the place of one Windows
-// does not have, and that one is turned on: Faroese, or Tajik for Cyrillic.
-// The lists come from where Electron gets them on Linux. Found on Windows 11,
-// Electron 44.12.2.
-const { app, net, session } = require('electron')
+// The spelling lists are part of the app (scripts/spelling-lists.js), so none is
+// fetched from Google, where Electron gets them from. Not on a Mac, which checks
+// spelling itself. Found on Windows 11 and Linux, Electron 44.12.2.
+const { app, session } = require('electron')
 const fs = require('fs')
 const path = require('path')
 
-const FROM = 'https://redirector.gvt1.com/edgedl/chrome/dict/'
-const LATIN = { code: 'fo', file: 'fo-FO-3-0.bdic' }
-const CYRILLIC = { code: 'tg', file: 'tg-TG-5-0.bdic' }
-const LISTS = {
-  af: 'af-za-3-0', ca: 'ca-es-3-0', cs: 'cs-cz-3-0', da: 'da-dk-3-0', de: 'de-de-3-0', en: 'en-us-10-1', 'en-AU': 'en-au-10-1', 'en-CA': 'en-ca-10-1', 'en-GB': 'en-gb-10-1', es: 'es-es-3-0', et: 'et-ee-3-0', fr: 'fr-fr-3-0', hr: 'hr-hr-3-0', hu: 'hu-hu-3-0', id: 'id-id-3-0', it: 'it-it-3-0', lt: 'lt-lt-3-0', lv: 'lv-lv-3-0', nb: 'nb-no-3-0', nl: 'nl-nl-3-0', pl: 'pl-pl-3-0', pt: 'pt-pt-3-0', 'pt-BR': 'pt-br-3-0', ro: 'ro-ro-3-0', sk: 'sk-sk-3-0', sl: 'sl-si-3-0', sq: 'sq-3-0', sv: 'sv-se-3-0', tr: 'tr-tr-4-0', vi: 'vi-vn-3-0'
+// Nothing answers here. To be set before the app's first wait: Electron asks for a
+// list it does not have as soon as the app has started.
+function neverFetch () {
+  session.defaultSession.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:1/')
 }
-const CYRILLIC_LISTS = { bg: 'bg-bg-3-0', ru: 'ru-ru-3-0', sr: 'sr-3-0', uk: 'uk-ua-3-0' }
 
-async function useWordList () {
+const DEFAULTS = { en: 'en-US', pt: 'pt-BR' }
+
+// The list for a language as Electron names it: "de" is de-DE-3-0.bdic.
+function listFor (code, files) {
+  const base = code.split('-')[0]
+  const exact = (c) => files.find((f) => f.startsWith(c + '-') && /^\d+-\d+\.bdic$/.test(f.slice(c.length + 1)))
+  return exact(code) || exact(DEFAULTS[base] || base) || files.find((f) => f.startsWith(base + '-') && f.endsWith('.bdic'))
+}
+
+const folder = () => path.join(app.getPath('sessionData'), 'Dictionaries')
+
+function copy (from, to) {
+  fs.mkdirSync(path.dirname(to), { recursive: true })
+  fs.copyFileSync(from, to + '.part')
+  fs.renameSync(to + '.part', to)
+}
+
+// Puts the lists for these languages where Electron looks for them. True if one was
+// not there yet.
+function putLists (lists, codes) {
+  const files = fs.readdirSync(lists)
+  let added = false
+  for (const code of codes) {
+    const name = listFor(code, files)
+    if (!name || fs.existsSync(path.join(folder(), name))) continue
+    copy(path.join(lists, name), path.join(folder(), name))
+    added = true
+  }
+  return added
+}
+
+// Windows: for a language Windows can check itself, Electron loads no word list and
+// webFrame.isWordMisspelled (src/ui/spelling.jsx) always says a word is right. So
+// the person's word list is put in the place of one Windows does not have, and that
+// one is turned on: Faroese, or Tajik for Cyrillic.
+const LATIN = ['af', 'ca', 'cs', 'da', 'de', 'en', 'es', 'et', 'fr', 'hr', 'hu', 'id', 'it', 'lt', 'lv', 'nb', 'nl', 'pl', 'pt', 'ro', 'sk', 'sl', 'sq', 'sv', 'tr', 'vi']
+const CYRILLIC = ['bg', 'ru', 'sr', 'uk']
+
+function standIn (lists) {
   const locale = app.getLocale()
   const base = locale.split('-')[0]
-  const list = LISTS[locale] || LISTS[base] || CYRILLIC_LISTS[base]
-  if (!list) return
-  const stand = CYRILLIC_LISTS[base] ? CYRILLIC : LATIN
-  const dir = path.join(app.getPath('sessionData'), 'Dictionaries')
-  const own = path.join(dir, 'pearnote-' + list + '.bdic')
-  if (!fs.existsSync(own)) {
-    const res = await net.fetch(FROM + list + '.bdic')
-    const data = Buffer.from(await res.arrayBuffer())
-    if (!res.ok || data.toString('latin1', 0, 4) !== 'BDic') throw new Error('no word list ' + list + ': ' + res.status)
-    fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(own + '.part', data)
-    fs.renameSync(own + '.part', own)
-  }
+  const stand = LATIN.includes(base) ? 'fo' : CYRILLIC.includes(base) ? 'tg' : null
+  if (!stand) return
+  const files = fs.readdirSync(lists)
+  const own = path.join(lists, listFor(locale, files))
   // Electron remembers the language, so from the second start on the file is
   // already in use. It is only replaced when the computer's language changed.
-  const file = path.join(dir, stand.file)
+  const file = path.join(folder(), listFor(stand, files))
   const ses = session.defaultSession
   if (!fs.existsSync(file) || !fs.readFileSync(file).equals(fs.readFileSync(own))) {
     ses.setSpellCheckerLanguages([])
-    fs.copyFileSync(own, file)
+    copy(own, file)
   }
-  ses.setSpellCheckerLanguages([stand.code])
+  ses.setSpellCheckerLanguages([stand])
 }
 
-module.exports = { useWordList }
+function useOwnLists (lists) {
+  const ses = session.defaultSession
+  const codes = ses.getSpellCheckerLanguages()
+  // Electron may have looked already. It looks again when the languages change.
+  if (putLists(lists, codes)) {
+    ses.setSpellCheckerLanguages([])
+    ses.setSpellCheckerLanguages(codes)
+  }
+  if (process.platform === 'win32') standIn(lists)
+}
+
+module.exports = { neverFetch, useOwnLists, putLists, listFor }

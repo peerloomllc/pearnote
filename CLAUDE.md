@@ -112,7 +112,10 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   words itself, asking Electron about each one; right-click adds a word to
   this vault's, all vaults' or chosen vaults' dictionary or ignores it in the
   note (`word/`, `word-all/` and `word-note/` rows). Settings > Dictionary
-  lists and removes them. Windows needs `desktop/spellcheck.js` for this.
+  lists and removes them. The word lists of all languages are part of the Linux
+  and Windows apps (`scripts/spelling-lists.js` takes them from the Electron
+  release at build time) and `desktop/spellcheck.js` puts the person's in place
+  at the start, so none is fetched from Google. A Mac checks spelling itself.
 - Midnight (Settings, this device only, `data-midnight` in
   `src/ui/theme.js`): dark mode on pure black in every look.
 - Saving: `src/ui/unsaved.js` holds what was typed until `note:update` has

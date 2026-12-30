@@ -21,7 +21,7 @@ RSYNC_PATH="/opt/homebrew/bin/rsync"
 
 ssh -o BatchMode=yes -o ConnectTimeout=6 "$MAC" exit || { echo "cannot reach $MAC" >&2; exit 1; }
 
-EXCLUDES=(--exclude node_modules --exclude dist --exclude 'desktop/dist' --exclude 'desktop/build/resources' --exclude '.git' --exclude android --exclude ios --exclude 'assets/*.bundle')
+EXCLUDES=(--exclude node_modules --exclude dist --exclude 'desktop/dist' --exclude 'desktop/build/resources' --exclude 'desktop/build/spelling' --exclude '.git' --exclude android --exclude ios --exclude 'assets/*.bundle')
 echo "==> sync source"
 ssh -o BatchMode=yes "$MAC" "mkdir -p ~/$REMOTE/pearnote ~/$REMOTE/peerloom-core ~/$REMOTE/peerloom-device-link"
 rsync -a --delete --rsync-path="$RSYNC_PATH" "${EXCLUDES[@]}" "$ROOT/" "$MAC:$REMOTE/pearnote/"
