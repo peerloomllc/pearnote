@@ -729,3 +729,33 @@ appended, so a joiner that got its key from one still sends
 
 **Cancelling.** The owner ends every open link of a note by moving it (§9) with
 all its members.
+
+## Amendment 2026-12-30: own devices prove the key
+
+This replaces "Writers are admitted by core's pair hello" in "removing a device
+and restoring" (§3). Approved by Tim on 2026-12-30.
+
+`K` is the encryption key of a base, the notebook or a vault, as 32 bytes, and
+`h(parts) = blake2b-256(JSON.stringify(["pearnote/own/1", ...parts]), key = K)`.
+
+Protomux channel `pearnote/own/1`, id `h(["channel", baseId])`. Both ends send
+when it opens, and a device that cannot write yet again every 3 s:
+
+`hello { writerKey, node, by, ask, mac }`
+
+- `writerKey`: the sender's writer key in this base. `node`: its public key on
+  the network. `by`: its core identity key (`appPubkey` in the device list).
+  `ask`: true while it cannot write.
+- `mac = hex(h(["hello", baseId, writerKey, node, by, ask]))`.
+
+The other end checks `mac` and that `node` is the far end of the connection. It
+remembers `by`. With `ask`, and when it can write itself, it appends
+`addWriter { pubkey: writerKey }`, at most once in 30 s for a key.
+
+A device opens the channel on every connection for each base it wants to write
+in, and once per connection for its notebook, so that others learn it can send
+the proof.
+
+**Older versions.** Core's pair hello is answered with `addWriter` only while a
+device in the list, other than this one, has not sent a `hello` that checks out.
+Never on a note base.

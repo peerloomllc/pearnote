@@ -22,6 +22,7 @@ const notes = require('../src/notes')
 const devices = require('../src/devices')
 const pictures = require('../src/pictures')
 const share = require('../src/share')
+const own = require('../src/own')
 const seeders = require('../src/seeders')
 const keyring = require('../src/keyring')
 const { linkDevice } = require('./support/linkDevice')
@@ -40,7 +41,7 @@ function driver (dir, bootstrap) {
     corestore: new Corestore(dir),
     createSwarm: ({ keyPair }) => new Hyperswarm({ keyPair, bootstrap }),
     applyOps: noteWire.applyOps,
-    mintAddWriter: noteWire.mintAddWriter,
+    mintAddWriter: own.mintAddWriter,
     authorizeWriter: noteWire.authorizeWriter,
     methods: { ...notes, ...devices.methods, ...pictures.methods, ...share.methods, ...seeders.methods },
   })
@@ -307,6 +308,13 @@ test('with no own device online, the 12 words restore the notes from the seeder;
   await r.call('note:update', { id: wid, data: write(w.state, ['Work note on the seeder', 'and edited']) })
   assert.match((await r.call('note:list')).find((n) => n.id === wid).snippet, /and edited/)
   await r.call('vault:open', { vault: 'main' })
+
+  // Q restores while R is online, and nobody taps Allow there. It holds the key
+  // from the keyring, so R lets it write (src/own.js), in the vault too.
+  const q = await start()
+  assert.equal((await q.call('device:restore', { words })).fromSeeder, true)
+  assert.equal(await waitFor(async () => { await q.call('note:list'); return (await q.call('note:open', { id })).editable }), true, 'let in by R')
+  assert.equal(await waitFor(async () => { await q.call('note:list'); await q.call('vault:open', { vault: work }); return (await q.call('note:open', { id: wid })).editable }), true, 'let into the vault')
 
   // Turning it off (as removing a device does) wipes the keys on the seeder.
   await notes.own.append({ engine: r.engine, localDb: r.engine.localDb, bases: r.engine.bases, append: r.engine.append }, { type: 'keyring', off: true })

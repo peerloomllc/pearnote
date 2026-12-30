@@ -6,9 +6,9 @@
 // for the keyring, for up to 90 s. With one that opens and is not off: make
 // the 12 words this device's identity, claim and pair each seeder that had
 // it, and open the notebook with its keys. It is read-only here
-// (`restore:readonly`) until an own device is online (core's pair hello then
-// lets this one write, as for any device with the notebook's keys), or the
-// person taps Edit here.
+// (`restore:readonly`) until an own device is online (src/own.js then lets this
+// one write, as any device with the notebook's keys), or the person taps Edit
+// here.
 //
 // editHere: copy the read-only notebook into a new one on this device, switch
 // to it and write the keyring with it.

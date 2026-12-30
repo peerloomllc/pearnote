@@ -437,13 +437,8 @@ async function applyOps (op, ctx) {
   return applyNotebookOp(op, ctx)
 }
 
-// Core's pair hello admits any device that asks on the notebook (own
-// devices, amendment "removing a device"). On a note base it must not: devices
-// get in only through inviteUse and admit.
-async function mintAddWriter (writerKey, { base }) {
-  if (await isNoteBase(base.view)) return null
-  return { type: 'addWriter', pubkey: writerKey }
-}
+// An addWriter counts on the notebook and the vaults (src/own.js says who gets
+// one). On a note base devices get in only through inviteUse and admit.
 async function authorizeWriter (op, { view }) { return !(await isNoteBase(view)) }
 
 const seederOp = (seederKey, on) => ({ type: 'seeder', seederKey, on, v: WIRE_VERSION })
@@ -474,7 +469,7 @@ module.exports = {
   parseInviteLink,
   applyNoteOp,
   applyOps,
-  mintAddWriter,
+  isNoteBase,
   authorizeWriter,
   actorOf
 }

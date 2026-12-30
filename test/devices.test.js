@@ -17,6 +17,7 @@ const { applyNotebookOp } = require('../src/notebookWire')
 const notes = require('../src/notes')
 const devices = require('../src/devices')
 const pictures = require('../src/pictures')
+const own = require('../src/own')
 const { linkDevice } = require('./support/linkDevice')
 
 // `flags.old`: this device runs 1.0.0, which skips the ops added since.
@@ -30,6 +31,7 @@ function driver (dir, bootstrap, flags = {}) {
     corestore: new Corestore(dir),
     createSwarm: ({ keyPair }) => new Hyperswarm({ keyPair, bootstrap }),
     applyOps: (op, ctx) => flags.old && NEWER.includes(op && op.type) ? undefined : applyNotebookOp(op, ctx),
+    mintAddWriter: own.mintAddWriter,
     methods: { ...notes, ...devices.methods, ...pictures.methods },
   })
   engine.start({
@@ -780,4 +782,81 @@ test('the notes list keeps up while two devices edit at once and the view is reo
       assert.equal(n.title, notes._internal.summary(doc).title, 'the list matches the note')
     }
   }
+})
+
+// A device that speaks both channels by hand, with `d`.
+async function stranger (t, d, baseId) {
+  const Protomux = require('protomux')
+  const c = require('compact-encoding')
+  const { topicForKey } = require('@peerloom/core/swarm')
+  const rec = async (id) => (await d.engine.localDb.get('groups:joined:' + id)).value
+  const swarm = new Hyperswarm({ bootstrap: d.engine.swarm.dht.toArray() })
+  t.after(() => swarm.destroy())
+  let conn = null
+  swarm.on('connection', (it) => { it.on('error', () => {}); if (it.remotePublicKey.equals(d.engine.swarm.keyPair.publicKey)) conn = it })
+  swarm.join(topicForKey((await rec(baseId)).groupKey), { server: false, client: true })
+  assert.equal(await waitFor(() => !!conn), true)
+  const newKey = () => require('node:crypto').randomBytes(32).toString('hex')
+  const say = (protocol, id, msg) => new Promise((resolve) => {
+    const ch = Protomux.from(conn).createChannel({ protocol, id, onopen: () => { m.send(msg); setTimeout(() => { resolve(true); ch.close() }, 1500) }, onclose: () => resolve(false) })
+    const m = ch.addMessage({ encoding: c.json, onmessage () {} })
+    ch.open()
+  })
+  return {
+    // Core's pair hello.
+    pair: (id) => say('peerloom/pair/1', Buffer.from(id), { writerKey: newKey() }),
+    // PearNote's hello. `key`: the encryption key it is made with; `room`: the
+    // one the channel's id is made from; `node`: the connection it names.
+    hello: async (id, { key, room = key, node = swarm.keyPair.publicKey.toString('hex'), change = {} }) => {
+      const m = { writerKey: newKey(), node, by: newKey(), ask: true }
+      return say(own.PROTOCOL, own.channelId(room, id), { ...m, mac: own.macOf(key, id, m), ...change })
+    },
+    keyOf: async (id) => (await rec(id)).encryptionKey,
+    newKey
+  }
+}
+const writers = async (d, id) => { const base = d.engine.bases.get(id); await base.update(); return base.system.members }
+
+test('only a device that has the key gets into the notebook and the vaults', { timeout: 120000 }, async (t) => {
+  const [a] = await linkedPair(t, 1)
+  await make(a, 'Mine')
+  const notebook = (await status(a)).groupId
+  await a.call('vault:create', { name: 'Work' })
+  await a.call('note:list')
+  const vault = [...a.engine.bases.keys()].find((id) => id !== notebook)
+  const x = await stranger(t, a, notebook)
+  for (const id of [notebook, vault]) {
+    const key = await x.keyOf(id)
+    const wrong = x.newKey()
+    await x.pair(id)
+    assert.equal(await x.hello(id, { key: wrong }), false, 'the channel does not even open')
+    await x.hello(id, { key: wrong, room: key })
+    await x.hello(id, { key, node: x.newKey() })
+    await x.hello(id, { key, change: { writerKey: x.newKey() } })
+    assert.equal(await writers(a, id), 1)
+    await x.hello(id, { key })
+    assert.equal(await writers(a, id), 2)
+  }
+})
+
+test('a removed device does not get into the new notebook; one that cannot prove the key yet still does', { timeout: 180000 }, async (t) => {
+  const [a, b, c] = await linkedPair(t, 3)
+  await make(a, 'Mine')
+  await link(a, b)
+  await link(a, c)
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 3 && (await b.call('device:list')).length === 3), true)
+  const old = (await status(a)).groupId
+  await a.call('device:remove', { writerKey: (await c.call('device:list')).find((d) => d.self).writerKey })
+  assert.equal(await waitFor(async () => { await b.call('note:list'); const id = (await status(b)).groupId; return id !== old && b.engine.bases.get(id).writable }, 60000), true)
+  const id = (await status(a)).groupId
+  const x = await stranger(t, a, id)
+  // The device list is empty for a moment after a removal, and nobody gets in
+  // then: ask while B is in it.
+  const listed = async () => (await a.call('device:list')).length === 2
+  assert.equal(await waitFor(async () => await listed() && await x.pair(id) && await listed()), true)
+  await x.hello(id, { key: await x.keyOf(old), room: await x.keyOf(id) })
+  assert.equal(await writers(a, id), 2)
+  // B never said hello, like a device with 1.1.4: core's pair hello still works.
+  for await (const { key } of a.engine.localDb.createReadStream({ gt: own.PROVED, lt: own.PROVED + '~' })) await a.engine.localDb.del(key)
+  assert.equal(await waitFor(async () => { await x.pair(id); return await writers(a, id) === 3 }), true)
 })
