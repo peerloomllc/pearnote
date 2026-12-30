@@ -201,17 +201,22 @@ async function startWorklet () {
 }
 
 // The same limits as the phone shell.
-const SLOW = new Set(['init', 'notebook:status', 'device:startPairing', 'device:consumePairLink', 'device:remove', 'restore:answer', 'restore:editHere'])
+const SLOW = new Set(['init', 'notebook:status', 'device:startPairing', 'device:answerPairing', 'device:remove', 'restore:answer', 'restore:editHere'])
 // Pairing with a seeder waits up to its 5-minute pairing window (core's
 // PAIR_WINDOW_MS), as in PearCare.
-const timeoutFor = (method) => method === 'seeder:pair' ? 330000 : method === 'device:restore' ? 240000 : SLOW.has(method) ? 120000 : 20000
+// Linking waits for a tap on the other device. A code lasts 10 minutes.
+const timeoutFor = (method) => method === 'device:consumePairLink' ? 660000 : method === 'seeder:pair' ? 330000 : method === 'device:restore' ? 240000 : SLOW.has(method) ? 120000 : 20000
 
 // What the page may ask the worklet for. The recovery phrase is not in it: the
 // shell shows the words itself (shell:phrase). app/index.tsx has the same list.
-const ALLOWED = /^((note|notebook|vault|folder|tag|word|picture|profile|relay|seeder|restore):[A-Za-z]+|device:(list|remove|restore|setNickname|startPairing|cancelPairing|consumePairLink))$/
+const ALLOWED = /^((note|notebook|vault|folder|tag|word|picture|profile|relay|seeder|restore):[A-Za-z]+|device:(list|remove|restore|setNickname|startPairing|cancelPairing|consumePairLink|pairingStatus|answerPairing))$/
 
 const safeName = (name) => String(name || 'PearNote').replace(/[\\/:*?"<>|]/g, ' ')
 const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }
+
+// This computer's name until the person renames it (Your devices), also in the
+// question on the other device while linking.
+const COMPUTER = { darwin: 'Mac', win32: 'Windows computer' }[process.platform] || 'Linux computer'
 
 // The folder last picked for an import, and its files.
 let pickedFolder = { root: null, files: [] }
@@ -296,8 +301,7 @@ async function shellCall (method, args) {
     case 'shell:canBack': canBack = !!args?.can; return { ok: true }
     case 'shell:theme': return { ok: true }
     case 'shell:spellingMenu': spellingMenu({ word: String(args?.word), suggestions: (args?.suggestions || []).map(String) }); return { ok: true }
-    // This computer's name until the person renames it (Your devices).
-    case 'shell:deviceModel': return { model: { darwin: 'Mac', win32: 'Windows computer' }[process.platform] || 'Linux computer' }
+    case 'shell:deviceModel': return { model: COMPUTER }
     // Share as Markdown: save the note as a .md file.
     case 'shell:share': {
       const r = await dialog.showSaveDialog(win, { defaultPath: safeName(args?.title || 'Note') + '.md', filters: [{ name: 'Markdown', extensions: ['md'] }] })
@@ -376,7 +380,7 @@ ipcMain.on('pear:message', async (e, text) => {
     if (String(method).startsWith('shell:')) return reply(id, await shellCall(method, args))
     if (!ALLOWED.test(String(method))) throw new Error('not available')
     if (!worklet) throw new Error('the engine is not running yet')
-    reply(id, await worklet.call(method, args || {}, { timeoutMs: timeoutFor(method) }))
+    reply(id, await worklet.call(method, method === 'device:consumePairLink' ? { ...args, phoneName: COMPUTER } : args || {}, { timeoutMs: timeoutFor(method) }))
   } catch (err) {
     replyError(id, err?.message ?? String(err))
   }

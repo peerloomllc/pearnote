@@ -17,6 +17,7 @@ const { applyNotebookOp } = require('../src/notebookWire')
 const notes = require('../src/notes')
 const devices = require('../src/devices')
 const pictures = require('../src/pictures')
+const { linkDevice } = require('./support/linkDevice')
 
 // `flags.old`: this device runs 1.0.0, which skips the ops added since.
 const NEWER = ['vault', 'filed', 'settings', 'word']
@@ -104,7 +105,7 @@ test('a second device links, gets the phrase and the notes, and can write', { ti
   assert.equal(wordsA.length >= 12, true)
   const { url } = await a.call('device:startPairing')
   assert.equal(url.startsWith('pearnote://pair?'), true)
-  await b.call('device:consumePairLink', { url })
+  await linkDevice(a, b, { url })
 
   assert.deepEqual((await b.call('device:phrase')).words, wordsA)
   assert.equal(b.events.some((e) => e.event === 'deviceLink:mnemonic'), true)
@@ -221,7 +222,7 @@ test('linking a device that has notes adds them to the other device', { timeout:
   assert.deepEqual(await b.call('notebook:toBring'), { notes: 3, trash: 1, why: null })
   const { url } = await a.call('device:startPairing')
   await assert.rejects(b.call('device:consumePairLink', { url }), /already has notes/)
-  await b.call('device:consumePairLink', { url, bring: true })
+  await linkDevice(a, b, { url, bring: true })
   assert.equal(await brought(b), true)
 
   const all = ['From A', 'From B', 'Pinned']
@@ -251,8 +252,7 @@ test('notes written, changed or deleted while they are being added come out righ
   const [a, b] = await linkedPair(t, 2)
   await make(a, 'From A')
   const kept = await make(b, 'Kept'), gone = await make(b, 'Gone')
-  const { url } = await a.call('device:startPairing')
-  await b.call('device:consumePairLink', { url, bring: true })
+  await linkDevice(a, b, { bring: true })
   await make(b, 'Late')
   await b.call('note:update', { id: kept, data: write((await b.call('note:open', { id: kept })).state, ['Kept and changed']) })
   await b.call('note:pin', { id: kept, on: true })
@@ -276,8 +276,7 @@ test('adding the notes goes on after the app was closed halfway, without doubles
   t.after(() => { pictures.rehome = rehome })
   let n = 0
   pictures.rehome = (...args) => { if (++n > 30) throw new Error('not yet'); return rehome(...args) }
-  const { url } = await a.call('device:startPairing')
-  await b.call('device:consumePairLink', { url, bring: true })
+  await linkDevice(a, b, { bring: true })
   assert.equal(await waitFor(async () => (await a.call('note:list')).length > 5), true)
   await b.engine.close()
   pictures.rehome = rehome
@@ -307,8 +306,7 @@ test('the other device goes offline while the notes are being added', { timeout:
   t.after(() => { pictures.rehome = rehome })
   let n = 0
   pictures.rehome = (...args) => { if (++n > 26) throw new Error('not yet'); return rehome(...args) }
-  const { url } = await a.call('device:startPairing')
-  await b.call('device:consumePairLink', { url, bring: true })
+  await linkDevice(a, b, { bring: true })
   assert.equal(await waitFor(async () => (await a.call('note:list')).length > 5), true)
   await a.engine.close()
   pictures.rehome = rehome
@@ -331,7 +329,7 @@ test('another device is removed, or this one is, before its notes are added', { 
   const wait = () => { throw new Error('not yet') }
   t.after(() => { move.vaultRows = vaultRows })
   move.vaultRows = wait
-  await b.call('device:consumePairLink', { url, bring: true })
+  await linkDevice(a, b, { url, bring: true })
   const others = async () => (await a.call('device:list')).filter((d) => !d.self)
   assert.equal(await waitFor(async () => (await others()).length === 2), true)
   const cSelf = (await c.call('device:list')).find((d) => d.self).writerKey
@@ -353,8 +351,7 @@ test('a device removed again before its notes are added keeps its own notebook',
   const images = pictures.images
   t.after(() => { pictures.images = images })
   pictures.images = () => { throw new Error('not yet') }
-  const { url } = await a.call('device:startPairing')
-  await b.call('device:consumePairLink', { url, bring: true })
+  await linkDevice(a, b, { bring: true })
   assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true)
   await a.call('device:remove', { writerKey: (await a.call('device:list')).find((d) => !d.self).writerKey }).finally(() => { pictures.images = images })
   assert.equal(await brought(b), true)
@@ -376,7 +373,7 @@ test('a removed device with notes only in the trash can be linked again once the
   assert.deepEqual(await b.call('notebook:toBring'), { notes: 0, trash: 1, why: 'trash' })
   const { url } = await a.call('device:startPairing')
   await assert.rejects(b.call('device:consumePairLink', { url, bring: true }), /in its Trash/)
-  await b.call('device:consumePairLink', { url, bring: true, dropTrash: true })
+  await linkDevice(a, b, { url, bring: true, dropTrash: true })
   assert.equal((await status(b)).groupId, (await status(a)).groupId)
   await make(a, 'New')
   assert.equal(await waitFor(async () => (await titles(b)).includes('New')), true)
@@ -424,8 +421,7 @@ async function linkedPair (t, n) {
 }
 
 async function link (a, b) {
-  const { url } = await a.call('device:startPairing')
-  await b.call('device:consumePairLink', { url })
+  await linkDevice(a, b)
 }
 
 const status = (d) => d.call('notebook:status')
@@ -587,6 +583,54 @@ test('pins, trash and tags changed before following a move are carried, later ch
   assert.equal((await get(n3)).pinned, true, 'A\'s pin on the new notebook stays')
 })
 
+// `device` opens a code. Resolves with the question on `old`; `end` holds how
+// linking ended.
+async function scanned (old, device, url) {
+  const end = { result: null, error: null }
+  device.call('device:consumePairLink', { url, phoneName: 'Pixel 9' }).then((r) => { end.result = r }, (e) => { end.error = e.message })
+  let q = null
+  assert.equal(await waitFor(async () => { q = (await old.call('device:pairingStatus')).confirm; return q }, 60000), true, 'the device with the notes asks')
+  return { q, end }
+}
+
+test('linking asks on the device with the notes, both show the same number and Cancel shares nothing', { timeout: 120000 }, async (t) => {
+  const [a, b] = await linkedPair(t, 2)
+  await make(a, 'From A')
+  const wordsB = (await b.call('device:phrase')).words
+  assert.deepEqual(await b.call('device:pairingStatus'), { confirm: null, number: null })
+  const { url } = await a.call('device:startPairing')
+  assert.match(url, /&v=2$/)
+  await assert.rejects(b.call('device:consumePairLink', { url: url.replace('&v=2', '') }), /Update the app on your other device first/)
+
+  // Cancel on the new device. The code still works.
+  const one = await scanned(a, b, url)
+  await b.call('device:cancelPairing')
+  assert.equal(await waitFor(() => one.end.result), true)
+  assert.deepEqual(one.end.result, { cancelled: true })
+  assert.equal(await waitFor(async () => (await a.call('device:pairingStatus')).confirm === null), true, 'the question goes away')
+
+  // Cancel on the device with the notes. The code is closed.
+  const two = await scanned(a, b, url)
+  assert.deepEqual(await a.call('device:answerPairing', { id: two.q.id, yes: false }), { ok: true })
+  assert.equal(await waitFor(() => two.end.error), true)
+  assert.match(two.end.error, /did not link/)
+  assert.deepEqual((await b.call('device:phrase')).words, wordsB, 'still its own words')
+  assert.deepEqual(await titles(b), [])
+  const next = (await a.call('device:startPairing')).url
+  assert.notEqual(next, url)
+
+  // Link.
+  const three = await scanned(a, b, next)
+  assert.equal(three.q.name, 'Pixel 9')
+  assert.match(three.q.number, /^\d{6}$/)
+  assert.equal((await b.call('device:pairingStatus')).number, three.q.number)
+  assert.deepEqual((await b.call('device:phrase')).words, wordsB, 'nothing before the tap')
+  await a.call('device:answerPairing', { id: three.q.id, yes: true })
+  assert.equal(await waitFor(() => three.end.result?.ok), true)
+  assert.equal(await waitFor(async () => (await titles(b)).join() === 'From A'), true, 'the note arrives')
+  assert.deepEqual(await b.call('device:pairingStatus'), { confirm: null, number: null })
+})
+
 test('restoring with the phrase needs a tap on another device', { timeout: 240000 }, async (t) => {
   const [a, d, e] = await linkedPair(t, 3)
   const { id } = await a.call('note:create')
@@ -609,6 +653,7 @@ test('restoring with the phrase needs a tap on another device', { timeout: 24000
   await a.call('restore:answer', { id: second, allow: true })
   await allowed
   assert.equal(await waitFor(async () => (await e.call('note:list')).some((n) => n.title === 'Kept'), 60000), true)
+  assert.equal([...a.events, ...e.events].some((x) => x.event === 'pairingConfirm' || x.event === 'pairingNumber'), false, 'one tap is enough')
 
   await assert.rejects(d.call('device:restore', { words: 'not a real phrase at all' }), /not a PearNote recovery phrase/)
 })
@@ -711,8 +756,7 @@ test('the notes list keeps up while two devices edit at once and the view is reo
     ids.push(id)
     await a.call('note:update', { id, data: write(null, ['N' + i]) })
   }
-  const { url } = await a.call('device:startPairing')
-  await b.call('device:consumePairLink', { url })
+  await linkDevice(a, b)
   assert.equal(await waitFor(async () => (await b.call('note:list')).length === 10), true)
   // Both write and list at once, so Autobase reorders and cuts the view back.
   const go = async (d, k) => {

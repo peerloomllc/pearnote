@@ -24,6 +24,7 @@ const pictures = require('../src/pictures')
 const share = require('../src/share')
 const seeders = require('../src/seeders')
 const keyring = require('../src/keyring')
+const { linkDevice } = require('./support/linkDevice')
 const { generateMnemonic } = require('@peerloom/device-link/identity')
 
 const SEEDER = path.join(__dirname, '..', '..', 'peerloom-seeder', 'src', 'seeder.js')
@@ -349,8 +350,7 @@ test('while a linked device adds its notes, the keyring of the 12 words stays th
   assert.equal(await waitFor(async () => (await named()) === nbA), true)
   // B has A's words now, and cannot add its notes yet.
   move.vaultRows = () => { throw new Error('not yet') }
-  const { url } = await a.call('device:startPairing')
-  await b0.call('device:consumePairLink', { url, bring: true })
+  await linkDevice(a, b0, { bring: true })
   // Started again meanwhile.
   await seeders.getSeeding(b0.engine).close()
   await b0.engine.close()
