@@ -1,20 +1,26 @@
 // The join handshake, Protomux channel `pearnote/join/1` (wire protocol §9,
 // as amended 2026-12-13), ported from PearOffice's join.js. The invite link
-// never contains the encryption key: a member hands it over only after
-// checking the invite.
+// never contains the encryption key. A device of the person who shared the note
+// first writes down who uses the invite, and hands over the key once its own
+// copy of the note shows them.
 //
-//   joiner -> member   request  { inviteId, identity, proof }
-//   member -> joiner   welcome  { bootstrap, encryptionKey, noteId, role }
+//   joiner -> member   request  { inviteId, identity, proof, claim, device, here }
+//   owner's device     appends  inviteUse { claim, device }
+//   it -> joiner       welcome  { bootstrap, encryptionKey, noteId, role }
 //                      or reject { reason }
-//   joiner opens the base, then
+//   joiner opens the base and is done when it shows them as a member
+//
+// PearNote 1.1.4 and older hand over the key first, and wait for
 //   joiner -> members  claim    { claim, device }      repeated until applied
-//   writer             appends  inviteUse { claim, device }
+// which any writer appends as inviteUse. They ask with { inviteId, identity,
+// proof } only.
 //
 // The same channel carries `device`: one of a member's own devices asking to
 // be admitted (it saw the note's shared/ row in the notebook), and `left`:
 // a member leaving, which any writer appends (a viewer cannot append), and
 // `rekey`, a member asking the owner to move the note, appended the same way.
 
+const Autobase = require('autobase')
 const Protomux = require('protomux')
 const c = require('compact-encoding')
 const b4a = require('b4a')
@@ -40,6 +46,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
   const muxes = new Set()
   const joins = new Map() // baseId -> { link, welcome, channels, timer, done }
   const recentlyAppended = new Map()
+  const answering = new Map() // baseId/inviteId -> the answer being worked on
 
   async function get (baseId, key) {
     const base = ctx.bases.get(baseId)
@@ -88,14 +95,14 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
       }
     })
     if (!ch) return null
-    ch.msg = ch.addMessage({ encoding: c.json, onmessage: (msg) => onMessage(ch, baseId, msg).catch((e) => log('join message failed: ' + e.message)) })
+    ch.msg = ch.addMessage({ encoding: c.json, onmessage: (msg) => onMessage(ch, mux, baseId, msg).catch((e) => log('join message failed: ' + e.message)) })
     ch.open()
     return ch
   }
 
-  async function onMessage (ch, baseId, msg) {
+  async function onMessage (ch, mux, baseId, msg) {
     if (!msg || typeof msg.t !== 'string') return
-    if (msg.t === 'request') return answerRequest(ch, baseId, msg)
+    if (msg.t === 'request') return answerRequest(ch, mux, baseId, msg)
     if (msg.t === 'claim') return takeClaim(baseId, msg)
     if (msg.t === 'device') return takeDevice(baseId, msg)
     if (msg.t === 'left') return takeLeft(baseId, msg)
@@ -109,7 +116,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
       await persist(baseId, j)
       ctx.emit('join:progress', { baseId, stage: 'welcomed' })
       await openBase(baseId, j)
-    } else if (msg.t === 'reject') {
+    } else if (msg.t === 'reject' && !j.welcome) {
       j.reason = String(msg.reason || '').slice(0, 200)
       ctx.emit('join:progress', { baseId, stage: 'waiting', reason: j.reason })
     }
@@ -117,21 +124,94 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
 
   // --- member side -------------------------------------------------------------
 
-  async function answerRequest (ch, baseId, msg) {
-    const reject = (reason) => ch.msg.send({ t: 'reject', reason })
+  // One at a time per invite, so it lets in one person.
+  async function answerRequest (ch, mux, baseId, msg) {
+    if (typeof msg.inviteId !== 'string') return
+    const key = baseId + '/' + msg.inviteId
+    const turn = (answering.get(key) || Promise.resolve()).then(() => answer(baseId, msg, hex(mux.stream.remotePublicKey)))
+    const settled = turn.catch(() => {}).then(() => { if (answering.get(key) === settled) answering.delete(key) })
+    answering.set(key, settled)
+    const reply = await turn
+    if (reply && !ch.closed) ch.msg.send(reply)
+  }
+
+  async function answer (baseId, msg, node) {
+    const reject = (reason) => ({ t: 'reject', reason })
     const note = await get(baseId, 'note')
-    if (!note) return
+    if (!note) return null
+    if (await get(baseId, 'moved')) return reject('This link does not work any more. Ask for a new one')
     const invite = await get(baseId, 'invite/' + msg.inviteId)
     if (!invite) return reject('This device has not seen that invite yet')
-    if (await get(baseId, 'invite-used/' + msg.inviteId)) return reject('This invite has already been used')
-    if (now() > invite.expiresAt) return reject('This invite has expired')
     const p = msg.proof
     if (!p || p.purpose !== w.P.request || p.baseId !== baseId || p.inviteId !== msg.inviteId || p.invitePub !== invite.invitePub || !verifyValueWithSigner(p, 'invitePub')) {
       return reject('This invite does not check out')
     }
+    // Only the devices of the person who shared the note let people in. The
+    // newcomer's screen says so by itself, before this version it did not.
+    if (await myRole(baseId) !== 'owner' || !ctx.bases.get(baseId).writable) return msg.claim ? null : reject('The person who shared this note needs PearNote open to let you in')
     const mine = (await ctx.localDb.get('groups:joined:' + baseId))?.value
     if (!mine || !mine.encryptionKey) return reject('This device cannot share that note')
-    ch.msg.send({ t: 'welcome', bootstrap: mine.bootstrap, encryptionKey: mine.encryptionKey, noteId: note.noteId, role: invite.role })
+    const refused = msg.claim ? await letIn(baseId, invite, msg, node) : await letInOld(baseId, invite, p, node)
+    if (refused) return reject(refused)
+    return { t: 'welcome', bootstrap: mine.bootstrap, encryptionKey: mine.encryptionKey, noteId: note.noteId, role: invite.role }
+  }
+
+  const USED = 'This invite has already been used'
+  const EXPIRED = 'This invite has expired'
+  const isListed = async (baseId, who) => !!(await get(baseId, 'member/' + who))
+
+  // Write down who uses the invite. Returns why they do not get the key, or
+  // null once this device's own copy of the note lists them. Someone listed
+  // already may ask again.
+  async function letIn (baseId, invite, { claim, device, here }, node) {
+    if (!w.validAsk({ claim, device, here }, { baseId, invite, node })) return 'This invite does not check out'
+    if (await isListed(baseId, claim.identity)) return null
+    if (await inviteUsed(baseId, invite.inviteId)) return USED
+    if (now() > invite.expiresAt) return EXPIRED
+    await ctx.localDb.put('let-in:' + baseId + ':' + invite.inviteId, { identity: claim.identity, device, role: invite.role })
+    await ctx.append(baseId, { type: 'inviteUse', claim, device, v: 1 })
+    await ctx.bases.get(baseId).update()
+    return await isListed(baseId, claim.identity) ? null : USED
+  }
+
+  // For people with PearNote 1.1.4 or older, whose request has no claim: this
+  // device lists them itself, and their own devices are added with `admit`
+  // later. Goes in the release after the first one with letIn (TODO.md); such a
+  // request is then answered with "This link needs a newer PearNote. Update the
+  // app, then open the link again".
+  async function letInOld (baseId, invite, { identity: who }, node) {
+    const key = 'let-in-old:' + baseId + ':' + invite.inviteId
+    const had = (await ctx.localDb.get(key))?.value
+    if (had) return had.identity === who && had.node === node && await isListed(baseId, who) ? null : USED
+    if (await inviteUsed(baseId, invite.inviteId)) return USED
+    if (now() > invite.expiresAt) return EXPIRED
+    if (await isListed(baseId, who)) return 'You already have this note'
+    if (!w.canSealTo(who)) return 'This invite does not check out'
+    await ctx.localDb.put(key, { identity: who, node })
+    await ctx.append(baseId, w.memberOp({ baseId, owner: await identity(), identity: who, role: invite.role }))
+    await ctx.bases.get(baseId).update()
+    return await isListed(baseId, who) ? null : USED
+  }
+
+  // Used by someone, as far as this device knows.
+  async function inviteUsed (baseId, inviteId) {
+    return !!(await get(baseId, 'invite-used/' + inviteId)) || !!(await ctx.localDb.get('let-in-old:' + baseId + ':' + inviteId))
+  }
+
+  // Two devices of the owner that could not reach each other may both have let
+  // someone in with the same invite, and the note then lists only one of them.
+  // The device that let in the other one lists them again. Run from note:list.
+  async function listLetIn () {
+    for await (const { key, value } of ctx.localDb.createReadStream({ gt: 'let-in:', lt: 'let-in:~' })) {
+      const [, baseId, inviteId] = key.split(':')
+      const base = ctx.bases.get(baseId)
+      if (!base || !base.writable || answering.has(baseId + '/' + inviteId) || await isListed(baseId, value.identity)) continue
+      const used = await get(baseId, 'invite-used/' + inviteId)
+      // Not listed because they left, or the note moved to new keys.
+      const again = used && used.identity !== value.identity && !(await get(baseId, 'moved'))
+      if (again) await ctx.append(baseId, [w.memberOp({ baseId, owner: await identity(), identity: value.identity, role: value.role }), w.admitOp({ device: value.device })])
+      await ctx.localDb.del(key)
+    }
   }
 
   async function myRole (baseId) {
@@ -150,6 +230,8 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     const invite = await get(baseId, 'invite/' + claim.inviteId)
     if (!invite || invite.invitePub !== claim.invitePub) return
     if (await get(baseId, 'invite-used/' + claim.inviteId)) return
+    // Listed by letInOld: only their device is still to be added.
+    if (await isListed(baseId, claim.identity)) return takeDevice(baseId, { device })
     if (now() > invite.expiresAt) return
     if (!verifyValueWithSigner(claim, 'invitePub') || !verifyValueWithSigner(device, 'identity')) return
     const role = await myRole(baseId)
@@ -249,10 +331,17 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
 
   // --- joiner side -------------------------------------------------------------
 
-  function requestFor (baseId, j) {
-    const kp = w.inviteKeyPair(j.link.seed)
-    const proof = signValue({ purpose: w.P.request, baseId, inviteId: j.link.inviteId, identity: j.identityHex, invitePub: hex(kp.publicKey) }, kp.secretKey)
-    return { t: 'request', inviteId: j.link.inviteId, identity: j.identityHex, proof }
+  // The claim names this device's writer key, so the note's local data goes
+  // under a name that is known before the note is open.
+  const namespaceOf = (j) => 'invite:' + j.link.inviteId
+
+  async function requestFor (baseId, j, id) {
+    const { inviteId, seed } = j.link
+    const kp = w.inviteKeyPair(seed)
+    const proof = signValue({ purpose: w.P.request, baseId, inviteId, identity: j.identityHex, invitePub: hex(kp.publicKey) }, kp.secretKey)
+    const writerKey = hex(await Autobase.getLocalKey(ctx.store.namespace(namespaceOf(j))))
+    const here = w.hereFor({ baseId, inviteId, identity: id, node: hex(ctx.swarm.keyPair.publicKey) })
+    return { t: 'request', inviteId, identity: j.identityHex, proof, ...w.claimFor({ baseId, inviteId, seed, identity: id, writerKey }), here }
   }
 
   async function persist (baseId, j) {
@@ -262,7 +351,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
   async function begin (baseId, j) {
     const id = await identity()
     j.identityHex = hex(id.publicKey)
-    j.request = requestFor(baseId, j)
+    j.request = await requestFor(baseId, j, id)
     joins.set(baseId, j)
     lookFor(baseId, j)
     for (const mux of muxes) openChannel(mux, baseId)
@@ -304,6 +393,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
       discovery.refresh({ server: false, client: true }).catch(() => {})
       // A member that had not set up its listener yet rejected our channel.
       if (!j.welcome) for (const mux of muxes) openChannel(mux, baseId)
+      if (!j.welcome) for (const ch of j.channels) ch.msg.send(j.request)
       j.lookup = setTimeout(again, LOOKUP_EVERY_MS[Math.min(n++, LOOKUP_EVERY_MS.length - 1)])
       if (j.lookup.unref) j.lookup.unref()
     }
@@ -314,7 +404,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
   async function openBase (baseId, j) {
     if (!ctx.bases.get(baseId)) {
       const wel = j.welcome
-      await ctx.joinGroup({ inviteKey: defaultEncodeInvite({ groupId: baseId, groupKey: j.link.groupKey, encryptionKey: wel.encryptionKey, bootstrap: wel.bootstrap, name: 'note' }) })
+      await ctx.joinGroup({ inviteKey: defaultEncodeInvite({ groupId: baseId, groupKey: j.link.groupKey, encryptionKey: wel.encryptionKey, bootstrap: wel.bootstrap, name: 'note' }), namespace: await ctx.localDb.get('groups:joined:' + baseId) ? null : namespaceOf(j) })
     }
     addBase(baseId)
     startClaiming(baseId, j)
@@ -375,7 +465,7 @@ function createJoinService ({ ctx, identity, onJoined = async () => {}, log = ()
     return { welcomed: !!(j && j.welcome) }
   }
 
-  return { onConnection, addBase, start, resume, pending, cancel, sendDevice, sendLeft, sendRekey, sendProfile, doneProfile }
+  return { onConnection, addBase, listLetIn, inviteUsed, start, resume, pending, cancel, sendDevice, sendLeft, sendRekey, sendProfile, doneProfile }
 }
 
 module.exports = { createJoinService, PROTOCOL }

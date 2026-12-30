@@ -26,6 +26,7 @@ const P = {
   invite: 'pearnote/invite/v1',
   join: 'pearnote/join/v1',
   request: 'pearnote/join-request/v1',
+  here: 'pearnote/join-here/v1',
   role: 'pearnote/role/v1',
   move: 'pearnote/move/v1',
   left: 'pearnote/left/v1',
@@ -89,6 +90,21 @@ function claimFor ({ baseId, inviteId, seed, identity, writerKey }) {
   return { claim, device: deviceProof({ baseId, identity, writerKey }) }
 }
 
+// Names the connection a request goes out on (`node`, this device's public key
+// on the network), signed by the person who asks.
+function hereFor ({ baseId, inviteId, identity, node }) {
+  return signValue({ purpose: P.here, baseId, inviteId, identity: hex(identity.publicKey), node }, identity.secretKey)
+}
+
+// Is this a person's own claim on this invite, sent by them over this
+// connection? The claim and the device proof pass the checks apply makes.
+function validAsk ({ claim, device, here }, { baseId, invite, node }) {
+  return signedBy(claim, 'invitePub', P.join, baseId) && signedBy(device, 'identity', P.device, baseId) && signedBy(here, 'identity', P.here, baseId) &&
+    claim.inviteId === invite.inviteId && claim.invitePub === invite.invitePub && here.inviteId === invite.inviteId && !!node && here.node === node &&
+    HEX64.test(claim.identity || '') && claim.identity === device.identity && claim.identity === here.identity &&
+    HEX64.test(claim.writerKey || '') && claim.writerKey === device.writerKey
+}
+
 const admitOp = ({ device }) => ({ type: 'admit', device, v: WIRE_VERSION })
 
 function memberOp ({ baseId, owner, identity, role }) {
@@ -143,6 +159,11 @@ function x25519 (identityHex) {
   const pk = b4a.alloc(32)
   sodium.crypto_sign_ed25519_pk_to_curve25519(pk, b4a.from(identityHex, 'hex'))
   return pk
+}
+
+// Can keys be sealed to this identity when the note moves?
+function canSealTo (identityHex) {
+  try { return HEX64.test(identityHex || '') && !!x25519(identityHex) } catch { return false }
 }
 
 function sealTo (obj, identityHex) {
@@ -436,6 +457,9 @@ module.exports = {
   foundingOps,
   inviteOp,
   claimFor,
+  hereFor,
+  validAsk,
+  canSealTo,
   admitOp,
   memberOp,
   roleOp,
