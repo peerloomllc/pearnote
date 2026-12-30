@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { ArrowLeft, CaretDown, CaretRight, Copy, Check, ArrowSquareOut } from '@phosphor-icons/react'
 import { call } from './ipc.js'
-import { Sheet } from './Devices.jsx'
+import { Sheet, copyText } from './Devices.jsx'
 import { isDesktop } from './Desktop.jsx'
 import WhatsNew from './WhatsNew.jsx'
 import {
@@ -17,14 +17,6 @@ const APP_VERSION = process.env.APP_VERSION
 const REPO_URL = 'https://github.com/peerloomllc/pearnote'
 
 const openUrl = (url) => { call('shell:openUrl', { url }).catch(() => {}) }
-
-async function copyText (value) {
-  try { await navigator.clipboard.writeText(value) } catch {
-    const t = document.createElement('textarea'); t.value = value; document.body.appendChild(t); t.select()
-    try { document.execCommand('copy') } catch {}
-    t.remove()
-  }
-}
 
 function Section ({ id, title, open, toggle, children }) {
   const on = open === id

@@ -21,9 +21,14 @@ module.exports = async function devices (t) {
 
   await click('Link another')
   await waitFor('QR code', "!!document.querySelector('.sheet img[src^=\"data:image/svg+xml\"]')", 60000)
+  // Kept in the page, so that a test run leaves the computer's clipboard alone.
+  await js('navigator.clipboard.writeText = async (text) => { window.copied = text }; true')
+  await click('Copy link')
+  await waitFor('Copied', "window.copied?.startsWith('pearnote://pair?') && document.querySelector('.sheet').textContent.includes('Copied')")
   await click('Close')
   await waitFor('sheet closed', "!document.querySelector('.sheet')")
   step('link code')
+  step('copy link')
 
   await click('Link this one')
   await js("document.querySelector('.sheet textarea').focus()")

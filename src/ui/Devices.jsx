@@ -1,16 +1,24 @@
 // Your devices (wire protocol §7): the devices linked to this notebook, a QR
 // to link another one, the scanner for linking this one, and the recovery
 // phrase. The pair link carries the recovery phrase's identity, so it is only
-// ever shown as a QR between the person's own devices.
+// for the person's own devices, as a QR or copied and pasted.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
-import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash, PencilSimple } from '@phosphor-icons/react'
+import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash, PencilSimple, Copy, Check } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { phraseShown, markPhraseShown } from './phraseNudge.js'
 import { useBackClose } from './backStack.js'
 import { isDesktop } from './Desktop.jsx'
+
+export async function copyText (value) {
+  try { await navigator.clipboard.writeText(value) } catch {
+    const t = document.createElement('textarea'); t.value = value; document.body.appendChild(t); t.select()
+    try { document.execCommand('copy') } catch {}
+    t.remove()
+  }
+}
 
 export function QrImage ({ text, size = 220 }) {
   const [url, setUrl] = useState(null)
@@ -116,7 +124,9 @@ function ShowCode ({ onClose, count }) {
   const [link, setLink] = useState(null)
   const [error, setError] = useState(null)
   const [closed, setClosed] = useState(false) // LinkConfirm.jsx said why
+  const [copied, setCopied] = useState(false)
   const start = useRef(count)
+  const copy = async () => { await copyText(link); setCopied(true); setTimeout(() => setCopied(false), 2000) }
   const make = () => { setClosed(false); setLink(null); call('device:startPairing').then((r) => setLink(r.url)).catch((e) => setError(e.message)) }
   useEffect(() => {
     make()
@@ -137,12 +147,15 @@ function ShowCode ({ onClose, count }) {
   }
   return (
     <Sheet title='Link another device' onClose={() => onClose(false)}>
-      <p className='muted tight'>On the other device, open PearNote, tap Your devices, then Link this one and scan this code. Both then show a number to compare. The code works for 10 minutes.</p>
+      <p className='muted tight'>On the other device, open PearNote, tap Your devices, then Link this one and scan this code, or copy the link and paste it there. Both then show a number to compare. The code works for 10 minutes.</p>
       {link && <QrImage text={link} />}
       {!link && !error && <p className='muted tight'>Making a code...</p>}
       {error && <p className='muted tight error'>{error}</p>}
-      <p className='muted tight'>The code hands over your notes and your recovery phrase. Only scan it with your own device.</p>
-      <div className='btn-pair'><button className='btn secondary' onClick={() => onClose(false)}>Close</button></div>
+      <p className='muted tight'>The code hands over your notes and your recovery phrase. Only use it with your own device.</p>
+      <div className='btn-pair'>
+        <button className='btn secondary' onClick={() => onClose(false)}>Close</button>
+        <button className='btn' data-haptic='success' disabled={!link} onClick={copy}>{copied ? <Check size={20} weight='bold' /> : <Copy size={20} />}{copied ? 'Copied' : 'Copy link'}</button>
+      </div>
     </Sheet>
   )
 }
