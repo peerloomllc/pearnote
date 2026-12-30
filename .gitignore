@@ -8,6 +8,7 @@ node_modules/
 dist/
 /build/
 desktop/build/resources/
+desktop/build/spelling/
 .expo/
 /android/
 /ios/

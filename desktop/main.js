@@ -8,6 +8,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { Worklet } = require('./worklet')
 const { resolvePaths } = require('./paths')
+const spelling = require('./spellcheck')
 const { createLoginItem } = require('./login')
 const { startUpdates } = require('./updates')
 const { installMenuEntry } = require('./appimage')
@@ -466,6 +467,7 @@ app.on('second-instance', (_e, argv) => {
 app.on('open-url', (e, url) => { e.preventDefault(); sendLink(linkIn([url])) }) // macOS
 
 app.whenReady().then(async () => {
+  if (process.platform !== 'darwin') spelling.neverFetch()
   if (MOVING) return // desktop/moving.js
   // The chosen data folder is not there (a drive unplugged): never start
   // fresh, which would make a new identity. Ask instead.
@@ -496,6 +498,7 @@ app.whenReady().then(async () => {
     return
   }
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }]) : null)
+  if (process.platform !== 'darwin') try { spelling.useOwnLists(paths.spelling) } catch (err) { log('spellcheck:', err.message) }
   // The page waits for the engine: its first calls need init to have run.
   try {
     await startWorklet()
@@ -503,7 +506,6 @@ app.whenReady().then(async () => {
     log('worklet failed to start:', err.message)
     dialog.showErrorBox('PearNote could not start', err.message)
   }
-  if (process.platform === 'win32') require('./spellcheck').useWordList().catch((err) => log('spellcheck:', err.message))
   syncLoginItem()
   createWindow()
   if (settings.keepOnline) createTray()

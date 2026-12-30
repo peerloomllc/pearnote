@@ -3,6 +3,13 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-30 - The spelling lists are part of the app
+
+Tier: T1 (Linux and Windows apps). Chosen by Tim 2026-12-30.
+Choice: `scripts/spelling-lists.js` takes every language's list from the Electron release the app is built with, and `desktop/spellcheck.js` copies the person's into Electron's `Dictionaries` folder before Electron looks for it. The address Electron would fetch from is replaced by one that never answers.
+Alternatives: naming Google on the privacy page or asking first - PearNote would still contact Google. Only the common languages - the others would lose their spelling check.
+Consequence: a download is about 25 to 33 MB larger. After an Electron update the lists change with it; the smoke test part "spelling" fails when a language has none.
+
 ## 2026-12-30 - Own devices prove the key before they write in the notebook
 
 Tier: T3 (who may write in a base). Proposal approved by Tim 2026-12-30. No new op or row, and the rules of apply are unchanged, so old and new versions build the same notebook.

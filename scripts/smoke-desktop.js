@@ -21,6 +21,7 @@ if (bad.length) { console.error('unknown part ' + bad.join(', ') + ' (parts: ' +
 
 execFileSync(process.execPath, [path.join(root, 'scripts', 'build-ui.mjs')], { cwd: root, stdio: 'inherit' })
 execFileSync(process.execPath, [path.join(root, 'scripts', 'build-worklet.js')], { cwd: root, stdio: 'inherit' })
+if (process.platform !== 'darwin') execFileSync(process.execPath, [path.join(root, 'scripts', 'spelling-lists.js')], { cwd: root, stdio: 'inherit' })
 // npm sometimes installs the Bare binary without the execute bit.
 const bare = path.join(root, 'node_modules', `bare-runtime-${process.platform}-${process.arch}`, 'bin', process.platform === 'win32' ? 'bare.exe' : 'bare')
 if (process.platform !== 'win32') fs.chmodSync(bare, 0o755)
