@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
+import LinkConfirm from './LinkConfirm.jsx'
 import { installHaptics } from './ipc.js'
 import { readKept } from './unsaved.js'
 import { injectGlobalStyles, setTheme, loadTheme, setLook, loadLook, setMidnight, loadMidnight } from './theme.js'
@@ -24,7 +25,7 @@ function fatal (what, err) {
 window.addEventListener('error', (e) => fatal('error', e && (e.error || e.message)))
 
 try {
-  createRoot(document.getElementById('root')).render(<ErrorBoundary><App /></ErrorBoundary>)
+  createRoot(document.getElementById('root')).render(<ErrorBoundary><App /><LinkConfirm /></ErrorBoundary>)
 } catch (e) {
   fatal('mount', e)
 }

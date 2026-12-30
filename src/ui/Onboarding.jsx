@@ -12,7 +12,7 @@ import { useBackClose } from './backStack.js'
 // Set once first run is over (finished, skipped or linked); never cleared.
 const DONE_KEY = 'pearnote:firstRun'
 export const firstRunDone = () => { try { return !!localStorage.getItem(DONE_KEY) } catch { return true } }
-const markDone = () => { try { localStorage.setItem(DONE_KEY, 'done') } catch {} }
+export const markDone = () => { try { localStorage.setItem(DONE_KEY, 'done') } catch {} }
 
 // The app icon (design/icon/pearnote.svg) with rounded corners; its three
 // lines write themselves in.

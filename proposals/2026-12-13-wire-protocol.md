@@ -279,6 +279,10 @@ in PearCare §3a:
 pearnote://pair?topic={hex}&handshake={hex}&identity={hex}&expires={ms}
 ```
 
+Amended 2026-12-30: the link carries `&v=2`. The showing device asks before it
+hands anything over, and both devices show the same six digits (device-link's
+`confirmLink`). A link or a device without it is refused.
+
 During the handshake `collectGroups` hands the new device the notebook's keys
 and `seedGroups` opens it. The new device appends its `device` op; an
 existing device appends `addWriter` for it. Every `shared/` row is then on
@@ -496,6 +500,12 @@ Every own device listens on it while PearNote is open. They speak
   "A device with your 12 words wants your notes" with Allow and Don't allow.
   On Allow it starts pairing and sends `link { url }`, a normal pair link
   (§7). On Don't allow it sends `no`.
+
+Amended 2026-12-30: `challenge` carries `v: 2`, and `sig` is over
+`blake2b("pearnote/restore/2" || nonce || the connection's handshake hash)`.
+The link sent after Allow links without a second question, and the restoring
+device takes it only when its identity is the one of the words. An answer
+without `v` counts as a device that needs an update.
 
 The restoring device consumes the link and is linked as in §7. A stolen
 device that asks is refused unless someone taps Allow on a device they hold.

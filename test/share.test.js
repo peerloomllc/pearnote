@@ -18,6 +18,7 @@ const notes = require('../src/notes')
 const devices = require('../src/devices')
 const pictures = require('../src/pictures')
 const share = require('../src/share')
+const { linkDevice } = require('./support/linkDevice')
 
 function driver (dir, bootstrap) {
   const responses = []
@@ -117,7 +118,7 @@ test('a device with a shared note cannot join another one; a note it stopped sha
 
   await b.call('note:stopSharing', { id })
   assert.deepEqual(await b.call('notebook:toBring'), { notes: 1, trash: 0, why: null })
-  await b.call('device:consumePairLink', { url, bring: true })
+  await linkDevice(a, b, { url, bring: true })
   await assert.rejects(b.call('note:share', { id }), /still being added/)
   assert.equal(await waitFor(async () => { await b.call('note:list'); return !(await b.call('notebook:status')).bringing }), true)
   for (const d of [a, b]) {
@@ -214,8 +215,7 @@ test('the owner\'s linked device gets the shared note and its edits reach the ot
   await b.call('note:join', { url: inv.url })
   assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined')), true)
 
-  const { url } = await a.call('device:startPairing')
-  await a2.call('device:consumePairLink', { url })
+  await linkDevice(a, a2)
   assert.equal(await waitFor(async () => (await a2.call('note:list')).some((n) => n.id === id && n.shared === 'owner')), true, 'A2 lists the shared note')
   // A2 writes; until it is added to the note base the edit waits in the
   // notebook and is carried over.
@@ -382,8 +382,7 @@ test('leaving a note closes its base on your other devices', { timeout: 240000 }
   const inv = await a.call('note:invite', { id, role: 'editor' })
   await b.call('note:join', { url: inv.url })
   assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined')), true)
-  const { url } = await b.call('device:startPairing')
-  await b2.call('device:consumePairLink', { url })
+  await linkDevice(b, b2)
   assert.equal(await waitFor(async () => (await b2.call('note:list')).some((n) => n.id === id)), true, 'B2 lists the shared note')
   let baseId = null
   const find = async () => { for (const [gid, base] of b2.engine.bases) if ((await base.view.get('note'))?.value?.noteId === id) baseId = gid; return !!baseId }
@@ -402,8 +401,7 @@ test('removing one of your devices moves the notes you shared',{ timeout: 300000
   const inv = await a.call('note:invite', { id, role: 'editor' })
   await b.call('note:join', { url: inv.url })
   assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined')), true)
-  const { url } = await a.call('device:startPairing')
-  await a2.call('device:consumePairLink', { url })
+  await linkDevice(a, a2)
   assert.equal(await waitFor(async () => (await a2.call('note:list')).some((n) => n.id === id)), true, 'A2 has the note')
   assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true, 'A lists A2')
   const before = (await a.call('device:list')).find((d) => !d.self)
@@ -537,8 +535,7 @@ for (const role of ['editor', 'viewer']) {
     const inv = await a.call('note:invite', { id, role })
     await b.call('note:join', { url: inv.url })
     assert.equal(await waitFor(async () => b.events.some((e) => e.event === 'note:joined')), true)
-    const { url } = await b.call('device:startPairing')
-    await b2.call('device:consumePairLink', { url })
+    await linkDevice(b, b2)
     assert.equal(await waitFor(async () => (await b2.call('note:list')).some((n) => n.id === id)), true, 'B2 has the note')
     assert.equal(await waitFor(async () => (await b.call('device:list')).length === 2), true, 'B lists B2')
     await b.call('device:remove', { writerKey: (await b.call('device:list')).find((d) => !d.self).writerKey })
@@ -668,8 +665,7 @@ test('a note shared with you starts from what is in it', { timeout: 240000 }, as
   const [a, b, b2] = await people(t, 3)
   const { id } = await b.call('note:create')
   await b.call('note:update', { id, data: write(null, ['Old', 'deleted since']) })
-  const { url } = await b.call('device:startPairing')
-  await b2.call('device:consumePairLink', { url })
+  await linkDevice(b, b2)
   assert.equal(await waitFor(async () => (await titleOf(b2, id) || '').includes('deleted since')), true)
   await new Promise((resolve) => setTimeout(resolve, 3000)) // b2 keeps its copy
   await b.call('note:purge', { id })
@@ -710,8 +706,7 @@ test('typing on a device that was offline while the note moved is kept', { timeo
   const pic = Buffer.from('a picture added offline')
   const { id: vault } = await a.call('vault:create', { name: 'Work' })
   await a.call('vault:open', { vault: 'main' })
-  const { url } = await a.call('device:startPairing')
-  await b.call('device:consumePairLink', { url })
+  await linkDevice(a, b)
   const stateOf = async (d) => (await d.call('note:open', { id })).state
   assert.equal(await waitFor(async () => (await b.call('vault:list')).length === 2 && await titleOf(b, id) === 'one'), true, 'B has both vaults and the note')
   assert.equal(await waitFor(async () => (await b.call('notebook:status')).writable !== false), true)
@@ -739,8 +734,7 @@ test('a very big note is still there after a device is removed', { timeout: 1800
   const [a, a2] = await people(t, 2)
   const { id } = await a.call('note:create')
   for (let i = 0; i < 2; i++) await a.call('note:update', { id, data: write((await a.call('note:open', { id })).state, ['Big', 'x'.repeat(2e6 * (i + 1))]) })
-  const { url } = await a.call('device:startPairing')
-  await a2.call('device:consumePairLink', { url })
+  await linkDevice(a, a2)
   assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true)
   const other = (await a.call('device:list')).find((d) => !d.self)
   await a.call('device:remove', { writerKey: other.writerKey })

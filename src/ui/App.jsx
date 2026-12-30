@@ -21,7 +21,7 @@ import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
 import { ShareSheet, JoinSheet } from './Share.jsx'
 import { SeederSection } from './Seeder.jsx'
 import AboutScreen from './About.jsx'
-import FirstRun, { firstRunDone } from './Onboarding.jsx'
+import FirstRun, { firstRunDone, markDone } from './Onboarding.jsx'
 import WhatsNew, { readWhatsNew } from './WhatsNew.jsx'
 import { Avatar, makeAvatar } from './Avatar.jsx'
 import { flush, forget, useUnsaved } from './unsaved.js'
@@ -1081,6 +1081,8 @@ export default function App () {
   // `tour` is the tour again from About.
   const [first, setFirst] = useState(() => (firstRunDone() ? null : 'welcome'))
   const [tour, setTour] = useState(false)
+  // Linked from the welcome page, also when the page was loaded again meanwhile.
+  useEffect(() => on('paired', (d) => { if (d?.role === 'secondary') { markDone(); setFirst(null) } }), [])
   const screenRef = useRef(screen)
   screenRef.current = screen
   // The phone's Back button: the shell sends 'back' while we can go back.

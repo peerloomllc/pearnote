@@ -50,7 +50,7 @@ async function storeMnemonic (mnemonic: string) {
 
 // What the page may ask the worklet for. The recovery phrase is not in it: the
 // shell shows the words itself (shell:phrase). desktop/main.js has the same list.
-const ALLOWED = /^((note|notebook|vault|folder|tag|word|picture|profile|relay|seeder|restore):[A-Za-z]+|device:(list|remove|restore|setNickname|startPairing|cancelPairing|consumePairLink))$/
+const ALLOWED = /^((note|notebook|vault|folder|tag|word|picture|profile|relay|seeder|restore):[A-Za-z]+|device:(list|remove|restore|setNickname|startPairing|cancelPairing|consumePairLink|pairingStatus|answerPairing))$/
 
 // The WebView only ever shows the app's own page (from PearOffice). Android
 // reports a message's sender as an origin, with no trailing slash.
@@ -92,16 +92,18 @@ function sendToWorklet (msg: any) {
 // of a screen that never loads.
 const IPC_TIMEOUT_MS = 20_000
 const IPC_TIMEOUT_SLOW_MS = 120_000
-const SLOW_METHODS = new Set(['init', 'notebook:status', 'device:startPairing', 'device:consumePairLink', 'device:remove', 'restore:answer', 'restore:editHere'])
+const SLOW_METHODS = new Set(['init', 'notebook:status', 'device:startPairing', 'device:answerPairing', 'device:remove', 'restore:answer', 'restore:editHere'])
 // Restoring waits for the person to tap Allow on another device, then links.
 const IPC_TIMEOUT_RESTORE_MS = 240_000
+// The person has to tap Link on the other device first. A code lasts 10 minutes.
+const IPC_TIMEOUT_LINK_MS = 11 * 60_000
 // Pairing with a seeder waits up to its 5-minute pairing window (core's
 // PAIR_WINDOW_MS), as in PearCare.
 const IPC_TIMEOUT_PAIR_MS = 330_000
 function callRaw (method: string, args: any = {}): Promise<any> {
   return new Promise((resolve) => {
     const id = _nextId++
-    const ms = method === 'seeder:pair' ? IPC_TIMEOUT_PAIR_MS : method === 'device:restore' ? IPC_TIMEOUT_RESTORE_MS : SLOW_METHODS.has(method) ? IPC_TIMEOUT_SLOW_MS : IPC_TIMEOUT_MS
+    const ms = method === 'device:consumePairLink' ? IPC_TIMEOUT_LINK_MS : method === 'seeder:pair' ? IPC_TIMEOUT_PAIR_MS : method === 'device:restore' ? IPC_TIMEOUT_RESTORE_MS : SLOW_METHODS.has(method) ? IPC_TIMEOUT_SLOW_MS : IPC_TIMEOUT_MS
     const timer = setTimeout(() => {
       if (!_pending.delete(id)) return
       resolve({ id, error: `the engine did not answer ${method} within ${Math.round(ms / 1000)}s` })
@@ -109,6 +111,15 @@ function callRaw (method: string, args: any = {}): Promise<any> {
     _pending.set(id, (msg) => { clearTimeout(timer); resolve(msg) })
     sendToWorklet({ id, method, args })
   })
+}
+// A plain name for this device until the person renames it (Your devices): the
+// model on Android, iPhone or iPad on iOS. Also in the question on the other
+// device while linking. From PearCare.
+function deviceModel (): string {
+  const k: any = (Platform as any).constants || {}
+  if (Platform.OS !== 'android') return (Platform as any).isPad ? 'iPad' : 'iPhone'
+  const model = [k.Manufacturer, k.Model].filter(Boolean).join(' ').trim() || 'Android phone'
+  return model.charAt(0).toUpperCase() + model.slice(1)
 }
 function emitEvent (event: string, data?: any) {
   _webViewRef?.current?.injectJavaScript(`window.__pearEvent(${JSON.stringify(event)}, ${JSON.stringify(data ?? null)}); true;`)
@@ -365,15 +376,7 @@ export default function Shell () {
     const { id, method, args } = msg
     try {
       switch (method) {
-        // A plain name for this device until the person renames it (Your
-        // devices): the model on Android, iPhone or iPad on iOS. From PearCare.
-        case 'shell:deviceModel': {
-          const k: any = (Platform as any).constants || {}
-          const android = [k.Manufacturer, k.Model].filter(Boolean).join(' ').trim()
-          const ios = (Platform as any).isPad ? 'iPad' : 'iPhone'
-          const model = Platform.OS === 'android' ? (android || 'Android phone') : ios
-          return reply(id, { model: model.charAt(0).toUpperCase() + model.slice(1) })
-        }
+        case 'shell:deviceModel': return reply(id, { model: deviceModel() })
         case 'shell:haptic': {
           const k = args?.kind
           try {
@@ -521,7 +524,7 @@ export default function Shell () {
         }
         default: {
           if (!ALLOWED.test(String(method))) return replyError(id, 'not available')
-          const wm = await callRaw(method, args)
+          const wm = await callRaw(method, method === 'device:consumePairLink' ? { ...args, phoneName: deviceModel() } : args)
           if (wm?.error) return replyError(id, wm.error)
           return reply(id, wm?.result)
         }

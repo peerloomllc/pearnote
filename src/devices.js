@@ -3,7 +3,8 @@
 //
 // device-link keeps the person's identity (the 12-word recovery phrase) and a
 // small personal base holding only the device roster. Linking hands the new
-// device the phrase and, through the group plugin, the notebook's keys. The
+// device the phrase and, through the group plugin, the notebook's keys, once
+// the person taps Link and both devices show the same number (confirmLink). The
 // new device joins the notebook and core's pair hello makes it a writer.
 //
 // The phrase lives in the OS keystore, owned by the shell, as in PearCare and
@@ -33,11 +34,13 @@ const CONSUME_TIMEOUT_MS = 90_000
 // retry timed out at 90 s.
 const PAIR_LOOK_AGAIN_MS = [3000, 4000, 5000, 8000, 10000, 10000, 10000, 10000, 10000, 10000]
 
-// The phrase in memory, per engine (tests run two devices in one process).
+// The phrase in memory, per engine (tests run two devices in one process), this
+// device's name for the question on the other one and whether the person is
+// linking with a code here (`scanned`, no number while restoring).
 const phrases = new WeakMap()
 function phraseFor (ctx) {
   let st = phrases.get(ctx.engine)
-  if (!st) { st = { mnemonic: null, provisioned: false, unreadable: false }; phrases.set(ctx.engine, st) }
+  if (!st) { st = { mnemonic: null, provisioned: false, unreadable: false, name: '', scanned: false }; phrases.set(ctx.engine, st) }
   return st
 }
 
@@ -87,6 +90,9 @@ function makeGroupPlugin (ctx) {
   }
 }
 
+// device-link events the page gets (src/ui/LinkConfirm.jsx).
+const TO_PAGE = new Set(['pairingConfirm', 'pairingConfirmGone', 'pairingFailed', 'paired'])
+
 // One device-link per engine, started on first use.
 const links = new WeakMap()
 function getDeviceLink (ctx) {
@@ -106,6 +112,8 @@ function getDeviceLink (ctx) {
       keystore: makeKeystore(ctx),
       channel: PAIR_CHANNEL,
       platform: '',
+      confirmLink: true,
+      deviceName: () => st.name,
       moveLegacyBases: false,
       pairLookAgainDelays: PAIR_LOOK_AGAIN_MS,
       // No personal records: the roster is device-link's own. Needed so
@@ -116,6 +124,7 @@ function getDeviceLink (ctx) {
       onEvent: (event, data) => {
         // Event names only: some events carry keys.
         try { console.warn('[pearnote trace] dl:' + event) } catch {}
+        if (TO_PAGE.has(event) || (event === 'pairingNumber' && st.scanned)) { try { ctx.emit(event, data) } catch {} }
         if (event === 'linkedDevicesChanged' || event === 'paired') { try { ctx.emit('devices:changed', {}) } catch {} }
         // A linked device now holds the other device's phrase: listen on its topic.
         if (event === 'paired' && dl) listenForRestore(ctx, dl)
@@ -161,10 +170,26 @@ async function useIdentity (ctx, words) {
 }
 
 function listenForRestore (ctx, dl) {
-  try { restore.listen(ctx, phraseFor(ctx).mnemonic, dl.identityPublicKeyHex, () => methods['device:startPairing']({}, ctx)) } catch {}
+  try { restore.listen(ctx, phraseFor(ctx).mnemonic, dl.identityPublicKeyHex, () => makeCode(ctx, { confirmed: true })) } catch {}
 }
 
 const pairings = new WeakMap()
+
+// A link for one device that works for ten minutes. `confirmed`: for a restore
+// allowed here, so it links without asking again and is never shown.
+async function makeCode (ctx, { confirmed = false } = {}) {
+  await notes.notebook(ctx)
+  const dl = await getDeviceLink(ctx)
+  if (!dl.isEnabled) await dl.enable()
+  const inv = await dl.startPairing({ confirmed })
+  const expiresMs = Math.min(Number(inv.expiresAt) || Infinity, Date.now() + PAIR_TTL_MS)
+  const old = pairings.get(ctx.engine)
+  if (old) clearTimeout(old)
+  const timer = setTimeout(() => { try { if (dl.getPairingStatus().active) dl.cancelPairing() } catch {} }, Math.max(0, expiresMs - Date.now()))
+  if (typeof timer.unref === 'function') timer.unref()
+  pairings.set(ctx.engine, timer)
+  return { url: encodePairLink({ topic: inv.topicHex, handshake: inv.handshakeHex, identity: inv.identityHex, expiresMs, v: inv.v }), expiresAt: expiresMs }
+}
 
 const NO_LINK = {
   pending: 'This device is still adding its notes to your other device. Try again when that is done.',
@@ -196,18 +221,25 @@ function readLink (url) {
 
 // What this device has goes to the other device's notebook (seedGroups).
 // `dropTrash`: not its trash and empty vaults, when restoring or when its
-// notebook is an old one.
+// notebook is an old one. { cancelled: true } when the person cancels here.
 async function linkTo (ctx, parsed, dropTrash = false) {
   const dl = await getDeviceLink(ctx)
   let timer = null
   const timeout = new Promise((_resolve, reject) => {
-    timer = setTimeout(() => {
-      try { dl.cancelPairing() } catch {}
+    const check = () => {
+      // While the number shows, the other device waits for the person.
+      if (dl.getPairingStatus().number) { timer = setTimeout(check, CONSUME_TIMEOUT_MS); return }
       reject(new Error('Could not reach your other device. Check PearNote is open on both and both are online, then try again.'))
-    }, CONSUME_TIMEOUT_MS)
+      try { dl.cancelPairing() } catch {}
+    }
+    timer = setTimeout(check, CONSUME_TIMEOUT_MS)
   })
   bringing.setLinking(ctx, { dropTrash })
-  try { await Promise.race([dl.consumePairLink(parsed), timeout]) } finally {
+  try { await Promise.race([dl.consumePairLink(parsed), timeout]) } catch (e) {
+    if (e?.code === 'stopped') return { cancelled: true }
+    if (/expired/.test(e?.message)) throw new Error('This code has run out. Make a new one on your other device.')
+    throw e
+  } finally {
     clearTimeout(timer)
     bringing.setLinking(ctx, null)
   }
@@ -231,20 +263,22 @@ const methods = {
     return { words: m ? m.split(/\s+/) : [] }
   },
 
-  // The device that has the notebook: a link to show as a QR. Ten minutes,
-  // one device.
-  'device:startPairing': async (_args, ctx) => {
-    await notes.notebook(ctx)
-    const dl = await getDeviceLink(ctx)
-    if (!dl.isEnabled) await dl.enable()
-    const inv = await dl.startPairing()
-    const expiresMs = Math.min(Number(inv.expiresAt) || Infinity, Date.now() + PAIR_TTL_MS)
-    const old = pairings.get(ctx.engine)
-    if (old) clearTimeout(old)
-    const timer = setTimeout(() => { try { if (dl.getPairingStatus().active) dl.cancelPairing() } catch {} }, Math.max(0, expiresMs - Date.now()))
-    if (typeof timer.unref === 'function') timer.unref()
-    pairings.set(ctx.engine, timer)
-    return { url: encodePairLink({ topic: inv.topicHex, handshake: inv.handshakeHex, identity: inv.identityHex, expiresMs }), expiresAt: expiresMs }
+  // The device that has the notebook: a link to show as a QR. This device
+  // asks before it links: 'pairingConfirm', answered with device:answerPairing.
+  'device:startPairing': async (_args, ctx) => makeCode(ctx),
+
+  // What LinkConfirm shows when the page was loaded again: the open question
+  // (this device has the notes) or the number (this is the new device).
+  'device:pairingStatus': async (_args, ctx) => {
+    const { confirm = null, number = null } = links.has(ctx.engine) ? (await getDeviceLink(ctx)).getPairingStatus() : {}
+    return { confirm, number: phraseFor(ctx).scanned ? number : null }
+  },
+
+  // The person's answer to 'pairingConfirm'. No closes the code for good.
+  'device:answerPairing': async ({ id, yes } = {}, ctx) => {
+    const ok = await (await getDeviceLink(ctx)).answerPairing(id, yes === true)
+    if (yes !== true) ctx.emit('pairingFailed', { code: 'cancelled' })
+    return { ok }
   },
 
   'device:cancelPairing': async (_args, ctx) => {
@@ -267,14 +301,21 @@ const methods = {
   },
 
   // The new device reads the link. Its own notes are added to the other
-  // device's, which the person has to agree to (`bring`).
-  'device:consumePairLink': async ({ url, bring, dropTrash } = {}, ctx) => {
+  // device's, which the person has to agree to (`bring`). The other device asks
+  // first and shows `phoneName` there.
+  'device:consumePairLink': async ({ url, bring, dropTrash, phoneName } = {}, ctx) => {
     const parsed = readLink(url)
     const has = await notes.holding(ctx)
     const why = await noLink(ctx, has)
     if (why && !(why === 'trash' && dropTrash === true)) throw new Error(NO_LINK[why])
     if ((has.notes || has.trash) && bring !== true) throw new Error('This device already has notes.')
-    return linkTo(ctx, parsed, await isOld(ctx))
+    const st = phraseFor(ctx)
+    st.name = typeof phoneName === 'string' ? phoneName : ''
+    st.scanned = true
+    try { return await linkTo(ctx, parsed, await isOld(ctx)) } finally {
+      st.scanned = false
+      ctx.emit('pairingNumber', { number: null })
+    }
   },
 
   // A new device with the recovery phrase: ask one of the person's other

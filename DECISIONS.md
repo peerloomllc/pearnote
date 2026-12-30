@@ -3,6 +3,13 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-30 - Linking a device asks first and shows the same number on both
+
+Tier: T3 (the own-device link and the restore question). Proposal approved by Tim 2026-12-29.
+Choice: device-link runs with `confirmLink: true` (0.5.1). The device with the notes asks "Link this device?" with the other device's model, both show the same six digits, and only a tap on Link hands anything over. Cancel closes the code for good. The link carries `v=2`. Restoring with the 12 words keeps its one question on the other device (Allow): that code links without asking again and is never shown. The restoring device signs the connection too, and takes a link only from the identity of its words.
+Limits: both devices need this version to link or restore. A device or a link without it is refused with what to update. Devices that are linked already are not affected.
+Consequence: `device:consumePairLink` waits for a person, up to the 10 minutes of the code. Without a connection it still gives up after 90 seconds. `LinkConfirm` is rendered in main.jsx, outside App, because the question can come on any screen.
+
 ## 2026-12-29 - A device with notes can be linked, and brings them along
 
 Tier: T3. No new op, row or message, and the link and its handshake are unchanged.

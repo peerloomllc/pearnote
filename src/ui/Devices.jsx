@@ -115,15 +115,29 @@ export function Ask ({ title, text, yes, onYes, onClose }) {
 function ShowCode ({ onClose, count }) {
   const [link, setLink] = useState(null)
   const [error, setError] = useState(null)
+  const [closed, setClosed] = useState(false) // LinkConfirm.jsx said why
   const start = useRef(count)
+  const make = () => { setClosed(false); setLink(null); call('device:startPairing').then((r) => setLink(r.url)).catch((e) => setError(e.message)) }
   useEffect(() => {
-    call('device:startPairing').then((r) => setLink(r.url)).catch((e) => setError(e.message))
-    return () => { call('device:cancelPairing').catch(() => {}) }
+    make()
+    const off = on('pairingFailed', () => setClosed(true))
+    return () => { off(); call('device:cancelPairing').catch(() => {}) }
   }, [])
   useEffect(() => { if (count > start.current) onClose(true) }, [count])
+  if (closed) {
+    return (
+      <Sheet title='Link another device' onClose={() => onClose(false)}>
+        <p className='muted tight'>The code is closed.</p>
+        <div className='btn-pair'>
+          <button className='btn secondary' onClick={() => onClose(false)}>Close</button>
+          <button className='btn' onClick={make}>New code</button>
+        </div>
+      </Sheet>
+    )
+  }
   return (
     <Sheet title='Link another device' onClose={() => onClose(false)}>
-      <p className='muted tight'>On the other device, open PearNote, tap Your devices, then Link this one and scan this code. It works for 10 minutes.</p>
+      <p className='muted tight'>On the other device, open PearNote, tap Your devices, then Link this one and scan this code. Both then show a number to compare. The code works for 10 minutes.</p>
       {link && <QrImage text={link} />}
       {!link && !error && <p className='muted tight'>Making a code...</p>}
       {error && <p className='muted tight error'>{error}</p>}
@@ -164,7 +178,7 @@ export function LinkThis ({ onClose, onLinked }) {
     if (has?.why === 'trash' && !dropTrash) return setTrash({ go: () => link(url, true) })
     setBusy(true)
     setError(null)
-    try { await call('device:consumePairLink', { url, bring: true, dropTrash }); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try { if (!(await call('device:consumePairLink', { url, bring: true, dropTrash }))?.cancelled) onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   const restore = async (dropTrash = false) => {
     setTrash(null)
