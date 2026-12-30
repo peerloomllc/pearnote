@@ -5,6 +5,7 @@
 
 const { createGroupEngine } = require('@peerloom/core/engine')
 const noteWire = require('./noteWire')
+const own = require('./own')
 const notes = require('./notes')
 const devices = require('./devices')
 const pictures = require('./pictures')
@@ -53,7 +54,7 @@ const engine = createGroupEngine({
   },
   appId: 'pearnote',
   applyOps: noteWire.applyOps,
-  mintAddWriter: noteWire.mintAddWriter,
+  mintAddWriter: own.mintAddWriter,
   authorizeWriter: noteWire.authorizeWriter,
   methods: { ...notes, ...devices.methods, ...pictures.methods, ...share.methods, ...relay.methods, ...seeders.methods },
 })

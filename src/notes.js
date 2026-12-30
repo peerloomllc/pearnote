@@ -51,6 +51,7 @@ async function notebookSince (ctx) {
 // The notebook's base, made on first use. Concurrent first calls share one.
 async function notebook (ctx) {
   const s = stateFor(ctx)
+  require('./own').start(ctx)
   const id = await notebookId(ctx)
   if (id) {
     const base = ctx.bases.get(id)
@@ -578,6 +579,7 @@ const methods = {
     await nb.base.update()
     await require('./share').ensureShared(ctx, nb.base.view).catch(() => {})
     await ensureVaults(ctx)
+    require('./own').start(ctx).look().catch(() => {})
     addSkippedRows(ctx).catch(() => {})
     addLateEdits(ctx, () => openSpaces(ctx), () => notebook(ctx)).catch(() => {})
     // `vault`: another vault's notes (the `Vault name:` search in the [[ picker).

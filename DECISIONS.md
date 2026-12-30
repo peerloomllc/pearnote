@@ -3,6 +3,14 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-30 - Own devices prove the key before they write in the notebook
+
+Tier: T3 (who may write in a base). Proposal approved by Tim 2026-12-30. No new op or row, and the rules of apply are unchanged, so old and new versions build the same notebook.
+Choice: a device that wants to write in the notebook or a vault sends a hash made with that base's encryption key over its writer key and its connection (`src/own.js`). A device that can write checks it and appends `addWriter`. Core's pair hello no longer adds anyone there (`mintAddWriter`).
+Compat: 1.1.4 and older cannot send the proof. While a device in the list has not sent it, core's pair hello adds devices as before. Each device remembers who has (localDb `own:proved:`), so this ends by itself once all of a person's devices are updated.
+Alternatives: a signature checked against the device list - a device restored from a seeder is not in it, and a new device only after some seconds. A mark in the device list saying who can prove the key - device-link keeps only the fields it knows.
+Consequence: an old device that is never updated or removed keeps the old way in use.
+
 ## 2026-12-30 - Someone is listed in a shared note before they get its key
 
 Tier: T3 (invites and keys). Proposal approved by Tim 2026-12-30. No new op or row; the join request has new fields, which older versions ignore.

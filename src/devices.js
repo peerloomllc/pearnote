@@ -85,7 +85,7 @@ function makeGroupPlugin (ctx) {
       if (has.notes || (!bringing.dropsTrash(ctx) && (has.trash || has.vaults))) await bringing.begin(ctx, g.groupId)
       else await notes.useNotebook(ctx, g.groupId)
     },
-    // Core's pair hello admits the new device on the notebook.
+    // src/own.js admits the new device on the notebook.
     grantGroupWriter () {},
   }
 }

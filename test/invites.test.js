@@ -19,6 +19,7 @@ const notes = require('../src/notes')
 const devices = require('../src/devices')
 const pictures = require('../src/pictures')
 const share = require('../src/share')
+const own = require('../src/own')
 const { linkDevice } = require('./support/linkDevice')
 const { rawJoiner, keyPair } = require('./support/rawJoiner')
 
@@ -33,7 +34,7 @@ function driver (dir, bootstrap) {
     corestore: new Corestore(dir),
     createSwarm: ({ keyPair }) => new Hyperswarm({ keyPair, bootstrap }),
     applyOps: w.applyOps,
-    mintAddWriter: w.mintAddWriter,
+    mintAddWriter: own.mintAddWriter,
     authorizeWriter: w.authorizeWriter,
     methods: { ...notes, ...devices.methods, ...pictures.methods, ...share.methods, 'test:identity': async (args, ctx) => { const id = await share.identity(ctx); return { publicKey: hex(id.publicKey), secretKey: hex(id.secretKey) } } }
   })

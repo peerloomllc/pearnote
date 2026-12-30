@@ -18,6 +18,7 @@ const notes = require('../src/notes')
 const devices = require('../src/devices')
 const pictures = require('../src/pictures')
 const share = require('../src/share')
+const own = require('../src/own')
 const { linkDevice } = require('./support/linkDevice')
 
 function driver (dir, bootstrap) {
@@ -29,7 +30,7 @@ function driver (dir, bootstrap) {
     corestore: new Corestore(dir),
     createSwarm: ({ keyPair }) => new Hyperswarm({ keyPair, bootstrap }),
     applyOps: noteWire.applyOps,
-    mintAddWriter: noteWire.mintAddWriter,
+    mintAddWriter: own.mintAddWriter,
     authorizeWriter: noteWire.authorizeWriter,
     methods: { ...notes, ...devices.methods, ...pictures.methods, ...share.methods },
   })

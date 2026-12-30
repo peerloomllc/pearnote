@@ -37,6 +37,9 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   lists what the page may ask the worklet for. A new worklet method needs a
   prefix in it. HTML from outside goes through `readHtml`
   (`src/ui/markdown.js`), never `innerHTML`.
+- `src/own.js` - which devices may write in the notebook and the vaults: a
+  device proves that it holds the base's key (channel `pearnote/own/1`). While
+  a device in the list runs 1.1.4 or older, core's pair hello works as before.
 - `src/bring.js` - linking a device that has notes: adds them to the other
   device's notebook, then switches to it (`notebook:toBring`, run from
   `note:list` and by itself until done).
