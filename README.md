@@ -30,7 +30,7 @@ The Windows installer is not code-signed, so Windows shows "Windows protected yo
 - **Recovery phrase** - 12 words bring your notes back on a new device
 - **Share one note** - send a single-use link so someone can read or edit one note. You can change what they can do, remove them or stop sharing any time
 - **Version history** - look back at earlier versions of a note and restore one
-- **Trash** - deleted notes wait 30 days before they are gone
+- **Trash** - deleted notes can be restored for 30 days
 - **Your notes are yours** - export every note as Markdown files, and import Markdown notes from other apps such as Obsidian, Joplin or Bear
 - **Desktop extras** - keep syncing from the tray when the window is closed, start with the computer and open invite links straight from the browser
 - **Light and dark** - follows your phone or computer, or pick one

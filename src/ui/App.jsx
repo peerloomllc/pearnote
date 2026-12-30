@@ -1034,7 +1034,7 @@ function TrashScreen ({ onBack }) {
         <h1>Trash</h1>
       </div>
       <div className='scroll'>
-        <p className='muted' style={{ margin: '0 4px 12px', textAlign: 'left' }}>Notes here are deleted for good after 30 days.</p>
+        <p className='muted' style={{ margin: '0 4px 12px', textAlign: 'left' }}>Notes here are removed after 30 days and can't be restored after that.</p>
         {notes && !notes.length && !gone.length && <p className='empty'>The trash is empty.</p>}
         {notes && notes.map((n) => (
           <div key={n.id} className='card'>
@@ -1066,8 +1066,8 @@ function TrashScreen ({ onBack }) {
         ))}
       </div>
       {confirm && (
-        <Sheet title='Delete for good?' onClose={() => setConfirm(null)}>
-          <p style={{ textAlign: 'center' }}>"{confirm.title || 'Untitled'}" will be gone from this device and your others.</p>
+        <Sheet title='Delete this note?' onClose={() => setConfirm(null)}>
+          <p style={{ textAlign: 'center' }}>"{confirm.title || 'Untitled'}" will be removed from all your devices and can't be restored. Old data can stay in the app's storage.</p>
           <div className='btn-pair'>
             <button className='btn secondary' onClick={() => setConfirm(null)}>Keep</button>
             <button className='btn danger' data-haptic='warn' onClick={() => tryTo(async () => { await call('note:purge', { id: confirm.id }); setConfirm(null); reload() })}>Delete</button>
