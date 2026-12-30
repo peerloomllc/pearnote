@@ -109,15 +109,22 @@ const words = async (d) => (await d.call('device:phrase')).words.join(' ')
 
 for (const old of [false, true]) {
   test('someone who gets the key is listed before they have it' + (old ? ', also with a version that does not say who asks for the device' : ''), { timeout: 60000 }, async (t) => {
-    const { ds: [a], bootstrap } = await people(t, 1)
-    const { id, baseId } = await sharedNote(a)
-    const x = rawJoiner(t, await invite(a, id), bootstrap)
+    const { ds, open, bootstrap } = await people(t, 1)
+    const { id, baseId } = await sharedNote(ds[0])
+    const phrase = await words(ds[0])
+    const x = rawJoiner(t, await invite(ds[0], id), bootstrap)
     const answer = await x.ask(x.request({ old }))
     assert.equal(answer.t, 'welcome')
-    assert.deepEqual(await listed(a, id), [x.identity])
-    assert.deepEqual(await a.call('note:openInvites', { id }), [])
-    // The same person may ask again, for when the answer got lost.
+    assert.deepEqual(await listed(ds[0], id), [x.identity])
+    assert.deepEqual(await ds[0].call('note:openInvites', { id }), [])
+    // The same person may ask again, for when the answer got lost. Also after
+    // the owner's device restarted.
     assert.equal((await x.ask(x.request({ old }))).t, 'welcome')
+    await ds[0].engine.close()
+    await open(0, phrase)
+    const [a] = ds
+    assert.equal(await waitFor(async () => (await a.call('note:list')).some((n) => n.id === id) && x.channels.size > 0), true)
+    assert.equal(await waitFor(async () => (await x.ask(x.request({ old }))).t === 'welcome'), true)
     assert.deepEqual(await listed(a, id), [x.identity])
     // An app up to 1.1.4 sends its claim now, and its device is added with it.
     const { claim, device } = x.request()
