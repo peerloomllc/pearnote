@@ -137,23 +137,35 @@ function ShowCode ({ onClose, count }) {
 export function LinkThis ({ onClose, onLinked }) {
   const [scan, setScan] = useState(false)
   const [asking, setAsking] = useState(null) // the link read
+  const [trash, setTrash] = useState(null) // { go }: only the trash has notes, ask
   const [words, setWords] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const link = async (url) => {
+  const link = async (url, dropTrash = false) => {
     setAsking(null)
+    setTrash(null)
     setBusy(true)
     setError(null)
-    try { await call('device:consumePairLink', { url }); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try {
+      const r = await call('device:consumePairLink', { url, dropTrash })
+      if (r.trash) setTrash({ go: () => link(url, true) })
+      else onLinked()
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
-  const restore = async () => {
+  const restore = async (dropTrash = false) => {
+    setTrash(null)
     setBusy(true)
     setError(null)
-    try { await call('device:restore', { words }); markPhraseShown(); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try {
+      const r = await call('device:restore', { words, dropTrash })
+      if (r.trash) setTrash({ go: () => restore(true) })
+      else { markPhraseShown(); onLinked() }
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   if (scan) return <Scanner onClose={() => setScan(false)} onDecode={(url) => { setScan(false); setAsking(url) }} />
   if (asking) return <Ask title={'Link this ' + (isDesktop() ? 'computer' : 'phone') + ' to another device?'} text='Only continue if you made this link yourself on your own device. The two will then share everything in PearNote.' yes='Link' onYes={() => link(asking)} onClose={() => setAsking(null)} />
+  if (trash) return <Ask title='Delete the notes in the Trash?' text='This device still has notes in its Trash. If you go on, they are deleted for good. To keep any, tap Cancel and restore them first.' yes='Delete and go on' onYes={trash.go} onClose={() => setTrash(null)} />
   if (words !== null) {
     return (
       <Sheet title='Use your 12 words' onClose={busy ? () => {} : onClose}>
@@ -165,7 +177,7 @@ export function LinkThis ({ onClose, onLinked }) {
               <textarea className='search' value={words} onChange={(e) => setWords(e.target.value)} placeholder='word word word ...' rows={4} autoCapitalize='none' autoCorrect='off' spellCheck={false} style={{ width: '100%', resize: 'none', boxSizing: 'border-box' }} />
               <div className='btn-pair'>
                 <button className='btn secondary' onClick={() => setWords(null)}>Back</button>
-                <button className='btn' data-haptic='success' disabled={words.trim().split(/\s+/).length < 12} onClick={restore}>Restore</button>
+                <button className='btn' data-haptic='success' disabled={words.trim().split(/\s+/).length < 12} onClick={() => restore()}>Restore</button>
               </div>
             </>
             )}

@@ -201,6 +201,34 @@ test('a device that has notes cannot be linked', { timeout: 60000 }, async (t) =
   await assert.rejects(b.call('device:consumePairLink', { url }), /already has notes/)
 })
 
+test('linking counts the notes in every vault, and asks before the trash goes', { timeout: 120000 }, async (t) => {
+  const [a, b] = await linkedPair(t, 2)
+  const { id: kept } = await a.call('note:create')
+  await a.call('note:update', { id: kept, data: write(null, ['From A']) })
+
+  // Its only note is in a vault of its own.
+  const { id: work } = await b.call('vault:create', { name: 'Work' })
+  const { id } = await b.call('note:create')
+  await b.call('note:update', { id, data: write(null, ['Work note']) })
+  await b.call('vault:open', { vault: 'main' })
+  assert.equal((await b.call('note:list')).length, 0)
+  const { url } = await a.call('device:startPairing')
+  await assert.rejects(b.call('device:consumePairLink', { url, dropTrash: true }), /already has notes in the vault "Work"/)
+  await assert.rejects(b.call('device:restore', { words: 'x', dropTrash: true }), /already has notes in the vault "Work"/)
+
+  // In that vault's trash, then with the vault deleted, it still asks.
+  await b.call('note:trash', { id })
+  assert.deepEqual(await b.call('device:consumePairLink', { url }), { ok: false, trash: true })
+  await b.call('note:restore', { id })
+  await b.call('vault:delete', { vault: work })
+  assert.deepEqual(await b.call('device:consumePairLink', { url }), { ok: false, trash: true })
+  assert.deepEqual(await b.call('device:restore', { words: 'x' }), { ok: false, trash: true })
+  assert.equal((await b.call('vault:trash'))[0].notes.length, 1)
+
+  await b.call('device:consumePairLink', { url, dropTrash: true })
+  assert.equal(await waitFor(async () => (await b.call('note:list')).some((n) => n.title === 'From A')), true)
+})
+
 async function linkedPair (t, n) {
   const testnet = await createTestnet(3)
   const dirs = []
