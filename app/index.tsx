@@ -250,6 +250,7 @@ function listFolder (dir: Directory, prefix: string, out: { path: string, file: 
 
 export default function Shell () {
   const webViewRef = useRef<any>(null)
+  const [webViewGen, setWebViewGen] = useState(0)
   const [html, setHtml] = useState<string | null>(null)
   const webViewLoaded = useRef(false)
   const canBackRef = useRef(false)
@@ -539,6 +540,7 @@ export default function Shell () {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: bg, paddingBottom: keyboardPad }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
       <StatusBar barStyle={barStyle} translucent backgroundColor='transparent' />
       <WebView
+        key={webViewGen}
         ref={webViewRef}
         source={{ html, baseUrl: PAGE_URL }}
         onShouldStartLoadWithRequest={onShouldStartLoad}
@@ -546,7 +548,9 @@ export default function Shell () {
         onMessage={onMessage}
         onLoad={() => { webViewLoaded.current = true; injectInsets() }}
         onRenderProcessGone={() => { webViewLoaded.current = false; webViewRef.current?.reload() }}
-        onContentProcessDidTerminate={() => { webViewLoaded.current = false; webViewRef.current?.reload() }}
+        // iOS: reload() would ask for PAGE_URL itself, which never loads, so a new
+        // WebView gets the page again (as in PearPetal).
+        onContentProcessDidTerminate={() => { webViewLoaded.current = false; setWebViewGen((n) => n + 1) }}
         style={{ flex: 1, backgroundColor: bg }}
         originWhitelist={['*']}
         javaScriptEnabled
