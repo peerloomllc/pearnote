@@ -370,6 +370,8 @@ test('a removed device with notes only in the trash can be linked again once the
   assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true)
   await a.call('device:remove', { writerKey: (await a.call('device:list')).find((d) => !d.self).writerKey })
   assert.equal(await waitFor(async () => { await b.call('note:list'); return (await status(b)).removed === true }, 60000), true)
+  await b.call('note:list')
+  assert.equal((await status(b)).removed, true, 'still removed the next time')
   assert.deepEqual(await b.call('notebook:toBring'), { notes: 0, trash: 1, why: 'trash' })
   const { url } = await a.call('device:startPairing')
   await assert.rejects(b.call('device:consumePairLink', { url, bring: true }), /in its Trash/)
@@ -377,6 +379,8 @@ test('a removed device with notes only in the trash can be linked again once the
   assert.equal((await status(b)).groupId, (await status(a)).groupId)
   await make(a, 'New')
   assert.equal(await waitFor(async () => (await titles(b)).includes('New')), true)
+  assert.equal((await status(b)).removed, false, 'linked again, so not removed any more')
+  assert.equal((await b.call('notebook:toBring')).why, 'linked')
 })
 
 test('restoring needs a device without notes, and asks before its trash goes', { timeout: 60000 }, async (t) => {
