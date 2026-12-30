@@ -328,6 +328,7 @@ function SettingsScreen ({ onBack, onDevices }) {
         {!phraseShown() && <p className='muted tight' style={{ margin: '0 16px 8px' }}>Write down your recovery phrase, so you can get your notes back if you lose this device.</p>}
         {row(<Globe size={22} />, 'Connection', () => setSheet('connection'))}
         {isDesktop() && row(<Desktop size={22} />, 'This computer', () => setSheet('computer'))}
+        {!isDesktop() && <LockSwitch />}
         {vaults.length > 1 && <p className='muted tight' style={{ margin: '8px 16px' }}>Devices still on PearNote 1.0.0 show only Notes.</p>}
       </div>
       {sheet === 'deleteVault' && vault && (
@@ -407,6 +408,28 @@ function FocusSwitch () {
         <span className='switch' aria-hidden='true' />
       </button>
       <p className='muted tight' style={{ margin: '0 16px 8px' }}>Hides the notes list and the toolbars (on a phone, while a note is open). Move the pointer over them, or tap where they were, to bring them back. On this device only.</p>
+    </>
+  )
+}
+
+// "Lock PearNote", phones only. The shell owns it (src/AppLock.tsx): only the shell can
+// cover the notes before the page draws anything.
+function LockSwitch () {
+  const [on, setOn] = useState(false)
+  useEffect(() => { call('shell:lock:get').then((r) => setOn(r.on)).catch(() => {}) }, [])
+  const flip = () => tryTo(async () => {
+    const r = await call('shell:lock:set', { on: !on })
+    setOn(r.on)
+    if (!r.available) tell('Your phone has no screen lock', 'Set up a code, a fingerprint or your face in your phone\'s settings first. Then you can turn this on.')
+  })
+  return (
+    <>
+      <div className='section'>Privacy</div>
+      <button className='menu-item' aria-pressed={on} onClick={flip}>
+        <span style={{ flex: 1 }}>Lock PearNote</span>
+        <span className='switch' aria-hidden='true' />
+      </button>
+      <p className='muted tight' style={{ margin: '0 16px 8px' }}>Asks for your phone's own unlock (fingerprint, face or code) when you open PearNote or come back after a minute. Anyone who knows your phone's code can still get in. On this device only.</p>
     </>
   )
 }
