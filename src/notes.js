@@ -12,6 +12,8 @@ const move = require('./move')
 const pictures = require('./pictures')
 const { isFolder, colourOf, foldersOf, isInside } = require('./folders')
 const { addSkipped } = require('./skipped')
+const { addLateEdits } = require('./lateEdits')
+const { yParts } = require('./yParts')
 const { defaultEncodeInvite } = require('@peerloom/core/engine')
 
 const NOTEBOOK = 'notebook:group'
@@ -155,6 +157,16 @@ async function addSkippedRows (ctx) {
     const base = ctx.bases.get(r.baseId)
     if (base) await addSkipped(ctx, r.baseId, base)
   }
+}
+
+// Every vault open here, for src/lateEdits.js.
+async function openSpaces (ctx) {
+  const out = []
+  for (const v of ['main', ...(await vaultRows(ctx)).map((r) => r.id)]) {
+    const sp = await vaultSpace(ctx, v).catch(() => null)
+    if (sp) out.push(sp)
+  }
+  return out
 }
 
 async function rows (view, prefix) {
@@ -428,8 +440,8 @@ async function replay (ctx, id, entry, nb) {
   Y.applyUpdate(scratch, Y.encodeStateAsUpdate(entry.doc))
   const { groupId: nbId } = await notebook(ctx)
   await pictures.rehome(ctx, nbId, nb.row.baseId, scratch, new Set(pictures.images(baseDoc).map((p) => p.hash)))
-  const diff = Y.encodeStateAsUpdate(scratch, Y.encodeStateVector(baseDoc))
-  if (diff.length > 2) await ctx.append(nb.row.baseId, { type: 'y', data: b4a.toString(diff, 'base64'), at: Date.now(), v: wire.WIRE_VERSION })
+  const had = Y.encodeStateVector(baseDoc)
+  if (Y.encodeStateAsUpdate(scratch, had).length > 2) await ctx.append(nb.row.baseId, yParts(scratch, had).map((data) => ({ type: 'y', data, at: Date.now(), v: wire.WIRE_VERSION })))
   entry.replayed = key
 }
 
@@ -531,6 +543,23 @@ async function putIn (ctx, { groupId, base }, notes, folder) {
   await base.update()
 }
 
+// The page knows this one by its text (src/ui/unsaved.js): deleted, or moved
+// to a vault that has not synced yet.
+const NOT_HERE = 'This note is not here any more'
+
+// An update to `doc` too big for one entry, as several (src/yParts.js). The
+// document may have the update already, so its own start says what is new.
+function inParts (doc, data) {
+  const update = b4a.from(data, 'base64')
+  const all = new Y.Doc()
+  Y.applyUpdate(all, Y.encodeStateAsUpdate(doc))
+  Y.applyUpdate(all, update)
+  const { from } = Y.parseUpdateMeta(update)
+  const had = Y.decodeStateVector(Y.encodeStateVector(all))
+  for (const [client, clock] of from) if (had.has(client)) had.set(client, Math.min(clock, had.get(client)))
+  return yParts(all, Y.encodeStateVector(had))
+}
+
 const methods = {
   'notebook:status': async (args, ctx) => {
     const { groupId, base } = await notebook(ctx)
@@ -548,6 +577,7 @@ const methods = {
     await require('./share').ensureShared(ctx, nb.base.view).catch(() => {})
     await ensureVaults(ctx)
     addSkippedRows(ctx).catch(() => {})
+    addLateEdits(ctx, () => openSpaces(ctx), () => notebook(ctx)).catch(() => {})
     // `vault`: another vault's notes (the `Vault name:` search in the [[ picker).
     const sp = vault ? await vaultSpace(ctx, vault) : await space(ctx)
     const { groupId, base } = sp
@@ -706,10 +736,16 @@ const methods = {
     // as it moves is not lost, replay() carries it to the new base.
     const entry = stateFor(ctx).docs.get(id)
     if (entry && nb) { try { Y.applyUpdate(entry.doc, b4a.from(data, 'base64'), 'remote'); entry.sum = null; scheduleSave(ctx, stateFor(ctx), id, entry) } catch {} }
+    const op = { type: 'y', at: Date.now(), v: wire.WIRE_VERSION }
+    const ops = (data.length <= wire.MAX_Y ? [data] : inParts((await noteDoc(ctx, base.view, id)).doc, data)).map((d) => ({ ...op, data: d }))
     // Until this device is added to the note base, edits wait in the
     // notebook; replay() carries them over.
-    if (nb && nb.base.writable) await ctx.append(nb.row.baseId, { type: 'y', data, at: Date.now(), v: wire.WIRE_VERSION })
-    else await appendIn(ctx, sp, { type: 'y', note: id, data, at: Date.now() })
+    if (nb && nb.base.writable) await ctx.append(nb.row.baseId, ops)
+    else {
+      if (!(await base.view.get(wire.noteKey(id)))) throw new Error(NOT_HERE)
+      await ctx.append(sp.groupId, ops.map((o) => ({ ...o, note: id })))
+      await base.update()
+    }
     return { ok: true }
   },
 
@@ -826,7 +862,8 @@ const methods = {
     if (![...folders, ...notes].every((x) => wire.isId(x.id))) throw new Error('bad id')
     const ops = folders.map((f) => ({ type: 'tag', tag: f.id, name: folderName(f.name), colour: colourOf(f.parent), v }))
     for (const n of notes) {
-      ops.push({ type: 'note', note: n.id, created: at, v }, { type: 'y', note: n.id, data: n.data, at, v })
+      ops.push({ type: 'note', note: n.id, created: at, v })
+      for (const data of n.data.length <= wire.MAX_Y ? [n.data] : inParts(new Y.Doc(), n.data)) ops.push({ type: 'y', note: n.id, data, at, v })
       if (n.folder) ops.push({ type: 'tagged', note: n.id, tag: n.folder, on: true, v })
     }
     const { groupId, base } = await space(ctx)

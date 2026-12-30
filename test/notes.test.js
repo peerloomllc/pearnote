@@ -69,7 +69,7 @@ async function setup (t) {
   const { engine, call } = driver(dir)
   await call('init', { dataDir: dir })
   t.after(async () => { await engine.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }) })
-  return { call }
+  return { call, engine }
 }
 
 test('a note is made, written, listed with its title and reopened', async (t) => {
@@ -632,4 +632,79 @@ test('a note that cannot be read is listed as such, and the others still open', 
   await call('note:backlinks', { id: good })
   await call('note:purge', { id: bad })
   assert.equal((await call('note:list')).length, 1)
+})
+
+// Typing that comes in after its note moved to another vault (src/lateEdits.js).
+const bodyOf = async (call, id) => {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, Buffer.from((await call('note:open', { id })).state, 'base64'))
+  return notes._internal.summary(doc).text
+}
+const until = async (fn) => { for (let i = 0; i < 100; i++) { if (await fn()) return true; await new Promise((resolve) => setTimeout(resolve, 50)) } return false }
+// `state` with one more line at the end, as an update.
+function addLine (state, line) {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, Buffer.from(state, 'base64'))
+  const before = Y.encodeStateVector(doc)
+  const el = new Y.XmlElement('paragraph')
+  doc.getXmlFragment('body').push([el])
+  el.insert(0, [new Y.XmlText(line)])
+  return Buffer.from(Y.encodeStateAsUpdate(doc, before)).toString('base64')
+}
+const mainOf = async (engine) => (await engine.localDb.get('notebook:group')).value.groupId
+
+test('typing that comes in after a note moved is added to it, once', async (t) => {
+  const { call, engine } = await setup(t)
+  const { id } = await call('note:create')
+  await call('note:update', { id, data: write(null, ['Trip', 'one']) })
+  const { state } = await call('note:open', { id })
+  const { id: vault } = await call('vault:create', { name: 'Work' })
+  await call('note:move', { id, vault })
+  await call('note:list')
+  const main = await mainOf(engine)
+  const at = Date.now() - 60000
+  await engine.append(main, { type: 'y', note: id, data: addLine(state, 'typed offline'), at, v: 1 })
+  assert.equal(await until(async () => { await call('note:list'); return (await bodyOf(call, id)).includes('typed offline') }), true)
+  assert.equal(await bodyOf(call, id), 'Trip\none\ntyped offline')
+  // Read once more from the start: there is nothing left to add.
+  const to = [...engine.bases].find(([gid]) => gid !== main)[1]
+  const had = to.local.length
+  await engine.localDb.del('late:read:' + main)
+  await call('note:list')
+  assert.equal(await until(async () => await engine.localDb.get('late:read:' + main)), true)
+  assert.equal(to.local.length, had)
+  const rows = []
+  for await (const e of to.view.createReadStream({ gte: 'y/' + id + '/', lt: 'y/' + id + '0' })) rows.push(e.value.at)
+  assert.equal(rows.includes(at), true, 'version history has the time it was typed')
+})
+
+test('a note deleted for good stays deleted when typing for it comes in', async (t) => {
+  const { call, engine } = await setup(t)
+  const { id } = await call('note:create')
+  await call('note:update', { id, data: write(null, ['Gone', 'one']) })
+  const { state } = await call('note:open', { id })
+  await call('note:purge', { id })
+  await call('note:list')
+  const main = await mainOf(engine)
+  await engine.append(main, { type: 'y', note: id, data: addLine(state, 'late'), at: Date.now(), v: 1 })
+  const length = engine.bases.get(main).local.length
+  await call('note:list')
+  assert.equal(await until(async () => Object.values((await engine.localDb.get('late:read:' + main))?.value || {})[0] === length), true)
+  assert.deepEqual(await call('note:list'), [])
+  assert.deepEqual(await call('note:list', { trash: true }), [])
+  assert.equal(engine.bases.get(main).local.length, length)
+})
+
+test('a note keeps typing too big for one entry, and says when it is not here', async (t) => {
+  const { call } = await setup(t)
+  const big = 'x'.repeat(4 * 1024 * 1024)
+  const { id } = await call('note:create')
+  await call('note:update', { id, data: write(null, ['Big', big]) })
+  assert.equal((await bodyOf(call, id)).length, 4 + big.length)
+  await call('note:update', { id, data: addLine((await call('note:open', { id })).state, 'after') })
+  assert.equal((await bodyOf(call, id)).endsWith('xx\nafter'), true)
+  const one = 'a'.repeat(32)
+  await call('note:import', { notes: [{ id: one, data: write(null, ['Imported', big]) }] })
+  assert.equal((await bodyOf(call, one)).length, 9 + big.length)
+  await assert.rejects(call('note:update', { id: 'b'.repeat(32), data: write(null, ['x']) }), /not here any more/)
 })

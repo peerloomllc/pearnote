@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import { installHaptics } from './ipc.js'
+import { readKept } from './unsaved.js'
 import { injectGlobalStyles, setTheme, loadTheme, setLook, loadLook, setMidnight, loadMidnight } from './theme.js'
 
 injectGlobalStyles()
@@ -11,6 +12,7 @@ setMidnight(loadMidnight())
 // With the theme on Phone, follow the phone's dark mode while open.
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => { if (loadTheme() === 'phone') setTheme('phone') })
 installHaptics()
+readKept()
 
 function fatal (what, err) {
   const root = document.getElementById('root')

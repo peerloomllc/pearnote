@@ -650,3 +650,69 @@ test('a note shared with you starts from what is in it', { timeout: 240000 }, as
   }
   assert.equal(await titleOf(a, id), 'text')
 })
+
+// One person's two devices. The second types while offline, the first moves
+// the note to another vault, then the second comes back.
+test('typing on a device that was offline while the note moved is kept', { timeout: 180000 }, async (t) => {
+  const testnet = await createTestnet(3)
+  const nowhere = await createTestnet(1)
+  const dirs = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'pearnote-late-')))
+  const start = async (dir, bootstrap) => {
+    const d = driver(dir, bootstrap)
+    await d.call('init', { dataDir: dir })
+    return d
+  }
+  const a = await start(dirs[0], testnet.bootstrap)
+  let b = await start(dirs[1], testnet.bootstrap)
+  t.after(async () => {
+    for (const d of [a, b]) await d.engine.close().catch(() => {})
+    await testnet.destroy()
+    await nowhere.destroy()
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
+  })
+  for (const d of [a, b]) await d.call('device:provisionMnemonic', { mnemonic: null })
+  const { id } = await a.call('note:create')
+  await a.call('note:update', { id, data: write(null, ['Trip', 'one']) })
+  const pic = Buffer.from('a picture added offline')
+  const { id: vault } = await a.call('vault:create', { name: 'Work' })
+  await a.call('vault:open', { vault: 'main' })
+  const { url } = await a.call('device:startPairing')
+  await b.call('device:consumePairLink', { url })
+  const stateOf = async (d) => (await d.call('note:open', { id })).state
+  assert.equal(await waitFor(async () => (await b.call('vault:list')).length === 2 && await titleOf(b, id) === 'one'), true, 'B has both vaults and the note')
+  assert.equal(await waitFor(async () => (await b.call('notebook:status')).writable !== false), true)
+
+  await b.engine.close()
+  b = await start(dirs[1], nowhere.bootstrap)
+  await edit(b, id, ['Trip', 'one', 'typed offline'])
+  const src = await b.call('picture:add', { base64: pic.toString('base64'), note: id })
+  await b.call('note:update', { id, data: withPicture(await stateOf(b), null, src) })
+  await a.call('note:move', { id, vault })
+  await b.engine.close()
+  b = await start(dirs[1], testnet.bootstrap)
+  const movedOn = async (d) => { await d.call('note:list'); const r = await d.call('note:open', { id }); return r.vault === vault && r.state }
+  const has = (d, text) => async () => { const s = await movedOn(d); if (!s) return false; const doc = new Y.Doc(); Y.applyUpdate(doc, Buffer.from(s, 'base64')); return notes._internal.summary(doc).text.includes(text) }
+  assert.equal(await waitFor(has(a, 'typed offline'), 60000), true, 'A gets what B typed')
+  assert.equal(await waitFor(async () => (await srcsOf(a, id)).length === 1), true, 'and its picture')
+  const [got] = await srcsOf(a, id)
+  assert.equal(await waitFor(async () => Buffer.from((await a.call('picture:get', got)).base64, 'base64').equals(pic)), true, 'which opens')
+  assert.equal(await waitFor(has(b, 'typed offline')), true)
+  await edit(b, id, ['Trip', 'one', 'typed offline', 'typed after'])
+  assert.equal(await waitFor(has(a, 'typed after')), true, 'A gets what B types after that')
+})
+
+test('a very big note is still there after a device is removed', { timeout: 180000 }, async (t) => {
+  const [a, a2] = await people(t, 2)
+  const { id } = await a.call('note:create')
+  for (let i = 0; i < 2; i++) await a.call('note:update', { id, data: write((await a.call('note:open', { id })).state, ['Big', 'x'.repeat(2e6 * (i + 1))]) })
+  const { url } = await a.call('device:startPairing')
+  await a2.call('device:consumePairLink', { url })
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true)
+  const other = (await a.call('device:list')).find((d) => !d.self)
+  await a.call('device:remove', { writerKey: other.writerKey })
+  // What the new notebook holds, not this device's own copy of the note.
+  const base = a.engine.bases.get((await a.engine.localDb.get('notebook:group')).value.groupId)
+  const doc = new Y.Doc()
+  for await (const e of base.view.createReadStream({ gte: 'y/' + id + '/', lt: 'y/' + id + '0' })) Y.applyUpdate(doc, Buffer.from(e.value.data, 'base64'))
+  assert.equal(notes._internal.summary(doc).text.length, 4 + 4e6)
+})

@@ -21,12 +21,15 @@ import { Picture, isPicture, storePicture } from './pictures.js'
 import { Sheet } from './Devices.jsx'
 import { isDesktop } from './Desktop.jsx'
 import { Find, findKey } from './find.js'
+import { edited, flush, unsavedOf, toB64, fromB64 } from './unsaved.js'
+import { tell } from './Failed.jsx'
 import { Spelling, SpellingMenu, speller } from './spelling.jsx'
 
-const SAVE_DELAY_MS = 400
+export { toB64, fromB64 }
 
-export const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s) }
-export const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+// A note bigger than this cannot be shared or moved to another vault, so a
+// paste or an imported file that would make one is refused.
+export const MAX_NOTE = 3 * 1024 * 1024
 
 // The note schema's extensions (wire protocol §2). Import builds notes with
 // the same ones, without the editor's placeholder and Collaboration.
@@ -54,21 +57,8 @@ export function noteExtensions (doc) {
 // onNotice(text) shows a short message (a picture that could not be added).
 // editable false: a note shared with you to read only (no toolbar, no edits).
 export default function Editor ({ id, state, editable = true, editorRef, onLinkPicker, onNotice }) {
-  // Local edits, merged and sent after a short pause, and on leaving.
-  const queue = useRef([])
-  const timer = useRef(null)
-  const flush = () => {
-    clearTimeout(timer.current); timer.current = null
-    if (!queue.current.length) return
-    const update = Y.mergeUpdates(queue.current)
-    queue.current = []
-    call('note:update', { id, data: toB64(update) }).catch(() => {})
-  }
-  const onUpdate = (update, origin) => {
-    if (origin === 'remote') return
-    queue.current.push(update)
-    if (!timer.current) timer.current = setTimeout(flush, SAVE_DELAY_MS)
-  }
+  const canEdit = useRef(editable)
+  canEdit.current = editable
   // Listened to from the start: the editor's own first change (the empty
   // line it adds after a lone heading) comes before any effect runs, and
   // every later edit builds on it, so without it the saved note keeps only
@@ -76,7 +66,19 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
   const doc = useMemo(() => {
     const d = new Y.Doc()
     Y.applyUpdate(d, fromB64(state), 'remote')
-    d.on('update', onUpdate)
+    // Typed here before and not saved yet.
+    const unsaved = unsavedOf(id)
+    if (unsaved) Y.applyUpdate(d, unsaved, 'remote')
+    // Local edits are saved after a short pause, and on leaving (unsaved.js).
+    // The editor's own change to a note you can only read is not; if you may
+    // edit it later, it goes along with your first edit.
+    let left = false
+    d.on('update', (update, origin) => {
+      if (origin === 'remote') return
+      if (!canEdit.current) { left = true; return }
+      edited(id, d, left ? Y.encodeStateAsUpdate(d) : update)
+      left = false
+    })
     return d
   }, [id])
 
@@ -85,13 +87,24 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     const offUpdated = on('group:updated', () => {
       call('note:open', { id }).then((r) => Y.applyUpdate(doc, fromB64(r.state), 'remote')).catch(() => {})
     })
-    return () => { offUpdated(); flush() }
+    return () => { offUpdated(); flush(id) }
   }, [doc])
+
+  // Pasted or dropped text is looked at before the editor reads it.
+  const refuseBig = (view, event) => {
+    const from = event.clipboardData || event.dataTransfer
+    const text = from?.getData('text/plain') || from?.getData('text/html') || ''
+    if (text.length < 100000 || new Blob([text]).size + Y.encodeStateAsUpdate(doc).length <= MAX_NOTE) return false
+    event.preventDefault()
+    tell('Too big for one note', 'A note can hold about 3 MB of text. Nothing was added. Split the text over several notes.')
+    return true
+  }
 
   const editor = useEditor({
     editable,
     extensions: noteExtensions(doc),
     editorProps: {
+      handleDOMEvents: { paste: refuseBig, drop: refuseBig },
       attributes: { class: 'note-body', 'aria-label': 'Note', ...(speller ? { spellcheck: 'false' } : {}) },
       // Plain text that looks like Markdown comes in formatted. Shift paste
       // (plain) keeps the text as typed.
@@ -175,7 +188,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [editable])
-  useEffect(() => { if (editorRef) editorRef.current = { editor, flush, insertLink, openFind } }, [editor, editable])
+  useEffect(() => { if (editorRef) editorRef.current = { editor, flush: () => flush(id), insertLink, openFind } }, [editor, editable])
   // A new, empty note opens ready to type.
   useEffect(() => { if (editor && editor.isEmpty) editor.commands.focus('end') }, [editor])
 

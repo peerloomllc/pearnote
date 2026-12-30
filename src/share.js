@@ -17,14 +17,16 @@ const LEFT_GIVE_UP_MS = 30 * 24 * 60 * 60 * 1000
 
 const notesOwn = () => require('./notes').own
 const pictures = require('./pictures')
+const { yParts } = require('./yParts')
 
-// The note's state with its pictures stored again under `toId` (the note's
-// own base), so the people it is shared with can read them (wire protocol §6).
-async function stateFor (ctx, doc, fromId, toId) {
+// The note with its pictures stored again under `toId` (the note's own
+// base), so the people it is shared with can read them (wire protocol §6), as
+// the entries that write it there.
+async function entriesFor (ctx, doc, fromId, toId) {
   const scratch = new Y.Doc()
   Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc))
   await pictures.rehome(ctx, fromId, toId, scratch)
-  return Y.encodeStateAsUpdate(scratch)
+  return yParts(scratch).map((data) => ({ type: 'y', data, at: Date.now(), v: wire.WIRE_VERSION }))
 }
 const devices = () => require('./devices')
 const seeders = () => require('./seeders')
@@ -310,7 +312,7 @@ async function moveNote (ctx, id, keep) {
   if (!base.writable) throw new Error('This device is still being added to the note. Try again in a moment.')
   const doc = (await notes.noteDoc(ctx, nb.view, id)).doc
   const g = await ctx.createGroup({ name: 'note' })
-  const state = await stateFor(ctx, doc, row.baseId, g.groupId)
+  const entries = await entriesFor(ctx, doc, row.baseId, g.groupId)
   for (const op of w.foundingOps({ baseId: g.groupId, noteId: id, identity: ident, writerKey: hex(g.base.local.key) })) await ctx.append(g.groupId, op)
   const others = keep.filter((m) => m.identity !== me)
   for (const m of others) await ctx.append(g.groupId, w.memberOp({ baseId: g.groupId, owner: ident, identity: m.identity, role: m.role }))
@@ -319,7 +321,7 @@ async function moveNote (ctx, id, keep) {
   const rekeys = new Map()
   for await (const e of base.view.createReadStream(wire.range('rekey/'))) rekeys.set(e.value.rekey.identity, e.value.rekey)
   for (const m of others) if (rekeys.has(m.identity)) await ctx.append(g.groupId, { type: 'rekey', rekey: rekeys.get(m.identity), carried: true, v: wire.WIRE_VERSION })
-  await ctx.append(g.groupId, { type: 'y', data: b4a.toString(state, 'base64'), at: Date.now(), v: wire.WIRE_VERSION })
+  await ctx.append(g.groupId, entries)
   service(ctx).join.addBase(g.groupId)
   const rec = (await ctx.localDb.get('groups:joined:' + g.groupId))?.value
   const target = { groupId: g.groupId, groupKey: rec.groupKey, bootstrap: rec.bootstrap, encryptionKey: rec.encryptionKey }
@@ -384,9 +386,9 @@ const methods = {
     const doc = (await notes.noteDoc(ctx, sp.base.view, id)).doc
     if (Y.encodeStateAsUpdate(doc).length * 4 / 3 > 4 * 1024 * 1024) throw new Error('This note is too big to share')
     const g = await ctx.createGroup({ name: 'note' })
-    const state = await stateFor(ctx, doc, sp.groupId, g.groupId)
+    const entries = await entriesFor(ctx, doc, sp.groupId, g.groupId)
     for (const op of w.foundingOps({ baseId: g.groupId, noteId: id, identity: ident, writerKey: hex(g.base.local.key) })) await ctx.append(g.groupId, op)
-    await ctx.append(g.groupId, { type: 'y', data: b4a.toString(state, 'base64'), at: Date.now(), v: wire.WIRE_VERSION })
+    await ctx.append(g.groupId, entries)
     service(ctx).join.addBase(g.groupId)
     const rec = (await ctx.localDb.get('groups:joined:' + g.groupId))?.value
     if (sp.vault !== 'main' && !(await nb.view.get(wire.noteKey(id)))) await notes.append(ctx, { type: 'note', note: id, created: row.created })

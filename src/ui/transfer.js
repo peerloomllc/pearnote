@@ -11,7 +11,7 @@ import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
 import { prosemirrorToYDoc, yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { call } from './ipc.js'
 import { toMarkdown, readHtml, fileName } from './markdown.js'
-import { baseExtensions, toB64, fromB64 } from './Editor.jsx'
+import { baseExtensions, toB64, fromB64, MAX_NOTE } from './Editor.jsx'
 import { pictureBytes, storePicture, decode } from './pictures.js'
 import { toDocx, toOdt } from './office.js'
 import { FONT_CSS } from './fonts.js'
@@ -223,8 +223,9 @@ export function copyState (state) {
   return Y.encodeStateAsUpdate(prosemirrorToYDoc(pm, 'body'))
 }
 
-// Picked files ([{ name, base64 }]) -> { notes, skipped }: how many notes were
-// made, and how many files were neither text nor pictures. Files go into no
+// Picked files ([{ name, base64 }]) -> { notes, skipped, tooBig }: how many
+// notes were made, how many files were neither text nor pictures, and the
+// paths of the ones too big for a note. Files go into no
 // folder; the folders in a zip are kept.
 export async function importFiles (files, onProgress) {
   const found = []
@@ -240,7 +241,7 @@ export async function importFiles (files, onProgress) {
   return importAll(found, null, onProgress)
 }
 
-// The folder just picked in the shell -> { notes, skipped }. It becomes a
+// The folder just picked in the shell -> the same. It becomes a
 // folder with that name, its subfolders inside it.
 export async function importFolder ({ name }, onProgress) {
   const { files } = await call('shell:listFolder')
@@ -255,6 +256,7 @@ const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b
 async function importAll (files, top, onProgress = () => {}) {
   const texts = []
   const pics = new Map() // path -> read
+  const tooBig = []
   let skipped = 0
   const wanted = files.filter((f) => TEXT.test(f.path))
   // A few at a time: on a phone each file takes a while to open.
@@ -262,7 +264,10 @@ async function importAll (files, top, onProgress = () => {}) {
     const part = wanted.slice(i, i + 8)
     const read = await Promise.all(part.map((f) => f.read()))
     if (i % 40 === 0 && wanted.length > 50) onProgress('Reading', i, wanted.length)
-    part.forEach((f, j) => texts.push({ name: f.path, text: strFromU8(read[j]).replace(/^\uFEFF/, '') }))
+    part.forEach((f, j) => {
+      if (read[j].length > MAX_NOTE) tooBig.push(f.path)
+      else texts.push({ name: f.path, text: strFromU8(read[j]).replace(/^\uFEFF/, '') })
+    })
   }
   for (const f of files) {
     if (PIC.test(f.path)) pics.set(f.path, f.read)
@@ -309,11 +314,13 @@ async function importAll (files, top, onProgress = () => {}) {
   const save = async () => { await call('note:import', { folders, notes }); folders = []; notes = []; size = 0 }
   for (const [i, t] of texts.entries()) {
     const ids = { get: (x) => find(dirOf(t.name), x), has: (x) => !!find(dirOf(t.name), x) }
-    const data = toB64(noteState(await withPictures(t.text, t.name, pics), t.name, ids))
+    const state = noteState(await withPictures(t.text, t.name, pics), t.name, ids)
+    if (state.length > MAX_NOTE) { tooBig.push(t.name); continue }
+    const data = toB64(state)
     notes.push({ id: t.id, folder: t.folder, data })
     size += data.length
     if (notes.length === 50 || size > 1e6) { await save(); if (texts.length > 50) onProgress('Importing', i + 1, texts.length) }
   }
   if (notes.length) await save()
-  return { notes: texts.length, skipped }
+  return { notes: wanted.length - tooBig.length, skipped, tooBig }
 }
