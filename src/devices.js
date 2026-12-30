@@ -258,9 +258,12 @@ const methods = {
   // What linking this device would take along, for the question before it:
   // { notes, trash, why }, `why` when it cannot be linked (NO_LINK). With
   // 'trash' it can, once the person says the trash can go (`dropTrash`).
+  // With 'shared', `shared` is that note's title.
   'notebook:toBring': async (_args, ctx) => {
     const has = await notes.holding(ctx)
-    return { notes: has.notes, trash: has.trash, why: await noLink(ctx, has) }
+    const why = await noLink(ctx, has)
+    const shared = why === 'shared' ? (await notes.noteDoc(ctx, (await notes.spaceOf(ctx, has.shared)).base.view, has.shared)).sum.title : null
+    return { notes: has.notes, trash: has.trash, why, ...(why === 'shared' ? { shared } : {}) }
   },
 
   // The new device reads the link. Its own notes are added to the other

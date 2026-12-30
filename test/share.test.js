@@ -112,6 +112,7 @@ test('a device with a shared note cannot join another one; a note it stopped sha
   const { url } = await a.call('device:startPairing')
   assert.equal(await waitFor(async () => (await b.call('notebook:toBring')).why === 'shared'), true)
   await assert.rejects(b.call('device:consumePairLink', { url, bring: true }), /share with someone/)
+  assert.deepEqual(await b.call('notebook:toBring'), { notes: 1, trash: 0, why: 'shared', shared: 'Trip' })
   assert.equal((await c.call('notebook:toBring')).why, 'shared')
 
   await b.call('note:stopSharing', { id })

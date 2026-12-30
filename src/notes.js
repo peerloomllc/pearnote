@@ -1045,15 +1045,15 @@ async function hasNote (ctx, id) {
 
 // What this device holds, in every vault: how many notes, `vault` the name of
 // one that has any, how many in the trash (those of a deleted vault are), how
-// many vaults besides Notes, and whether a note is shared with someone.
+// many vaults besides Notes, and the id of a note shared with someone.
 async function holding (ctx) {
-  const out = { notes: 0, vault: null, trash: 0, vaults: 0, shared: false }
+  const out = { notes: 0, vault: null, trash: 0, vaults: 0, shared: null }
   const nbId = await notebookId(ctx)
   const nb = nbId ? ctx.bases.get(nbId) : null
   if (!nb) return out
   const vaults = (await vaultRows(ctx)).filter((r) => !gone(r))
   out.vaults = vaults.length
-  for (const { value } of await rows(nb.view, 'shared/')) if (!(await alone(ctx, value))) out.shared = true
+  for (const { key, value } of await rows(nb.view, 'shared/')) if (!(await alone(ctx, value))) out.shared = key.slice('shared/'.length)
   for (const r of [{ id: 'main' }, ...vaults]) {
     const { base } = await vaultSpace(ctx, r.id)
     for (const e of await rows(base.view, 'note/')) {

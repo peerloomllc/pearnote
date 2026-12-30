@@ -135,8 +135,8 @@ function ShowCode ({ onClose, count }) {
 
 // Why this device cannot join another one (`why` of notebook:toBring).
 const CANNOT_LINK = {
-  shared: (device) => ['Link the other way around', 'This ' + device + ' has a note you share with someone. Tap "Link another" here, and scan the code with your other device.'],
-  linked: (device) => ['Link the other way around', 'This ' + device + ' is already linked to another device. Tap "Link another" here, and scan the code with your new device.'],
+  shared: (device, has) => ['This ' + device + ' has a shared note', '"' + (has.shared || 'Untitled') + '" is shared with someone. Tap "Link another" here and scan the code with your other device. Or open the note, leave it or stop sharing it, then try again.'],
+  linked: (device) => ['This ' + device + ' is already linked', 'Tap "Link another" here and scan the code with your new device. If you no longer use the other device, remove it here first, then try again.'],
   pending: (device) => ['Not done yet', 'This ' + device + ' is still adding its notes to your other device. Keep PearNote open on both.'],
   old: (device) => ['This ' + device + ' cannot be linked', 'Its notes are from a notebook it is not part of any more. Export them first, then clear PearNote\'s data.'],
 }
@@ -178,7 +178,7 @@ export function LinkThis ({ onClose, onLinked }) {
   }
   if (scan) return <Scanner onClose={() => setScan(false)} onDecode={(url) => { setScan(false); ask(url) }} />
   if (words === null && has?.why && has.why !== 'trash') {
-    const [title, text] = CANNOT_LINK[has.why](device)
+    const [title, text] = CANNOT_LINK[has.why](device, has)
     return (
       <Sheet title={title} center onClose={onClose}>
         <p style={{ textAlign: 'center', margin: '0 0 12px' }}>{text}</p>
