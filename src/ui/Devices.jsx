@@ -215,7 +215,7 @@ export function LinkThis ({ onClose, onLinked }) {
   }
   const along = !has || has.why ? '' : has.notes ? 'Its ' + (has.notes === 1 ? 'note' : has.notes + ' notes') : has.trash ? 'The notes in its Trash' : ''
   if (asking) return <Ask title={'Link this ' + device + ' to another device?'} text={along ? along + ' will be added to your other device, and the other device\'s notes will appear here. Only go on if you made this link yourself on your own device.' : 'Only continue if you made this link yourself on your own device. The two will then share everything in PearNote.'} yes='Link' onYes={() => link(asking)} onClose={() => setAsking(null)} />
-  if (trash) return <Ask title='Delete the notes in the Trash?' text='This device still has notes in its Trash. If you go on, they are deleted for good. To keep any, tap Cancel and restore them first.' yes='Delete and go on' onYes={trash.go} onClose={() => setTrash(null)} />
+  if (trash) return <Ask title='Delete the notes in the Trash?' text="This device still has notes in its Trash. If you go on, they are removed and can't be restored. To keep any, tap Cancel and restore them first." yes='Delete and go on' onYes={trash.go} onClose={() => setTrash(null)} />
   if (words !== null) {
     return (
       <Sheet title='Use your 12 words' onClose={busy ? () => {} : onClose}>
