@@ -1,0 +1,9 @@
+{
+  "name": "no-screenshots",
+  "version": "1.0.0",
+  "description": "Keep Android from taking screenshots while the recovery phrase is shown",
+  "main": "index.ts",
+  "license": "MIT",
+  "author": "PeerLoom",
+  "homepage": "https://peerloomllc.com"
+}

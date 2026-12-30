@@ -11,6 +11,7 @@ import { call, on } from './ipc.js'
 import { phraseShown, markPhraseShown } from './phraseNudge.js'
 import { useBackClose } from './backStack.js'
 import { isDesktop } from './Desktop.jsx'
+import { tryTo } from './Failed.jsx'
 
 export async function copyText (value) {
   try { await navigator.clipboard.writeText(value) } catch {
@@ -127,7 +128,7 @@ function ShowCode ({ onClose, count }) {
   const [copied, setCopied] = useState(false)
   const start = useRef(count)
   const copy = async () => { await copyText(link); setCopied(true); setTimeout(() => setCopied(false), 2000) }
-  const make = () => { setClosed(false); setLink(null); call('device:startPairing').then((r) => setLink(r.url)).catch((e) => setError(e.message)) }
+  const make = () => { setClosed(false); setLink(null); call('device:startPairing').then((r) => { if (r.cancelled) onClose(false); else setLink(r.url) }).catch((e) => setError(e.message)) }
   useEffect(() => {
     make()
     const off = on('pairingFailed', () => setClosed(true))
@@ -277,15 +278,14 @@ function RemoveDevice ({ device, onClose, onRemoved }) {
   )
 }
 
-// The shell shows the words in a window of its own; the page never gets them.
+// The shell asks for the phone's unlock (Touch ID on a Mac that has it) and shows the
+// words in a window of its own; the page never gets them.
 function Phrase ({ onClose }) {
-  const [error, setError] = useState(null)
-  const show = () => call('shell:phrase').then(() => { markPhraseShown(); onClose() }).catch((e) => setError(e.message))
+  const show = () => tryTo(async () => { if ((await call('shell:phrase')).cancelled) return; markPhraseShown(); onClose() })
   return (
     <Sheet title='Recovery phrase' onClose={onClose}>
       <p className='muted tight'>These 12 words are who you are in PearNote. Write them down and keep them somewhere safe. Anyone with them can read your notes.</p>
       <p className='muted tight'>If you lose this device, the words get your notes back from another linked device, which has to allow it, or from your seeder if you added one. Export your notes to keep your own copy too.</p>
-      {error && <p className='muted tight error'>{error}</p>}
       <div className='btn-pair'>
         <button className='btn secondary' onClick={onClose}>Close</button>
         <button className='btn' onClick={show}>Show the words</button>

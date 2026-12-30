@@ -12,6 +12,7 @@ desktop/build/spelling/
 .expo/
 /android/
 /ios/
+modules/*/android/build/
 # Generated bundles (produced by build:bare / build:ui)
 assets/*.bundle
 assets/index.html

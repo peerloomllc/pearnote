@@ -28,8 +28,8 @@ if (typeof window !== 'undefined') {
 }
 
 const CALL_TIMEOUT_MS = 30_000
-// These wait on a system screen (the file picker, the share sheet).
-const UNBOUNDED = new Set(['shell:pickFiles', 'shell:pickFolder', 'shell:listFolder', 'shell:pickPicture', 'shell:shareFile', 'shell:savePdf', 'shell:share', 'device:consumePairLink', 'device:answerPairing', 'device:restore', 'device:remove', 'seeder:pair', 'restore:editHere', 'shell:restart'])
+// These wait on a system screen (the file picker, the share sheet, the unlock).
+const UNBOUNDED = new Set(['shell:pickFiles', 'shell:pickFolder', 'shell:listFolder', 'shell:pickPicture', 'shell:shareFile', 'shell:savePdf', 'shell:share', 'shell:phrase', 'shell:lock:set', 'device:startPairing', 'device:consumePairLink', 'device:answerPairing', 'device:restore', 'device:remove', 'seeder:pair', 'restore:editHere', 'shell:restart'])
 
 export function call (method, args) {
   if (SCENE != null) return sceneCall(method, args || {})

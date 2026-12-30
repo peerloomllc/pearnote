@@ -3,7 +3,7 @@
 // answers its calls the way the phone shell (app/index.tsx) does: shell:*
 // here, everything else to the worklet.
 
-const { app, BrowserWindow, Menu, Tray, ipcMain, shell, dialog, nativeTheme, nativeImage, safeStorage, clipboard } = require('electron')
+const { app, BrowserWindow, Menu, Tray, ipcMain, shell, dialog, nativeTheme, nativeImage, safeStorage, systemPreferences, clipboard } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { Worklet } = require('./worklet')
@@ -219,6 +219,13 @@ const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
 // question on the other device while linking.
 const COMPUTER = { darwin: 'Mac', win32: 'Windows computer' }[process.platform] || 'Linux computer'
 
+// Touch ID on a Mac that has it, as in PearCal. Other computers have no prompt an app
+// can rely on, so there the page's explanation and its button come first.
+async function confirmPerson (reason) {
+  if (process.platform !== 'darwin' || !systemPreferences.canPromptTouchID()) return true
+  try { await systemPreferences.promptTouchID(reason); return true } catch { return false }
+}
+
 // The folder last picked for an import, and its files.
 let pickedFolder = { root: null, files: [] }
 async function shellCall (method, args) {
@@ -276,6 +283,7 @@ async function shellCall (method, args) {
       if (/^(https:\/\/|mailto:|lightning:)/i.test(String(args?.url))) shell.openExternal(String(args.url))
       return { ok: true }
     case 'shell:phrase': {
+      if (!(await confirmPerson('show your 12 words'))) return { cancelled: true }
       const { words } = await worklet.call('device:phrase', {}, { timeoutMs: timeoutFor('device:phrase') })
       dialog.showMessageBox(win, { title: 'PearNote', message: 'Your 12 words', detail: words.map((w, i) => (i + 1) + '. ' + w).join('\n'), buttons: ['Close'] })
       return { ok: true }
@@ -381,6 +389,8 @@ ipcMain.on('pear:message', async (e, text) => {
     if (String(method).startsWith('shell:')) return reply(id, await shellCall(method, args))
     if (!ALLOWED.test(String(method))) throw new Error('not available')
     if (!worklet) throw new Error('the engine is not running yet')
+    // The code for another device hands over the notes and the 12 words.
+    if (method === 'device:startPairing' && !(await confirmPerson('show the code for your other device'))) return reply(id, { cancelled: true })
     reply(id, await worklet.call(method, method === 'device:consumePairLink' ? { ...args, phoneName: COMPUTER } : args || {}, { timeoutMs: timeoutFor(method) }))
   } catch (err) {
     replyError(id, err?.message ?? String(err))
