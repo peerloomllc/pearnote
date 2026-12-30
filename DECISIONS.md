@@ -3,6 +3,14 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-30 - The phone's unlock, and no notes in the app switcher
+
+Tier: T1. Plan and choices approved by Tim 2026-12-30.
+Choice: "Lock PearNote" is off by default, for one phone, and uses the phone's own unlock, as in PearPetal and PearCare. The 12 words and the code under "Link another" ask for it with the lock on or off, because that code hands over the words too. A phone without a screen lock is not asked and cannot turn the lock on. If its screen lock is removed later, PearNote's lock turns itself off, so nobody is kept from their notes.
+Computers: Touch ID on a Mac that has it, otherwise the explanation and its button (as in PearCal). No lock for the whole app there.
+Screenshots: Android blocks them only while the words are shown, so people can still take one of a note.
+Shared files: Android does not say when another app has read the file, so its copy stays for an hour. iPhone's goes when the share sheet closes.
+
 ## 2026-12-30 - Own devices prove the key before they write in the notebook
 
 Tier: T3 (who may write in a base). Proposal approved by Tim 2026-12-30. No new op or row, and the rules of apply are unchanged, so old and new versions build the same notebook.
