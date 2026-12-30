@@ -224,7 +224,11 @@ async function followMove (ctx, notes) {
   const oldBase = oldId ? ctx.bases.get(oldId) : null
   if (!oldBase) return 'none'
   const moved = (await oldBase.view.get('moved'))?.value
-  if (!moved) return 'none'
+  if (!moved) {
+    // Removed before and linked again since.
+    if (await isRemoved(ctx)) await ctx.localDb.del(REMOVED).catch(() => {})
+    return 'none'
+  }
   const entry = moved.sealed && moved.sealed[hex(ctx.identity.publicKey)]
   if (!entry) {
     await ctx.localDb.put(REMOVED, { at: moved.at }).catch(() => {})
