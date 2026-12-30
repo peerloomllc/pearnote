@@ -1041,13 +1041,29 @@ async function hasNote (ctx, id) {
   return false
 }
 
-// Does this device's notebook hold any note, in the trash or not?
-async function hasNotes (ctx) {
-  const id = await notebookId(ctx)
-  const base = id ? ctx.bases.get(id) : null
-  if (!base) return false
-  for await (const e of base.view.createReadStream({ ...wire.range('note/'), limit: 1 })) if (e) return true
-  return false
+// What this device holds, in any vault: { vault }, the name of one with a note
+// in it, { trash: true } when its only notes are in the trash (those of a
+// deleted vault are), or null.
+async function holding (ctx) {
+  const nbId = await notebookId(ctx)
+  const nb = nbId ? ctx.bases.get(nbId) : null
+  if (!nb) return null
+  const vaults = (await vaultRows(ctx)).filter((r) => !gone(r))
+  let trash = false
+  for (const r of [{ id: 'main' }, ...vaults]) {
+    const { base } = await vaultSpace(ctx, r.id)
+    for (const e of await rows(base.view, 'note/')) {
+      const id = e.key.slice('note/'.length)
+      // A shared note filed in another vault counts there (see note:list).
+      if (r.id === 'main' && await nb.view.get('shared/' + id)) {
+        const filed = (await nb.view.get('filed/' + id))?.value?.vault
+        if (vaults.some((v) => v.id === filed)) continue
+      }
+      if (r.deleted || await base.view.get('trash/' + id)) trash = true
+      else return { vault: (await base.view.get('settings'))?.value?.name || (r.id === 'main' ? 'Notes' : 'Vault') }
+    }
+  }
+  return trash ? { trash } : null
 }
 
 // Switch this device to another notebook: the one a linked device was handed
@@ -1065,5 +1081,5 @@ async function useNotebook (ctx, groupId, { keepOld = false, since = Date.now() 
 }
 
 module.exports = methods
-module.exports.own = { notebookId, notebookSince, hasNote, hasNotes, useNotebook, notebook, append, noteDoc, purge, space, spaceOf }
+module.exports.own = { notebookId, notebookSince, hasNote, holding, useNotebook, notebook, append, noteDoc, purge, space, spaceOf }
 module.exports._internal = { blocks, links, summary, versionTimes, versionAt, TRASH_DAYS }

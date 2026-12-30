@@ -162,6 +162,15 @@ function listenForRestore (ctx, dl) {
 
 const pairings = new WeakMap()
 
+// Linking and restoring replace this device's notebook, so one with notes is
+// refused. True when its only notes are in the trash and the person has not
+// said they can go (`dropTrash`): the page asks, then calls again.
+async function askTrash (ctx, dropTrash, rule) {
+  const has = await notes.holding(ctx)
+  if (has && has.vault) throw new Error('This device already has notes in the vault "' + has.vault + '". ' + rule)
+  return !!has && dropTrash !== true
+}
+
 const methods = {
   // At boot, from the shell: what secure storage holds (null on a new phone).
   'device:provisionMnemonic': async ({ mnemonic, storeReadable = true } = {}, ctx) => {
@@ -205,11 +214,11 @@ const methods = {
 
   // The new device reads the link. Only a device with no notes of its own can
   // be linked: its notebook is replaced by the other device's.
-  'device:consumePairLink': async ({ url } = {}, ctx) => {
+  'device:consumePairLink': async ({ url, dropTrash } = {}, ctx) => {
     let parsed
     try { parsed = parsePairLink(url) } catch { throw new Error('This is not a PearNote link from your other device.') }
     if (pairLinkExpired(parsed)) throw new Error('This code has run out. Make a new one on your other device.')
-    if (await notes.hasNotes(ctx)) throw new Error('This device already has notes. Only a device with no notes can be linked. Export them first, then clear PearNote\'s data.')
+    if (await askTrash(ctx, dropTrash, 'Only a device with no notes can be linked. Export them first, then clear PearNote\'s data.')) return { ok: false, trash: true }
     const dl = await getDeviceLink(ctx)
     let timer = null
     const timeout = new Promise((_resolve, reject) => {
@@ -227,8 +236,8 @@ const methods = {
   // At the same time, look for the notes on a seeder (src/restoring.js):
   // whichever answers first. From a seeder they are read-only until another
   // own device is online or the person taps Edit here.
-  'device:restore': async ({ words } = {}, ctx) => {
-    if (await notes.hasNotes(ctx)) throw new Error('This device already has notes. Only a device with no notes can be restored.')
+  'device:restore': async ({ words, dropTrash } = {}, ctx) => {
+    if (await askTrash(ctx, dropTrash, 'Only a device with no notes can be restored.')) return { ok: false, trash: true }
     await getDeviceLink(ctx)
     let done = false
     let stopAsk = null
@@ -242,7 +251,7 @@ const methods = {
     }, () => new Promise(() => {}))
     const first = await Promise.race([asking, seeding])
     if (first.seeder) return { ok: true, fromSeeder: true }
-    return methods['device:consumePairLink']({ url: first.url }, ctx)
+    return methods['device:consumePairLink']({ url: first.url, dropTrash }, ctx)
   },
 
   // Restored from a seeder and lost the other devices: copy the notes into a
