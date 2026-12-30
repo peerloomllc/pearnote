@@ -97,6 +97,40 @@ async function people (t, n) {
 
 const titleOf = async (d, id) => ((await d.call('note:list')).find((n) => n.id === id) || {}).snippet
 
+test('a device with a shared note cannot join another one; a note it stopped sharing comes along as its own', { timeout: 120000 }, async (t) => {
+  const [a, b, c] = await people(t, 3)
+  const { id: mine } = await a.call('note:create')
+  await a.call('note:update', { id: mine, data: write(null, ['On A']) })
+  // Shared from a vault of its own.
+  await b.call('vault:create', { name: 'Work' })
+  const { id } = await b.call('note:create')
+  await b.call('note:update', { id, data: write(null, ['Trip', 'from B']) })
+  await b.call('note:share', { id })
+  const inv = await b.call('note:invite', { id, role: 'editor' })
+  await c.call('note:join', { url: inv.url })
+  assert.equal(await waitFor(async () => c.events.some((e) => e.event === 'note:joined')), true)
+  const { url } = await a.call('device:startPairing')
+  assert.equal(await waitFor(async () => (await b.call('notebook:toBring')).why === 'shared'), true)
+  await assert.rejects(b.call('device:consumePairLink', { url, bring: true }), /share with someone/)
+  assert.deepEqual(await b.call('notebook:toBring'), { notes: 1, trash: 0, why: 'shared', shared: 'Trip' })
+  assert.equal((await c.call('notebook:toBring')).why, 'shared')
+
+  await b.call('note:stopSharing', { id })
+  assert.deepEqual(await b.call('notebook:toBring'), { notes: 1, trash: 0, why: null })
+  await b.call('device:consumePairLink', { url, bring: true })
+  await assert.rejects(b.call('note:share', { id }), /still being added/)
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return !(await b.call('notebook:status')).bringing }), true)
+  for (const d of [a, b]) {
+    assert.equal(await waitFor(async () => (await d.call('vault:list')).some((v) => v.name === 'Work')), true)
+    await d.call('vault:open', { vault: (await d.call('vault:list')).find((v) => v.name === 'Work').id })
+    assert.equal(await waitFor(async () => (await titleOf(d, id)) === 'from B'), true)
+    assert.equal((await d.call('note:list')).find((n) => n.id === id).shared, null)
+  }
+  // It is an ordinary note now, so the other device can share it.
+  await a.call('note:share', { id })
+  assert.equal((await a.call('note:members', { id }))[0].you, true)
+})
+
 test('invite links round-trip and never carry the encryption key', () => {
   const owner = { publicKey: Buffer.alloc(32, 1), secretKey: Buffer.alloc(64, 2) }
   const seed = Buffer.alloc(32, 3)

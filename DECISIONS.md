@@ -3,6 +3,15 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-29 - A device with notes can be linked, and brings them along
+
+Tier: T3. No new op, row or message, and the link and its handshake are unchanged.
+Context: linking replaces the new device's notebook with the other device's, so only an empty device could be linked.
+Choice: the new device opens the other notebook next to its own, copies what is missing there once it may write in it, switches to it, copies once more and then drops its own (`src/bring.js`). Vaults are not copied, only their keys are added. What was copied is kept in localDb (`bring:`), so it goes on after a restart without doubles. The question before linking says how many notes go along.
+Limits: a device with a note it shares with someone, or with linked devices, has to show the code instead, because a shared note belongs to its owner's 12 words and the new device takes over the other device's. Restoring with the 12 words still needs a device without notes. Version history stays behind.
+Alternatives: exporting and importing - loses pins, tags, vaults and the Trash, and nothing in the desktop app clears the data. Keeping two notebooks open for good - every screen would have to know about both.
+Consequence: only the new device needs this version. Sharing, joining a shared note and removing a device are refused until the notes are added.
+
 ## 2026-12-29 - Typing for a note that moved follows it
 
 Tier: T2. No new op, row or message.

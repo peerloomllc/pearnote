@@ -133,25 +133,38 @@ function ShowCode ({ onClose, count }) {
   )
 }
 
+// Why this device cannot join another one (`why` of notebook:toBring).
+const CANNOT_LINK = {
+  shared: (device, has) => ['This ' + device + ' has a shared note', '"' + (has.shared || 'Untitled') + '" is shared with someone. Tap "Link another" here and scan the code with your other device. Or open the note, leave it or stop sharing it, then try again.'],
+  linked: (device) => ['This ' + device + ' is already linked', 'Tap "Link another" here and scan the code with your new device. If you no longer use the other device, remove it here first, then try again.'],
+  pending: (device) => ['Not done yet', 'This ' + device + ' is still adding its notes to your other device. Keep PearNote open on both.'],
+  old: (device) => ['This ' + device + ' cannot be linked', 'Its notes are from a notebook it is not part of any more. Export them first, then clear PearNote\'s data.'],
+}
+
 // The new device reads the code (or a pasted link), asks and links.
 export function LinkThis ({ onClose, onLinked }) {
   const [scan, setScan] = useState(false)
   const [asking, setAsking] = useState(null) // the link read
-  const [trash, setTrash] = useState(null) // { go }: only the trash has notes, ask
+  const [has, setHas] = useState(null) // what this device would take along
+  const [trash, setTrash] = useState(null) // { go }: this deletes the trash, ask
   const [words, setWords] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const device = isDesktop() ? 'computer' : 'phone'
+  useEffect(() => { call('notebook:toBring').then(setHas).catch(() => {}) }, [])
+  // Counted again, so the question says what goes along now.
+  const ask = (url) => {
+    setError(null)
+    call('notebook:toBring').then((r) => { setHas(r); setAsking(url) }).catch((e) => setError(e.message))
+  }
   const link = async (url, dropTrash = false) => {
     setAsking(null)
     setTrash(null)
+    if (has?.why === 'trash' && !dropTrash) return setTrash({ go: () => link(url, true) })
     setBusy(true)
     setError(null)
-    try {
-      const r = await call('device:consumePairLink', { url, dropTrash })
-      if (r.trash) setTrash({ go: () => link(url, true) })
-      else onLinked()
-    } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try { await call('device:consumePairLink', { url, bring: true, dropTrash }); onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   const restore = async (dropTrash = false) => {
     setTrash(null)
@@ -163,8 +176,18 @@ export function LinkThis ({ onClose, onLinked }) {
       else { markPhraseShown(); onLinked() }
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
-  if (scan) return <Scanner onClose={() => setScan(false)} onDecode={(url) => { setScan(false); setAsking(url) }} />
-  if (asking) return <Ask title={'Link this ' + (isDesktop() ? 'computer' : 'phone') + ' to another device?'} text='Only continue if you made this link yourself on your own device. The two will then share everything in PearNote.' yes='Link' onYes={() => link(asking)} onClose={() => setAsking(null)} />
+  if (scan) return <Scanner onClose={() => setScan(false)} onDecode={(url) => { setScan(false); ask(url) }} />
+  if (words === null && has?.why && has.why !== 'trash') {
+    const [title, text] = CANNOT_LINK[has.why](device, has)
+    return (
+      <Sheet title={title} center onClose={onClose}>
+        <p style={{ textAlign: 'center', margin: '0 0 12px' }}>{text}</p>
+        <div className='btn-pair'><button className='btn' onClick={onClose}>OK</button></div>
+      </Sheet>
+    )
+  }
+  const along = !has || has.why ? '' : has.notes ? 'Its ' + (has.notes === 1 ? 'note' : has.notes + ' notes') : has.trash ? 'The notes in its Trash' : ''
+  if (asking) return <Ask title={'Link this ' + device + ' to another device?'} text={along ? along + ' will be added to your other device, and the other device\'s notes will appear here. Only go on if you made this link yourself on your own device.' : 'Only continue if you made this link yourself on your own device. The two will then share everything in PearNote.'} yes='Link' onYes={() => link(asking)} onClose={() => setAsking(null)} />
   if (trash) return <Ask title='Delete the notes in the Trash?' text='This device still has notes in its Trash. If you go on, they are deleted for good. To keep any, tap Cancel and restore them first.' yes='Delete and go on' onYes={trash.go} onClose={() => setTrash(null)} />
   if (words !== null) {
     return (
@@ -187,7 +210,7 @@ export function LinkThis ({ onClose, onLinked }) {
   }
   return (
     <Sheet title='Link this device' onClose={busy ? () => {} : onClose}>
-      <p className='muted tight'>Use this on a new device with no notes. Your notes from the other device will appear here, and changes go both ways.</p>
+      <p className='muted tight'>Your notes from the other device will appear here{along ? ', and the notes on this ' + device + ' are added to them' : ''}. Changes go both ways.</p>
       {busy
         ? <p className='muted tight'>Linking. Keep PearNote open on both devices...</p>
         : (
@@ -196,7 +219,7 @@ export function LinkThis ({ onClose, onLinked }) {
             <textarea className='search' value={text} onChange={(e) => setText(e.target.value)} placeholder='Or paste the link here' rows={3} style={{ width: '100%', marginTop: 12, resize: 'none', boxSizing: 'border-box' }} />
             <div className='btn-pair'>
               <button className='btn secondary' onClick={onClose}>Cancel</button>
-              <button className='btn' data-haptic='success' disabled={!text.trim()} onClick={() => setAsking(text.trim())}>Link</button>
+              <button className='btn' data-haptic='success' disabled={!text.trim()} onClick={() => ask(text.trim())}>Link</button>
             </div>
             <button className='menu-item' style={{ marginTop: 12, justifyContent: 'center' }} onClick={() => { setError(null); setWords('') }}><Key size={22} /> Use my 12 words instead</button>
           </>

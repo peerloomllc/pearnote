@@ -17,6 +17,7 @@ const LEFT_GIVE_UP_MS = 30 * 24 * 60 * 60 * 1000
 
 const notesOwn = () => require('./notes').own
 const pictures = require('./pictures')
+const bringing = require('./bring')
 const { yParts } = require('./yParts')
 
 // The note with its pictures stored again under `toId` (the note's own
@@ -375,6 +376,7 @@ const methods = {
   'note:share': async ({ id }, ctx) => {
     const notes = notesOwn()
     if (!wire.isId(id)) throw new Error('bad note id')
+    await bringing.refuseWhileBringing(ctx)
     const { base: nb } = await notes.notebook(ctx)
     const had = await sharedRow(nb.view, id)
     if (had) return { baseId: had.baseId }
@@ -409,7 +411,10 @@ const methods = {
     return { ...w.inviteLink({ baseId: row.baseId, groupKey: row.topicKey, inviteId, seed, owner: hex(ident.publicKey) }), expiresAt, role }
   },
 
-  'note:join': async ({ url }, ctx) => service(ctx).join.start(url),
+  'note:join': async ({ url }, ctx) => {
+    await bringing.refuseWhileBringing(ctx)
+    return service(ctx).join.start(url)
+  },
   'note:joins': async (args, ctx) => service(ctx).join.pending(),
   'note:cancelJoin': async ({ baseId }, ctx) => service(ctx).join.cancel(baseId),
 

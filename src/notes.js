@@ -9,6 +9,7 @@ const b4a = require('b4a')
 const sodium = require('sodium-universal')
 const wire = require('./notebookWire')
 const move = require('./move')
+const bringing = require('./bring')
 const pictures = require('./pictures')
 const { isFolder, colourOf, foldersOf, isInside } = require('./folders')
 const { addSkipped } = require('./skipped')
@@ -565,13 +566,14 @@ const methods = {
     const { groupId, base } = await notebook(ctx)
     // Restored from a seeder and not let in yet (src/restoring.js).
     const restored = !base.writable && !!(await ctx.localDb.get('restore:readonly').catch(() => null))?.value
-    return { groupId, removed: await move.isRemoved(ctx), restored }
+    return { groupId, removed: await move.isRemoved(ctx), restored, bringing: !!(await bringing.pending(ctx)) }
   },
 
   // { trash, tag, q } -> notes, pinned first, then most recently changed.
   'note:list': async ({ trash = false, tag = null, q = '', vault = null } = {}, ctx) => {
     await move.followMove(ctx, module.exports.own).catch(() => {})
     await move.carryVaults(ctx, module.exports.own).catch(() => {})
+    bringing.goOn(ctx)
     const nb = await notebook(ctx)
     await nb.base.update()
     await require('./share').ensureShared(ctx, nb.base.view).catch(() => {})
@@ -1041,15 +1043,17 @@ async function hasNote (ctx, id) {
   return false
 }
 
-// What this device holds, in any vault: { vault }, the name of one with a note
-// in it, { trash: true } when its only notes are in the trash (those of a
-// deleted vault are), or null.
+// What this device holds, in every vault: how many notes, `vault` the name of
+// one that has any, how many in the trash (those of a deleted vault are), how
+// many vaults besides Notes, and the id of a note shared with someone.
 async function holding (ctx) {
+  const out = { notes: 0, vault: null, trash: 0, vaults: 0, shared: null }
   const nbId = await notebookId(ctx)
   const nb = nbId ? ctx.bases.get(nbId) : null
-  if (!nb) return null
+  if (!nb) return out
   const vaults = (await vaultRows(ctx)).filter((r) => !gone(r))
-  let trash = false
+  out.vaults = vaults.length
+  for (const { key, value } of await rows(nb.view, 'shared/')) if (!(await alone(ctx, value))) out.shared = key.slice('shared/'.length)
   for (const r of [{ id: 'main' }, ...vaults]) {
     const { base } = await vaultSpace(ctx, r.id)
     for (const e of await rows(base.view, 'note/')) {
@@ -1059,11 +1063,22 @@ async function holding (ctx) {
         const filed = (await nb.view.get('filed/' + id))?.value?.vault
         if (vaults.some((v) => v.id === filed)) continue
       }
-      if (r.deleted || await base.view.get('trash/' + id)) trash = true
-      else return { vault: (await base.view.get('settings'))?.value?.name || (r.id === 'main' ? 'Notes' : 'Vault') }
+      if (r.deleted || await base.view.get('trash/' + id)) out.trash++
+      else {
+        out.notes++
+        if (!out.vault) out.vault = (await base.view.get('settings'))?.value?.name || (r.id === 'main' ? 'Notes' : 'Vault')
+      }
     }
   }
-  return trash ? { trash } : null
+  return out
+}
+
+// Is nobody else in this shared note (you stopped sharing it, or were
+// removed)? Not known until its base is open here.
+async function alone (ctx, row) {
+  if (row.role === 'removed') return true
+  const base = ctx.bases.get(row.baseId)
+  return !!base && row.role === 'owner' && (await rows(base.view, 'member/')).length < 2
 }
 
 // Switch this device to another notebook: the one a linked device was handed

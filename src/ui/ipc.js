@@ -9,7 +9,9 @@ import { SCENE, sceneCall, installScreenshotEnv } from './screenshot.js'
 if (SCENE != null) installScreenshotEnv()
 
 const pending = new Map()
-let nextId = 1
+// Not from 1: a late answer to the page before a reload would match a call of
+// this one.
+let nextId = Date.now()
 const listeners = new Map()
 
 if (typeof window !== 'undefined') {

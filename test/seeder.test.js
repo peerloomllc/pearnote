@@ -312,3 +312,59 @@ test('with no own device online, the 12 words restore the notes from the seeder;
   await seeders.pokeKeyring(r.engine)
   assert.equal(await waitFor(async () => (await stored(words))?.off === true), true, 'the keyring is off')
 })
+
+test('while a linked device adds its notes, the keyring of the 12 words stays the other device\'s', { skip: !haveSeeder && 'no ../peerloom-seeder install here', timeout: 180000 }, async (t) => {
+  const { createSeeder } = require(SEEDER)
+  const move = require('../src/move')
+  const testnet = await createTestnet(3)
+  const dirs = [0, 1, 2].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'pearnote-bring-')))
+  const seeder = await createSeeder({ dataDir: dirs[2], bootstrap: testnet.bootstrap })
+  const vaultRows = move.vaultRows
+  const ds = []
+  t.after(async () => {
+    move.vaultRows = vaultRows
+    for (const d of ds) { await seeders.getSeeding(d.engine).close().catch(() => {}); await d.engine.close().catch(() => {}) }
+    await seeder.close().catch(() => {})
+    await testnet.destroy()
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
+  })
+  for (const [i, text] of [[0, 'On A'], [1, 'On B']]) {
+    const d = driver(dirs[i], testnet.bootstrap)
+    ds.push(d)
+    await d.call('init', { dataDir: dirs[i] })
+    await d.call('device:provisionMnemonic', { mnemonic: null })
+    seeders.getSeeding(d.engine).start()
+    const { id } = await d.call('note:create')
+    await d.call('note:update', { id, data: write(null, [text]) })
+    await d.call('seeder:pair', { link: seeder.openPairing().link })
+  }
+  const [a, b0] = ds
+  const words = a.events.filter((e) => e.event === 'deviceLink:mnemonic').pop().data.mnemonic
+  const keys = keyring.deriveKeys(words)
+  const named = async () => {
+    const got = await seeders.getSeeding(a.engine).ask(hex(seeder.seederKey), { t: 'keyring-get', locator: hex(keys.locator) })
+    return got.rec ? keyring.open(got.rec, keys)?.notebook?.groupId : null
+  }
+  const nbA = await notes.own.notebookId(a.engine)
+  assert.equal(await waitFor(async () => (await named()) === nbA), true)
+  // B has A's words now, and cannot add its notes yet.
+  move.vaultRows = () => { throw new Error('not yet') }
+  const { url } = await a.call('device:startPairing')
+  await b0.call('device:consumePairLink', { url, bring: true })
+  // Started again meanwhile.
+  await seeders.getSeeding(b0.engine).close()
+  await b0.engine.close()
+  const b = driver(dirs[1], testnet.bootstrap)
+  ds[1] = b
+  await b.call('init', { dataDir: dirs[1] })
+  await b.call('device:provisionMnemonic', { mnemonic: words })
+  seeders.getSeeding(b.engine).start()
+  assert.equal((await b.call('notebook:status')).bringing, true)
+  await seeders.pokeKeyring(b.engine)
+  assert.equal(await named(), nbA)
+  move.vaultRows = vaultRows
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return !(await b.call('notebook:status')).bringing }), true)
+  await seeders.pokeKeyring(b.engine)
+  assert.equal(await named(), nbA)
+  assert.equal(await waitFor(async () => (await a.call('note:list')).length === 2), true)
+})
