@@ -136,7 +136,12 @@ own (`src/noteWire.js` for its rules, `src/share.js` for the methods); the
 notebook keeps a `shared/` row with its keys, so all your devices get it.
 Invites are single-use links for 24 hours, Can edit or Can view; the other
 person pastes or scans one in Open a shared note, and `src/join.js` runs the
-`pearnote/join/1` handshake that hands over the key. Your other devices add
+`pearnote/join/1` handshake. Only the owner's devices let someone in: they
+write the person down in the note, and hand over the key once their own copy
+lists them (`letIn`; amendment "listed before the key"). `letInOld` does the
+same for people with 1.1.4 or older and goes in the release after. The owner
+can Cancel open links in the Share sheet, which moves the note to new keys
+with everyone in it. Your other devices add
 themselves to the note base when they next come online; until then their
 edits wait in the notebook and are copied over. A tapped invite asks before it
 joins (`Ask` in `src/ui/Devices.jsx`; so does every device link), and one for
@@ -187,7 +192,7 @@ beside the note, search, pins, tags, trash, Today's note, New from template, Ver
 `files` (import, a picture, Share as Markdown, export, with the file dialogs
 answered by `desktop/smoke/common.js`), `devices` (Link another's code,
 linking asks first, the recovery phrase), `computer` (Keep syncing, Start at login, Connect anywhere), `share`
-(sharing a note, both invite links, People, a bad link refused, a tapped
+(sharing a note, both invite links, cancelling them, People, a bad link refused, a tapped
 link asks first), `first`
 (the first-run welcome, tour and name, and the tour again from About),
 `saving` (saves and buttons that fail, quitting meanwhile, what is too big) and

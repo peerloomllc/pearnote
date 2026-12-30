@@ -120,6 +120,7 @@ async function ensureShared (ctx, view) {
     if (ctx.bases.get(value.baseId)) { try { await ctx.destroyGroup(value.baseId) } catch {} }
   }
   await resendLefts(ctx, s)
+  await s.join.listLetIn().catch(() => {})
   for (let { id, row } of list) {
     const seen = (await ctx.localDb.get('shared:seen:' + id))?.value
     if (!seen || seen.baseId !== row.baseId) await ctx.localDb.put('shared:seen:' + id, { baseId: row.baseId })
@@ -409,6 +410,22 @@ const methods = {
     const { op, inviteId, seed, expiresAt } = w.inviteOp({ baseId: row.baseId, owner: ident, role })
     await ctx.append(row.baseId, op)
     return { ...w.inviteLink({ baseId: row.baseId, groupKey: row.topicKey, inviteId, seed, owner: hex(ident.publicKey) }), expiresAt, role }
+  },
+
+  // Owner: the invite links nobody has used yet.
+  'note:openInvites': async ({ id }, ctx) => {
+    const { row, base } = await ownerBase(ctx, id)
+    const out = []
+    for await (const { value: i } of base.view.createReadStream(wire.range('invite/'))) {
+      if (i.expiresAt > Date.now() && !(await service(ctx).join.inviteUsed(row.baseId, i.inviteId))) out.push({ role: i.role, expiresAt: i.expiresAt })
+    }
+    return out
+  },
+
+  // Owner: end them. The note moves to new keys and everyone in it stays.
+  'note:cancelInvites': async ({ id }, ctx) => {
+    const { base } = await ownerBase(ctx, id)
+    return moveNote(ctx, id, await membersOf(base))
   },
 
   'note:join': async ({ url }, ctx) => {

@@ -65,6 +65,28 @@ function Members ({ id, run, busy }) {
   )
 }
 
+// The owner's links nobody has used yet, and a way to end them.
+function OpenLinks ({ id, run, busy }) {
+  const [count, setCount] = useState(0)
+  const [confirm, setConfirm] = useState(false)
+  const load = () => call('note:openInvites', { id }).then((l) => setCount(l.length)).catch(() => {})
+  useEffect(() => { load(); return on('group:updated', load) }, [id])
+  if (!count) return null
+  return (
+    <>
+      <p style={{ ...p, marginTop: 16 }}>{confirm ? 'Nobody can use the open ' + (count === 1 ? 'link' : 'links') + ' any more. Everyone in the note stays in it.' : count === 1 ? '1 link is still open.' : count + ' links are still open.'}</p>
+      {confirm
+        ? (
+          <div className='btn-pair'>
+            <button className='btn secondary' onClick={() => setConfirm(false)}>Keep open</button>
+            <button className='btn danger' data-haptic='warn' disabled={busy} onClick={() => run(async () => { await call('note:cancelInvites', { id }); setConfirm(false); await load() })}>{busy ? 'Cancelling...' : 'Cancel ' + (count === 1 ? 'link' : 'links')}</button>
+          </div>
+          )
+        : <div className='btn-pair'><button className='btn secondary' disabled={busy} onClick={() => setConfirm(true)}>Cancel open {count === 1 ? 'link' : 'links'}</button></div>}
+    </>
+  )
+}
+
 // Stop sharing (owner), leave (anyone else) or drop a note you were removed
 // from. Each asks once before it happens.
 function Ending ({ id, shared, alone, run, busy, onLeft }) {
@@ -119,7 +141,7 @@ export function ShareSheet ({ id, shared, alone, onClose, onShared, onLeft }) {
   } else if (invite) {
     body = (
       <>
-        <p style={p}>{invite.role === 'editor' ? 'Whoever opens this link can edit the note.' : 'Whoever opens this link can read the note.'} It works once, for 24 hours.</p>
+        <p style={p}>{invite.role === 'editor' ? 'Whoever opens this link can edit the note.' : 'Whoever opens this link can read the note.'} It works once, for 24 hours. Keep PearNote open so it can let them in.</p>
         <QrImage text={invite.url} />
         <p style={{ ...p, fontSize: 13, wordBreak: 'break-all', userSelect: 'all', color: 'var(--color-text-secondary)' }}>{invite.webUrl}</p>
         <div className='btn-pair'>
@@ -138,6 +160,7 @@ export function ShareSheet ({ id, shared, alone, onClose, onShared, onLeft }) {
               <button className='btn secondary' disabled={busy} onClick={() => makeLink('viewer')}>Can view</button>
               <button className='btn' disabled={busy} onClick={() => makeLink('editor')}>Can edit</button>
             </div>
+            <OpenLinks id={id} run={run} busy={busy} />
           </>
         )}
         {shared === 'removed' && <p style={p}>You were removed from this note. You can keep reading the copy you have.</p>}
@@ -155,8 +178,8 @@ export function ShareSheet ({ id, shared, alone, onClose, onShared, onLeft }) {
 }
 
 // Open a shared note from a link: paste it or scan its code (or `link`, one
-// tapped outside the app, which asks first), then wait for someone in the
-// note to let this device in.
+// tapped outside the app, which asks first), then wait for the person who
+// shared the note to let this device in.
 export function JoinSheet ({ link = null, onClose, onJoined }) {
   const [asking, setAsking] = useState(!!link)
   const [text, setText] = useState('')
@@ -175,7 +198,7 @@ export function JoinSheet ({ link = null, onClose, onJoined }) {
   return (
     <Sheet title='Open a shared note' onClose={onClose}>
       {waiting
-        ? <p style={p}>Waiting for someone in the note to let you in. They need PearNote open. You can close this; it keeps trying.</p>
+        ? <p style={p}>Waiting for the person who shared this note to let you in. They need PearNote open. You can close this; it keeps trying.</p>
         : (
           <>
             <div className='btn-pair'><button className='btn' onClick={() => setScan(true)}><Camera size={20} /> Scan the code</button></div>

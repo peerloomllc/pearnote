@@ -1,5 +1,5 @@
 // Smoke test part "share": share a note, make Can edit and Can view links
-// (QR and link shown), the People list, no shared mark or Stop sharing while
+// (QR and link shown), cancel them, the People list, no shared mark or Stop sharing while
 // nobody else is in it, Open a shared note refusing a link that is not one, and
 // a link opened from outside asking first.
 
@@ -25,6 +25,12 @@ module.exports = async function share (t) {
   await waitFor('viewer link', "document.querySelector('.sheet') && document.querySelector('.sheet').textContent.includes('can read the note')", 30000)
   await click('Done')
   step('invite links')
+
+  await waitFor('two open links', "document.querySelector('.sheet').textContent.includes('2 links are still open')")
+  await click('Cancel open links')
+  await click('Cancel links')
+  await waitFor('no open links', "!/links? (is|are) still open|Cancelling|Keep open/.test(document.querySelector('.sheet').textContent)", 30000)
+  step('cancel links')
 
   await waitFor('people list', "(() => { const s = document.querySelector('.sheet'); return !!s && s.textContent.includes('People') && s.textContent.includes('You') && s.textContent.includes('Owner') })()")
   if (await js("document.querySelector('.sheet').textContent.includes('Stop sharing')")) throw new Error('Stop sharing shown with nobody else in the note')

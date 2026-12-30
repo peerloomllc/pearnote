@@ -690,3 +690,42 @@ paste read `==text==` back as a highlight. No PearNote build has been
 released, so no device in use has the older schema; a dev build from before
 this change would not know the mark. Approval = Tim merges the PR that adds
 it.
+
+## Amendment 2026-12-30: listed before the key
+
+This replaces the handshake in "sharing one note, as built" (§9). Approved by
+Tim on 2026-12-30.
+
+On `pearnote/join/1`, after meeting a member on the topic:
+
+- joiner: `request { inviteId, identity, proof, claim, device, here }`.
+  `claim` and `device` are those of `inviteUse`. `here { baseId, inviteId,
+  identity, node }` names the joiner's public key on the network, signed with
+  its identity (`pearnote/join-here/v1`).
+- a device of the owner: checks the invite and the request, and that `node` is
+  the other end of the connection it came over. It appends
+  `inviteUse { claim, device }`, and when its own copy of the note lists the
+  person it answers `welcome { bootstrap, encryptionKey, noteId, role }`,
+  otherwise `reject { reason }`. Someone listed already is answered again.
+- joiner opens the base and is done when it lists them.
+
+Editors' and viewers' devices do not answer a request with a claim. A base
+with `moved` in its view rejects every request.
+
+**Writer key.** `claim` names the joiner's writer key before it has the base:
+the base's local data goes in the store under `invite:<inviteId>`.
+
+**One invite, two devices.** Apply takes the first `inviteUse` of an invite and
+skips a second. A device of the owner keeps whom it let in (localDb
+`let-in:<baseId>:<inviteId>`). If the note later lists someone else for that
+invite, it appends `member` and `admit` for its own.
+
+**Older versions.** A joiner up to 1.1.4 sends no claim. For one release a
+device of the owner then appends `member` for the identity in `proof` before
+it answers (localDb `let-in-old:<baseId>:<inviteId>`), and the joiner's device
+is added with `admit`. A member up to 1.1.4 answers before anything is
+appended, so a joiner that got its key from one still sends
+`claim { claim, device }` until a writer has appended it.
+
+**Cancelling.** The owner ends every open link of a note by moving it (§9) with
+all its members.

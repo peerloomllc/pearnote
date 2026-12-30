@@ -3,6 +3,15 @@
 Append-only, newest on top. Per Constitution §4. Started 2026-12-14; earlier
 decisions are recorded here from the merged proposals.
 
+## 2026-12-30 - Someone is listed in a shared note before they get its key
+
+Tier: T3 (invites and keys). Proposal approved by Tim 2026-12-30. No new op or row; the join request has new fields, which older versions ignore.
+Choice: a request to join carries the signed claim and device proof, and names the connection it goes out on, signed by the person who asks. A device of the owner appends `inviteUse`, checks that its own copy of the note lists the person, and then sends the key (`letIn` in `src/join.js`). Editors' and viewers' devices do not let people in any more. When two of the owner's devices used one invite while apart, the one whose person is missing adds them with `member` and `admit` (`listLetIn`). A note that moved answers nobody on its old links. The owner can cancel open links, which moves the note to new keys.
+Limits: a newcomer waits until a device of the owner is online. All open links of a note are cancelled together. Older versions let people in as before until they are updated.
+Compat: a request without a claim (1.1.4 and older) is answered for one release: the owner's device lists the person with `member` first (`letInOld`). After that release it is refused with what to update.
+Alternatives: editors let people in too - the owner's devices would learn of them later. A new op to cancel one link - versions up to 1.1.4 would skip it for good.
+Consequence: the joiner's local data goes under `invite:<inviteId>`, so its writer key is known before the note is open.
+
 ## 2026-12-30 - Linking a device asks first and shows the same number on both
 
 Tier: T3 (the own-device link and the restore question). Proposal approved by Tim 2026-12-29.
