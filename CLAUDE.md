@@ -30,7 +30,11 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
 - `src/devices.js` - own devices and the recovery phrase (device-link). The
   phrase lives in the OS keystore, owned by the shell, which also shows it
   (`shell:phrase`: `src/PhraseWindow.tsx` on phones, a message box on
-  computers); the page never gets it.
+  computers); the page never gets it. Showing it and the code under "Link
+  another" ask for the phone's unlock first (`confirmPerson` in both shells;
+  Touch ID on a Mac that has it, nothing on other computers or on a phone
+  without a screen lock). Android takes no screenshots while the words are
+  shown (`modules/no-screenshots`).
 - The page (`app/index.tsx`, `scripts/build-ui.mjs`, `desktop/main.js`): a
   content policy lets only the app's own script run and loads nothing from
   the internet, web links open in the browser, and `ALLOWED` in both shells
@@ -76,6 +80,14 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   App Intent and its phrases ("Make a note in PearNote") to AppDelegate.swift;
   Siri asks for the text, `modules/siri-note` hands it to the page
   (`shell:siri:take`) and it becomes a note in the open vault.
+- Lock PearNote (Settings > Privacy, phones only, off by default,
+  `src/AppLock.tsx`, from PearPetal and PearCare): the phone's own unlock when
+  the app opens and after a minute away. Lock or no lock, the app switcher shows
+  no notes: on iPhone the same cover goes up when the app is not in front,
+  Android keeps no picture (`plugins/with-android-no-recents-picture.js`).
+- Files for the share sheet (`src/shareFile.ts`): a copy in `<cache>/shared/`,
+  deleted when the sheet closes on iPhone and after an hour on Android, where a
+  mail app may read it only when the mail is sent.
 - Focus mode (Settings > Writing, this device only, `useFocusMode` in
   `src/ui/App.jsx`): the list and the bars are hidden (on a wide window on
   every screen, on a phone while a note is open) until the pointer is over

@@ -12,14 +12,16 @@ import { Asset } from 'expo-asset'
 import * as FileSystem from 'expo-file-system/legacy'
 import { Directory, File } from 'expo-file-system'
 import * as Haptics from 'expo-haptics'
-import * as Sharing from 'expo-sharing'
 import * as Print from 'expo-print'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import * as SecureStore from 'expo-secure-store'
 import { uuid } from 'expo-modules-core'
 import PhraseWindow from '../src/PhraseWindow'
+import { lockIsOn, saveLock, canAuthenticate, promptUnlock, LockCover, LOCK_GRACE_MS, type Unlocked } from '../src/AppLock'
+import { newShareFile, shareFile, dropCopy, clearOldShared, clearLeftovers } from '../src/shareFile'
 import { excludeFromBackup } from '../modules/backup-exclusion'
+import { noScreenshots } from '../modules/no-screenshots'
 import { takeSiriNotes, onSiriNote } from '../modules/siri-note'
 import { requestLocalNetworkPermission } from '../modules/local-network'
 
@@ -62,6 +64,8 @@ const onShouldStartLoad = (req: any) => {
   if (req.isTopFrame !== false && /^(https?|mailto|tel):/i.test(req.url)) Linking.openURL(req.url).catch(() => {})
   return false
 }
+
+const NOT_UNLOCKED = 'Your phone did not accept the unlock.'
 
 const BG = { light: '#f7f6f1', dark: '#151813' } as const
 type Theme = keyof typeof BG
@@ -272,6 +276,16 @@ export default function Shell () {
   const [keyboardPad, setKeyboardPad] = useState(0)
   // The recovery phrase while its window is open.
   const [words, setWords] = useState<string[] | null>(null)
+  // "Lock PearNote" (src/AppLock.tsx). `locked`: the cover is up. needsAuth: the person
+  // still has to unlock; without it the cover goes again when the app is back in front.
+  const [locked, setLocked] = useState(false)
+  const [away, setAway] = useState(false) // iPhone: not in front, so covered, lock or no lock
+  const [unlocking, setUnlocking] = useState(false)
+  const lockOnRef = useRef(false)
+  const lockedRef = useRef(false)
+  const needsAuthRef = useRef(false)
+  const unlockingRef = useRef(false)
+  const leftAt = useRef(0)
 
   // Android draws edge to edge, so the keyboard does not resize the window.
   // Pad the WebView by the keyboard's height above the navigation bar; the
@@ -284,6 +298,65 @@ export default function Shell () {
   }, [])
 
   useEffect(() => { _webViewRef = webViewRef })
+
+  const cover = (v: boolean) => { lockedRef.current = v; setLocked(v) }
+  // The page itself is hidden too, also for screen readers and keyboards.
+  const hidePage = () => {
+    webViewRef.current?.injectJavaScript(`document.documentElement.style.visibility='${needsAuthRef.current ? 'hidden' : ''}'; true;`)
+  }
+  const setNeedsAuth = (v: boolean) => { needsAuthRef.current = v; if (v) Keyboard.dismiss(); hidePage() }
+  const lockOff = () => { lockOnRef.current = false; setNeedsAuth(false); cover(false) }
+  const tryUnlock = async () => {
+    if (unlockingRef.current) return
+    unlockingRef.current = true
+    setUnlocking(true)
+    try {
+      if (!(await canAuthenticate())) { await saveLock(false); lockOff() } // nothing left to ask for
+      else if (await promptUnlock() === 'yes') { leftAt.current = 0; setNeedsAuth(false); cover(false) } // typing the code may take minutes
+    } finally { unlockingRef.current = false; setUnlocking(false) }
+  }
+  // The phone's unlock before something that hands over everything, lock or no lock.
+  // A phone without a screen lock has nothing to ask.
+  const confirmPerson = async (message: string): Promise<Unlocked> => {
+    if (!(await canAuthenticate())) return 'yes'
+    if (unlockingRef.current) return 'cancelled'
+    unlockingRef.current = true
+    try {
+      const r = await promptUnlock(message)
+      if (r === 'yes') { leftAt.current = 0; setNeedsAuth(false); cover(false) }
+      return r
+    } finally { unlockingRef.current = false }
+  }
+
+  // The cover goes up before the page has drawn anything, and as soon as the app is no
+  // longer in front: iPhone then takes the picture for the app switcher.
+  useEffect(() => {
+    lockIsOn().then((on) => {
+      if (!on) return
+      lockOnRef.current = true
+      setNeedsAuth(true)
+      cover(true)
+      return tryUnlock()
+    }).catch(() => {})
+    clearLeftovers().then(clearOldShared).catch(() => {})
+    const sub = AppState.addEventListener('change', (s) => {
+      if (Platform.OS === 'ios') setAway(s !== 'active')
+      if (s !== 'active') {
+        setWords(null)
+        if (!lockOnRef.current) return
+        if (!leftAt.current) leftAt.current = Date.now()
+        cover(true)
+        return
+      }
+      clearOldShared().catch(() => {})
+      if (!lockOnRef.current) return
+      const awayMs = leftAt.current ? Date.now() - leftAt.current : 0
+      leftAt.current = 0
+      if (awayMs >= LOCK_GRACE_MS) { setNeedsAuth(true); tryUnlock() } else if (!needsAuthRef.current) cover(false)
+    })
+    return () => sub.remove()
+  }, [])
+  useEffect(() => { if (words) return () => { noScreenshots(false).catch(() => {}) } }, [words])
 
   // GrapheneOS: Vanadium's renderer, frozen while the app is in the
   // background, does not paint again after a resume (PearPetal, 2026-07-19).
@@ -339,6 +412,7 @@ export default function Shell () {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (lockedRef.current) return false
       if (canBackRef.current) { emitEvent('back'); return true }
       return false
     })
@@ -407,10 +481,33 @@ export default function Shell () {
           try { return reply(id, { can: !!(await Linking.canOpenURL(String(args?.url ?? ''))) }) } catch { return reply(id, { can: false }) }
         }
         case 'shell:phrase': {
+          const who = await confirmPerson('Show your 12 words')
+          if (who === 'cancelled') return reply(id, { cancelled: true })
+          if (who === 'refused') return replyError(id, NOT_UNLOCKED)
           const wm = await callRaw('device:phrase')
           if (wm?.error) return replyError(id, wm.error)
+          await noScreenshots(true)
           setWords(wm.result.words)
           return reply(id, { ok: true })
+        }
+        // `available`: this phone has a code, fingerprint or face to ask for.
+        case 'shell:lock:get':
+          return reply(id, { on: lockOnRef.current, available: await canAuthenticate() })
+        case 'shell:lock:set': {
+          const want = !!args?.on
+          if (!(await canAuthenticate())) {
+            await saveLock(false); lockOff()
+            return reply(id, { on: false, available: false })
+          }
+          // On: first see that they can get back in. Off: only for who can unlock.
+          const who = await confirmPerson(want ? 'Lock PearNote' : 'Turn off the lock')
+          if (who === 'refused') return replyError(id, NOT_UNLOCKED)
+          if (who === 'yes') {
+            await saveLock(want)
+            if (want) lockOnRef.current = true
+            else lockOff()
+          }
+          return reply(id, { on: lockOnRef.current, available: true })
         }
         case 'shell:link:take': {
           await readInitialLink()
@@ -458,22 +555,19 @@ export default function Shell () {
         // Export: write the file to the cache and open the share sheet (save
         // to Files or Drive, send it). A WebView cannot download a file itself.
         case 'shell:shareFile': {
-          const safe = String(args?.name || 'PearNote').replace(/[\\/:*?"<>|]/g, ' ')
-          const uri = FileSystem.cacheDirectory + safe
+          const uri = await newShareFile(args?.name)
           await FileSystem.writeAsStringAsync(uri, String(args?.base64 || ''), { encoding: FileSystem.EncodingType.Base64 })
-          await Sharing.shareAsync(uri, { mimeType: args?.mime, dialogTitle: safe, UTI: args?.mime === 'application/zip' ? 'public.zip-archive' : 'public.data' })
+          await shareFile(uri, { mimeType: args?.mime, dialogTitle: args?.name, UTI: args?.mime === 'application/zip' ? 'public.zip-archive' : 'public.data' })
           return reply(id, { ok: true })
         }
         // A note's printable page (src/ui/transfer.js) as a PDF. The margins
         // are for iOS; Android takes them from the page's CSS.
         case 'shell:savePdf': {
-          const safe = String(args?.name || 'Note.pdf').replace(/[\\/:*?"<>|]/g, ' ')
           const size = args?.paper === 'letter' ? { width: 612, height: 792 } : { width: 595, height: 842 }
           const { uri: tmp } = await Print.printToFileAsync({ html: String(args?.html || ''), ...size, margins: { top: 57, bottom: 57, left: 57, right: 57 } })
-          const uri = FileSystem.cacheDirectory + safe
-          await FileSystem.deleteAsync(uri, { idempotent: true })
+          const uri = await newShareFile(args?.name || 'Note.pdf')
           await FileSystem.moveAsync({ from: tmp, to: uri })
-          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: safe, UTI: 'com.adobe.pdf' })
+          await shareFile(uri, { mimeType: 'application/pdf', dialogTitle: args?.name, UTI: 'com.adobe.pdf' })
           return reply(id, { ok: true })
         }
         // Import: Markdown or text files, or a zip of them.
@@ -491,6 +585,7 @@ export default function Shell () {
           if (res.canceled || !res.assets || !res.assets[0]) return reply(id, { canceled: true })
           const photo = res.assets[0]
           const base64 = photo.base64 || await FileSystem.readAsStringAsync(photo.uri, { encoding: FileSystem.EncodingType.Base64 })
+          await dropCopy(photo.uri)
           return reply(id, { mime: photo.mimeType || 'image/jpeg', base64 })
         }
         // A folder to import: its name, then the paths of its files (slow for
@@ -519,11 +614,20 @@ export default function Shell () {
           const res = await DocumentPicker.getDocumentAsync({ type: ['text/markdown', 'text/x-markdown', 'text/plain', 'application/zip', 'application/x-zip-compressed', 'application/octet-stream'], multiple: true, copyToCacheDirectory: true })
           if (res.canceled || !res.assets) return reply(id, { canceled: true })
           const files = []
-          for (const f of res.assets) files.push({ name: f.name, base64: await FileSystem.readAsStringAsync(f.uri, { encoding: FileSystem.EncodingType.Base64 }) })
+          for (const f of res.assets) {
+            files.push({ name: f.name, base64: await FileSystem.readAsStringAsync(f.uri, { encoding: FileSystem.EncodingType.Base64 }) })
+            await dropCopy(f.uri)
+          }
           return reply(id, { files })
         }
         default: {
           if (!ALLOWED.test(String(method))) return replyError(id, 'not available')
+          // The code for another device hands over the notes and the 12 words.
+          if (method === 'device:startPairing') {
+            const who = await confirmPerson('Show the code for your other device')
+            if (who === 'cancelled') return reply(id, { cancelled: true })
+            if (who === 'refused') return replyError(id, NOT_UNLOCKED)
+          }
           const wm = await callRaw(method, method === 'device:consumePairLink' ? { ...args, phoneName: deviceModel() } : args)
           if (wm?.error) return replyError(id, wm.error)
           return reply(id, wm?.result)
@@ -536,11 +640,14 @@ export default function Shell () {
 
   const bg = BG[theme]
   const barStyle = theme === 'dark' ? 'light-content' : 'dark-content'
-  if (!html) return <View style={{ flex: 1, backgroundColor: bg }}><StatusBar barStyle={barStyle} translucent backgroundColor='transparent' /></View>
+  const covered = locked || away
+  const lockCover = covered && <LockCover dark={theme === 'dark'} bg={bg} locked={locked} busy={unlocking} onUnlock={tryUnlock} onTouch={() => setAway(false)} />
+  if (!html) return <View style={{ flex: 1, backgroundColor: bg }}><StatusBar barStyle={barStyle} translucent backgroundColor='transparent' />{lockCover}</View>
   // iOS does not resize a WebView for the keyboard, so the WebView itself
   // shrinks. Android is padded by keyboardPad above.
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: bg, paddingBottom: keyboardPad }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
+    <View style={{ flex: 1, backgroundColor: bg }}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: bg, paddingBottom: keyboardPad }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'} pointerEvents={covered ? 'none' : 'auto'} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
       <StatusBar barStyle={barStyle} translucent backgroundColor='transparent' />
       <WebView
         key={webViewGen}
@@ -549,7 +656,7 @@ export default function Shell () {
         onShouldStartLoadWithRequest={onShouldStartLoad}
         setSupportMultipleWindows={false}
         onMessage={onMessage}
-        onLoad={() => { webViewLoaded.current = true; injectInsets() }}
+        onLoad={() => { webViewLoaded.current = true; injectInsets(); if (needsAuthRef.current) hidePage() }}
         onRenderProcessGone={() => { webViewLoaded.current = false; webViewRef.current?.reload() }}
         // iOS: reload() would ask for PAGE_URL itself, which never loads, so a new
         // WebView gets the page again (as in PearPetal).
@@ -567,5 +674,7 @@ export default function Shell () {
       />
       {words && <PhraseWindow words={words} dark={theme === 'dark'} onClose={() => setWords(null)} />}
     </KeyboardAvoidingView>
+    {lockCover}
+    </View>
   )
 }

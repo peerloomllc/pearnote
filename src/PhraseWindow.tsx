@@ -1,5 +1,6 @@
 // The 12 words, shown by the phone itself: the page never gets them. Opened
-// from Your devices > Recovery phrase (shell:phrase in app/index.tsx).
+// from Your devices > Recovery phrase (shell:phrase in app/index.tsx) after the
+// phone's unlock. No fade: it has to be gone at once when the app is left.
 
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
@@ -13,7 +14,7 @@ export default function PhraseWindow ({ words, dark, onClose }: { words: string[
   const half = Math.ceil(words.length / 2)
   const close = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); onClose() }
   return (
-    <Modal transparent animationType='fade' statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal transparent animationType='none' statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.55)' }}>
         <View style={{ width: '100%', maxWidth: 420, maxHeight: '85%', borderRadius: 20, padding: 20, backgroundColor: c.card }}>
           <Text accessibilityRole='header' style={{ fontSize: 20, fontWeight: '700', textAlign: 'center', color: c.text, marginBottom: 16 }}>Your 12 words</Text>
