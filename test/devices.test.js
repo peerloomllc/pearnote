@@ -355,8 +355,11 @@ test('a device removed again before its notes are added keeps its own notebook',
   pictures.images = () => { throw new Error('not yet') }
   await linkDevice(a, b, { bring: true })
   assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true)
-  await a.call('device:remove', { writerKey: (await a.call('device:list')).find((d) => !d.self).writerKey }).finally(() => { pictures.images = images })
-  assert.equal(await brought(b), true)
+  await a.call('device:remove', { writerKey: (await a.call('device:list')).find((d) => !d.self).writerKey })
+  // Only once B has heard of its removal: before that, the adding could still
+  // be done. Not with brought(), listing the notes needs pictures.images too.
+  assert.equal(await waitFor(async () => !(await status(b)).bringing, 60000), true)
+  pictures.images = images
   assert.equal((await status(b)).groupId, mine)
   assert.deepEqual(await titles(b), ['From B'])
   await make(b, 'Still works')
@@ -764,6 +767,8 @@ test('the notes list keeps up while two devices edit at once and the view is reo
   }
   await linkDevice(a, b)
   assert.equal(await waitFor(async () => (await b.call('note:list')).length === 10), true)
+  // The notes can be here a moment before B may write (src/own.js).
+  assert.equal(await waitFor(async () => b.engine.bases.get((await status(b)).groupId).writable), true)
   // Both write and list at once, so Autobase reorders and cuts the view back.
   const go = async (d, k) => {
     for (let r = 0; r < 40; r++) {
