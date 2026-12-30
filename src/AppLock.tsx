@@ -30,10 +30,9 @@ export async function promptUnlock (promptMessage = 'Unlock PearNote'): Promise<
   } catch { return 'refused' }
 }
 
-// What covers the notes while PearNote is locked, and on iPhone whenever it is not in
-// front: there it is also the picture in the app switcher (Android has none,
-// plugins/with-android-no-recents-picture.js). Without the lock a touch takes it away,
-// in case the app is in front again and the phone did not say so.
+// What covers the notes while PearNote is locked, and whenever it is not in front: that
+// is also what the app switcher shows. Without the lock a touch takes it away, in case
+// the app is in front again and the phone did not say so.
 export function LockCover ({ dark, bg, locked, busy, onUnlock, onTouch }: { dark: boolean, bg: string, locked: boolean, busy: boolean, onUnlock: () => void, onTouch: () => void }) {
   return (
     <View accessibilityViewIsModal onTouchStart={locked ? undefined : onTouch} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
