@@ -55,7 +55,7 @@ module.exports = async function devices (t) {
   await waitFor('back on the list, no dot', "!!document.querySelector('[aria-label=\"Menu\"]') && !" + dot)
   step('recovery phrase')
 
-  // A link that reads well but leads nowhere: it stops at this device's notes.
+  // A link that reads well but leads nowhere: only what is asked matters here.
   const nowhere = 'pearnote://pair?topic=' + 'a'.repeat(64) + '&handshake=' + 'b'.repeat(64) + '&identity=' + 'c'.repeat(64) + '&expires=' + (Date.now() + 600000)
   const tryLink = async () => {
     await click('Menu')
@@ -65,11 +65,12 @@ module.exports = async function devices (t) {
     await js("document.querySelector('.sheet textarea').focus()")
     await js('document.execCommand("insertText", false, ' + JSON.stringify(nowhere) + ')')
     await click('Link')
-    await waitFor('the question for this link', "!!document.querySelector('.scrim.center')")
-    await js("[...document.querySelectorAll('.scrim.center button')].find((b) => b.textContent === 'Link').click()")
   }
+  const asked = (text) => `document.querySelector('.scrim.center .sheet')?.textContent.includes(${JSON.stringify(text)})`
+  const no = "[...document.querySelectorAll('.scrim.center button')].find((b) => b.textContent === 'Cancel').click()"
   await tryLink()
-  await waitFor('refused, naming the vault', "document.querySelector('.sheet .error')?.textContent.includes('already has notes in the vault \"Notes\"')")
+  await waitFor('says the note goes along', asked('Its note will be added to your other device'))
+  await js(no)
   await click('Cancel')
   await click('Back')
   await click('Back')
@@ -78,15 +79,22 @@ module.exports = async function devices (t) {
   await click('Move to trash')
   await waitFor('the list empty', "!document.querySelector('.pane-list .card-title')")
   await tryLink()
-  await waitFor('asked about the trash', "document.querySelector('.scrim.center .sheet')?.textContent.includes('Delete the notes in the Trash?')")
-  await js("[...document.querySelectorAll('.scrim.center button')].find((b) => b.textContent === 'Cancel').click()")
-  await waitFor('back on the sheet', "!document.querySelector('.scrim.center') && !!document.querySelector('.sheet textarea')")
+  await waitFor('says the trash goes along', asked('The notes in its Trash will be added'))
+  await js(no)
+  // Restoring does not take it along, so that asks.
+  await click('Use my 12 words instead')
+  await js("document.querySelector('.sheet textarea').focus()")
+  await js('document.execCommand("insertText", false, "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about")')
+  await click('Restore')
+  await waitFor('asked about the trash', asked('Delete the notes in the Trash?'))
+  await js(no)
+  await js("[...document.querySelectorAll('.sheet button')].find((b) => b.textContent === 'Back').click()")
   await click('Cancel')
   await click('Back')
   await click('Back')
   await click('Menu')
   await click('Trash')
   await waitFor('the note still in the trash', "document.querySelector('.pane-main').textContent.includes('Keep')")
-  step('notes in the trash: linking asks first')
+  step('says what goes along, restoring asks about the trash')
   return true
 }

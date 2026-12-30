@@ -91,6 +91,9 @@ const KEYRING_MS = 60 * 1000
 async function syncKeyring (inst) {
   const { engine, seeding } = inst
   const ctx = { engine, localDb: engine.localDb, bases: engine.bases }
+  // While a device with notes is being linked, its notebook does not belong
+  // with its words (src/bring.js).
+  if (await require('./bring').between(ctx)) return
   const mnemonic = require('./devices').phraseFor(ctx).mnemonic
   const paired = await seeding.paired()
   const id = await notesOwn().notebookId(ctx)

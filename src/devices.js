@@ -18,6 +18,7 @@ const notes = require('./notes').own
 const move = require('./move')
 const restore = require('./restore')
 const restoring = require('./restoring')
+const bringing = require('./bring')
 
 const PAIR_CHANNEL = {
   protocol: 'pearnote/device-link/1',
@@ -64,19 +65,22 @@ function makeGroupPlugin (ctx) {
     // The device that shows the QR: the notebook's keys, which ride the
     // authenticated pair channel with the recovery phrase.
     async collectGroups () {
-      const id = await notes.notebookId(ctx)
+      const id = await bringing.notebookToShare(ctx)
       const rec = id ? (await ctx.localDb.get('groups:joined:' + id).catch(() => null))?.value : null
       if (!rec || !rec.groupKey) return []
       return [{ groupId: rec.groupId, groupKey: rec.groupKey, encryptionKey: rec.encryptionKey, bootstrap: rec.bootstrap, name: rec.name || '', notebook: true }]
     },
-    // The new device: open that notebook in place of its own empty one.
+    // The new device: open that notebook in place of its own empty one, or
+    // add its own notes to it first (src/bring.js).
     async seedGroups (groups) {
       const g = (groups || []).find((x) => x && x.notebook && x.groupId && x.groupKey)
       if (!g) return
       if (!ctx.bases.get(g.groupId)) {
         await ctx.joinGroup({ inviteKey: defaultEncodeInvite({ groupId: g.groupId, groupKey: g.groupKey, encryptionKey: g.encryptionKey, bootstrap: g.bootstrap, name: g.name }), announce: true })
       }
-      await notes.useNotebook(ctx, g.groupId)
+      const has = await notes.holding(ctx)
+      if (has.notes || (!bringing.dropsTrash(ctx) && (has.trash || has.vaults))) await bringing.begin(ctx, g.groupId)
+      else await notes.useNotebook(ctx, g.groupId)
     },
     // Core's pair hello admits the new device on the notebook.
     grantGroupWriter () {},
@@ -162,13 +166,52 @@ function listenForRestore (ctx, dl) {
 
 const pairings = new WeakMap()
 
-// Linking and restoring replace this device's notebook, so one with notes is
-// refused. True when its only notes are in the trash and the person has not
-// said they can go (`dropTrash`): the page asks, then calls again.
-async function askTrash (ctx, dropTrash, rule) {
-  const has = await notes.holding(ctx)
-  if (has && has.vault) throw new Error('This device already has notes in the vault "' + has.vault + '". ' + rule)
-  return !!has && dropTrash !== true
+const NO_LINK = {
+  pending: 'This device is still adding its notes to your other device. Try again when that is done.',
+  linked: 'This device is already linked to another one. Tap Link another here, and scan the code with your new device.',
+  shared: 'This device has a note you share with someone. Tap Link another here, and scan the code with your other device.',
+  old: 'This device has notes from a notebook it is not part of any more, so it cannot be linked.',
+  trash: 'This device still has notes in its Trash.',
+}
+
+// Its notebook is one it cannot write in (any more).
+const isOld = async (ctx) => !(await notes.notebook(ctx)).base.writable || await move.isRemoved(ctx)
+
+// Why a device with these notes cannot join another one's notebook, or null.
+async function noLink (ctx, has) {
+  if (await bringing.pending(ctx)) return 'pending'
+  if (!has.notes && !has.trash && !has.vaults) return null
+  if (await isOld(ctx)) return has.notes ? 'old' : has.trash ? 'trash' : null
+  const { base } = await notes.notebook(ctx)
+  if (base.system.members > 1 && (await (await getDeviceLink(ctx)).listLinkedDevices()).some((d) => !d.self)) return 'linked'
+  return has.shared ? 'shared' : null
+}
+
+function readLink (url) {
+  let parsed
+  try { parsed = parsePairLink(url) } catch { throw new Error('This is not a PearNote link from your other device.') }
+  if (pairLinkExpired(parsed)) throw new Error('This code has run out. Make a new one on your other device.')
+  return parsed
+}
+
+// What this device has goes to the other device's notebook (seedGroups).
+// `dropTrash`: not its trash and empty vaults, when restoring or when its
+// notebook is an old one.
+async function linkTo (ctx, parsed, dropTrash = false) {
+  const dl = await getDeviceLink(ctx)
+  let timer = null
+  const timeout = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      try { dl.cancelPairing() } catch {}
+      reject(new Error('Could not reach your other device. Check PearNote is open on both and both are online, then try again.'))
+    }, CONSUME_TIMEOUT_MS)
+  })
+  bringing.setLinking(ctx, { dropTrash })
+  try { await Promise.race([dl.consumePairLink(parsed), timeout]) } finally {
+    clearTimeout(timer)
+    bringing.setLinking(ctx, null)
+  }
+  return { ok: true }
 }
 
 const methods = {
@@ -212,23 +255,23 @@ const methods = {
     return { ok: true }
   },
 
-  // The new device reads the link. Only a device with no notes of its own can
-  // be linked: its notebook is replaced by the other device's.
-  'device:consumePairLink': async ({ url, dropTrash } = {}, ctx) => {
-    let parsed
-    try { parsed = parsePairLink(url) } catch { throw new Error('This is not a PearNote link from your other device.') }
-    if (pairLinkExpired(parsed)) throw new Error('This code has run out. Make a new one on your other device.')
-    if (await askTrash(ctx, dropTrash, 'Only a device with no notes can be linked. Export them first, then clear PearNote\'s data.')) return { ok: false, trash: true }
-    const dl = await getDeviceLink(ctx)
-    let timer = null
-    const timeout = new Promise((_resolve, reject) => {
-      timer = setTimeout(() => {
-        try { dl.cancelPairing() } catch {}
-        reject(new Error('Could not reach your other device. Check PearNote is open on both and both are online, then try again.'))
-      }, CONSUME_TIMEOUT_MS)
-    })
-    try { await Promise.race([dl.consumePairLink(parsed), timeout]) } finally { clearTimeout(timer) }
-    return { ok: true }
+  // What linking this device would take along, for the question before it:
+  // { notes, trash, why }, `why` when it cannot be linked (NO_LINK). With
+  // 'trash' it can, once the person says the trash can go (`dropTrash`).
+  'notebook:toBring': async (_args, ctx) => {
+    const has = await notes.holding(ctx)
+    return { notes: has.notes, trash: has.trash, why: await noLink(ctx, has) }
+  },
+
+  // The new device reads the link. Its own notes are added to the other
+  // device's, which the person has to agree to (`bring`).
+  'device:consumePairLink': async ({ url, bring, dropTrash } = {}, ctx) => {
+    const parsed = readLink(url)
+    const has = await notes.holding(ctx)
+    const why = await noLink(ctx, has)
+    if (why && !(why === 'trash' && dropTrash === true)) throw new Error(NO_LINK[why])
+    if ((has.notes || has.trash) && bring !== true) throw new Error('This device already has notes.')
+    return linkTo(ctx, parsed, await isOld(ctx))
   },
 
   // A new device with the recovery phrase: ask one of the person's other
@@ -237,7 +280,12 @@ const methods = {
   // whichever answers first. From a seeder they are read-only until another
   // own device is online or the person taps Edit here.
   'device:restore': async ({ words, dropTrash } = {}, ctx) => {
-    if (await askTrash(ctx, dropTrash, 'Only a device with no notes can be restored.')) return { ok: false, trash: true }
+    // Restoring replaces this device's notebook. With notes only in the trash
+    // the page asks first, then calls again with `dropTrash`.
+    const has = await notes.holding(ctx)
+    if (await bringing.pending(ctx)) throw new Error(NO_LINK.pending)
+    if (has.notes) throw new Error('This device already has notes in the vault "' + has.vault + '". Only a device with no notes can be restored.')
+    if (has.trash && dropTrash !== true) return { ok: false, trash: true }
     await getDeviceLink(ctx)
     let done = false
     let stopAsk = null
@@ -251,7 +299,7 @@ const methods = {
     }, () => new Promise(() => {}))
     const first = await Promise.race([asking, seeding])
     if (first.seeder) return { ok: true, fromSeeder: true }
-    return methods['device:consumePairLink']({ url: first.url, dropTrash }, ctx)
+    return linkTo(ctx, readLink(first.url), true)
   },
 
   // Restored from a seeder and lost the other devices: copy the notes into a
@@ -271,6 +319,7 @@ const methods = {
   // notebook to a base only the devices that stay can open (src/move.js),
   // and every note you shared to new keys (src/share.js).
   'device:remove': async ({ writerKey } = {}, ctx) => {
+    await bringing.refuseWhileBringing(ctx)
     const dl = await getDeviceLink(ctx)
     const all = await dl.listLinkedDevices()
     const target = all.find((d) => d.writerKey === writerKey)

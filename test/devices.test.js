@@ -67,6 +67,12 @@ function write (state, lines) {
   return Buffer.from(Y.encodeStateAsUpdate(doc, before)).toString('base64')
 }
 
+function picturesIn (state) {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, Buffer.from(state, 'base64'))
+  return pictures.images(doc)
+}
+
 const waitFor = async (fn, ms = 30000) => {
   const t0 = Date.now()
   while (Date.now() - t0 < ms) { try { if (await fn()) return true } catch {} await new Promise((r) => setTimeout(r, 200)) }
@@ -189,44 +195,204 @@ test('a device that updates gets the vaults, names and words its old version ski
   assert.deepEqual((await a.call('word:list', {})).all, ['umbrel'])
 })
 
-test('a device that has notes cannot be linked', { timeout: 60000 }, async (t) => {
-  const testnet = await createTestnet(3)
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pearnote-dev-'))
-  const b = driver(dir, testnet.bootstrap)
-  t.after(async () => { await b.engine.close().catch(() => {}); await testnet.destroy(); fs.rmSync(dir, { recursive: true, force: true }) })
-  await b.call('init', { dataDir: dir })
-  await b.call('device:provisionMnemonic', { mnemonic: null })
-  await b.call('note:create')
-  const url = 'pearnote://pair?topic=' + 'a'.repeat(64) + '&handshake=' + 'b'.repeat(64) + '&identity=' + 'c'.repeat(64) + '&expires=' + (Date.now() + 60000)
+const titles = async (d, args) => (await d.call('note:list', args)).map((n) => n.title).sort()
+const make = async (d, ...lines) => { const { id } = await d.call('note:create'); await d.call('note:update', { id, data: write(null, lines) }); return id }
+const brought = (d) => waitFor(async () => { await d.call('note:list'); return !(await status(d)).bringing }, 60000)
+
+test('linking a device that has notes adds them to the other device', { timeout: 120000 }, async (t) => {
+  const [a, b] = await linkedPair(t, 2)
+  await make(a, 'From A')
+  await a.call('word:set', { word: 'pearloom' })
+  const plain = await make(b, 'From B', 'with a line')
+  const pinned = await make(b, 'Pinned')
+  await b.call('note:pin', { id: pinned, on: true })
+  const { id: tag } = await b.call('tag:create', { name: 'Home' })
+  await b.call('note:tag', { id: plain, tag, on: true })
+  const { id: folder } = await b.call('folder:create', { name: 'Recipes' })
+  await b.call('note:folder', { ids: [pinned], folder })
+  await b.call('note:trash', { id: await make(b, 'Trashed') })
+  await b.call('word:set', { word: 'umami' })
+  const pic = await b.call('picture:add', { base64: Buffer.from('a picture').toString('base64'), note: plain })
+  await b.call('note:update', { id: plain, data: addPicture((await b.call('note:open', { id: plain })).state, pic) })
+  const { id: work } = await b.call('vault:create', { name: 'Work' })
+  await make(b, 'In Work')
+  await b.call('vault:open', { vault: 'main' })
+
+  assert.deepEqual(await b.call('notebook:toBring'), { notes: 3, trash: 1, why: null })
+  const { url } = await a.call('device:startPairing')
   await assert.rejects(b.call('device:consumePairLink', { url }), /already has notes/)
+  await b.call('device:consumePairLink', { url, bring: true })
+  assert.equal(await brought(b), true)
+
+  const all = ['From A', 'From B', 'Pinned']
+  for (const [name, d] of [['A', a], ['B', b]]) {
+    assert.equal(await waitFor(async () => (await titles(d)).join() === all.join()), true, name + ' has every note')
+    const list = await d.call('note:list')
+    assert.equal(list.find((n) => n.id === pinned).pinned, true)
+    assert.equal(list.find((n) => n.id === pinned).folder, folder)
+    assert.deepEqual(list.find((n) => n.id === plain).tags, [tag])
+    assert.deepEqual(await titles(d, { trash: true }), ['Trashed'])
+    assert.deepEqual((await d.call('word:list')).vault.sort(), ['pearloom', 'umami'])
+    const { src, hash } = picturesIn((await d.call('note:open', { id: plain })).state)[0]
+    assert.equal(await waitFor(async () => Buffer.from((await d.call('picture:get', { src, hash })).base64, 'base64').toString() === 'a picture'), true, name + ' has the picture')
+    await d.call('vault:open', { vault: work })
+    assert.equal(await waitFor(async () => (await titles(d)).join() === 'In Work'), true, name + ' has the vault')
+    await d.call('vault:open', { vault: 'main' })
+  }
+  assert.equal((await status(a)).groupId, (await status(b)).groupId)
+  // Both write on in it, and it is a linked device now.
+  await b.call('note:update', { id: plain, data: write((await b.call('note:open', { id: plain })).state, ['Changed on B']) })
+  assert.equal(await waitFor(async () => (await titles(a)).includes('Changed on B')), true)
+  assert.equal((await b.call('notebook:toBring')).why, 'linked')
+  await assert.rejects(b.call('device:consumePairLink', { url, bring: true }), /already linked/)
 })
 
-test('linking counts the notes in every vault, and asks before the trash goes', { timeout: 120000 }, async (t) => {
+test('notes written, changed or deleted while they are being added come out right', { timeout: 120000 }, async (t) => {
   const [a, b] = await linkedPair(t, 2)
-  const { id: kept } = await a.call('note:create')
-  await a.call('note:update', { id: kept, data: write(null, ['From A']) })
-
-  // Its only note is in a vault of its own.
-  const { id: work } = await b.call('vault:create', { name: 'Work' })
-  const { id } = await b.call('note:create')
-  await b.call('note:update', { id, data: write(null, ['Work note']) })
-  await b.call('vault:open', { vault: 'main' })
-  assert.equal((await b.call('note:list')).length, 0)
+  await make(a, 'From A')
+  const kept = await make(b, 'Kept'), gone = await make(b, 'Gone')
   const { url } = await a.call('device:startPairing')
-  await assert.rejects(b.call('device:consumePairLink', { url, dropTrash: true }), /already has notes in the vault "Work"/)
-  await assert.rejects(b.call('device:restore', { words: 'x', dropTrash: true }), /already has notes in the vault "Work"/)
+  await b.call('device:consumePairLink', { url, bring: true })
+  await make(b, 'Late')
+  await b.call('note:update', { id: kept, data: write((await b.call('note:open', { id: kept })).state, ['Kept and changed']) })
+  await b.call('note:pin', { id: kept, on: true })
+  await b.call('note:purge', { id: gone })
+  assert.equal((await b.call('notebook:toBring')).why, 'pending')
+  assert.equal(await brought(b), true)
+  for (const d of [a, b]) {
+    assert.equal(await waitFor(async () => (await titles(d)).join() === 'From A,Kept and changed,Late'), true)
+    assert.equal((await d.call('note:list')).find((n) => n.id === kept).pinned, true)
+  }
+})
 
-  // In that vault's trash, then with the vault deleted, it still asks.
+test('adding the notes goes on after the app was closed halfway, without doubles', { timeout: 120000 }, async (t) => {
+  const pictures = require('../src/pictures')
+  const ds = await linkedPair(t, 2)
+  const [a, b] = ds
+  await make(a, 'From A')
+  for (let i = 0; i < 60; i++) await make(b, 'Note ' + String(i).padStart(2, '0'))
+  // Closed when the first notes are in: it gets no further than 30.
+  const rehome = pictures.rehome
+  t.after(() => { pictures.rehome = rehome })
+  let n = 0
+  pictures.rehome = (...args) => { if (++n > 30) throw new Error('not yet'); return rehome(...args) }
+  const { url } = await a.call('device:startPairing')
+  await b.call('device:consumePairLink', { url, bring: true })
+  assert.equal(await waitFor(async () => (await a.call('note:list')).length > 5), true)
+  await b.engine.close()
+  pictures.rehome = rehome
+  assert.equal((await a.call('note:list')).length < 61, true)
+  // Its own notebook is slow to open: nothing is given up.
+  const b2 = await ds.again(1)
+  const own = (await status(b2)).groupId
+  const base = b2.engine.bases.get(own)
+  b2.engine.bases.delete(own)
+  await b2.call('note:list').catch(() => {})
+  await new Promise((resolve) => setTimeout(resolve, 2500))
+  assert.equal((await b2.engine.localDb.get('bring:now'))?.value.from, own)
+  b2.engine.bases.set(own, base)
+  assert.equal((await b2.call('note:list')).length >= 60, true)
+  assert.equal(await brought(b2), true)
+  assert.equal(await waitFor(async () => (await a.call('note:list')).length === 61), true)
+  assert.equal(new Set(await titles(a)).size, 61)
+})
+
+test('the other device goes offline while the notes are being added', { timeout: 120000 }, async (t) => {
+  const pictures = require('../src/pictures')
+  const ds = await linkedPair(t, 2)
+  const [a, b] = ds
+  await make(a, 'From A')
+  for (let i = 0; i < 30; i++) await make(b, 'Note ' + String(i).padStart(2, '0'))
+  const rehome = pictures.rehome
+  t.after(() => { pictures.rehome = rehome })
+  let n = 0
+  pictures.rehome = (...args) => { if (++n > 26) throw new Error('not yet'); return rehome(...args) }
+  const { url } = await a.call('device:startPairing')
+  await b.call('device:consumePairLink', { url, bring: true })
+  assert.equal(await waitFor(async () => (await a.call('note:list')).length > 5), true)
+  await a.engine.close()
+  pictures.rehome = rehome
+  assert.equal(await brought(b), true)
+  assert.equal((await b.call('note:list')).length, 31)
+  const a2 = await ds.again(0)
+  assert.equal((await a2.call('note:list')).length < 31, true)
+  assert.equal(await waitFor(async () => (await titles(a2)).join() === (await titles(b)).join()), true)
+})
+
+test('another device is removed, or this one is, before its notes are added', { timeout: 120000 }, async (t) => {
+  const move = require('../src/move')
+  const [a, b, c] = await linkedPair(t, 3)
+  await make(a, 'From A')
+  await link(a, c)
+  await make(b, 'From B')
+  // B cannot add anything yet.
+  const vaultRows = move.vaultRows
+  const { url } = await a.call('device:startPairing')
+  const wait = () => { throw new Error('not yet') }
+  t.after(() => { move.vaultRows = vaultRows })
+  move.vaultRows = wait
+  await b.call('device:consumePairLink', { url, bring: true })
+  const others = async () => (await a.call('device:list')).filter((d) => !d.self)
+  assert.equal(await waitFor(async () => (await others()).length === 2), true)
+  const cSelf = (await c.call('device:list')).find((d) => d.self).writerKey
+  move.vaultRows = vaultRows
+  const removing = a.call('device:remove', { writerKey: cSelf })
+  await removing
+  assert.equal(await brought(b), true)
+  assert.equal((await status(b)).groupId, (await status(a)).groupId, 'B is in the notebook A moved to')
+  for (const d of [a, b]) assert.equal(await waitFor(async () => (await titles(d)).join() === 'From A,From B'), true)
+})
+
+test('a device removed again before its notes are added keeps its own notebook', { timeout: 120000 }, async (t) => {
+  const pictures = require('../src/pictures')
+  const [a, b] = await linkedPair(t, 2)
+  await make(a, 'From A')
+  await make(b, 'From B')
+  const mine = (await status(b)).groupId
+  // Adding B's notes fails until B has been removed.
+  const images = pictures.images
+  t.after(() => { pictures.images = images })
+  pictures.images = () => { throw new Error('not yet') }
+  const { url } = await a.call('device:startPairing')
+  await b.call('device:consumePairLink', { url, bring: true })
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true)
+  await a.call('device:remove', { writerKey: (await a.call('device:list')).find((d) => !d.self).writerKey }).finally(() => { pictures.images = images })
+  assert.equal(await brought(b), true)
+  assert.equal((await status(b)).groupId, mine)
+  assert.deepEqual(await titles(b), ['From B'])
+  await make(b, 'Still works')
+  assert.deepEqual(await titles(b), ['From B', 'Still works'])
+})
+
+test('a removed device with notes only in the trash can be linked again once the trash may go', { timeout: 120000 }, async (t) => {
+  const [a, b] = await linkedPair(t, 2)
+  const id = await make(a, 'Old')
+  await a.call('note:trash', { id })
+  await link(a, b)
+  assert.equal(await waitFor(async () => (await b.call('note:list', { trash: true })).length === 1), true)
+  assert.equal(await waitFor(async () => (await a.call('device:list')).length === 2), true)
+  await a.call('device:remove', { writerKey: (await a.call('device:list')).find((d) => !d.self).writerKey })
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return (await status(b)).removed === true }, 60000), true)
+  assert.deepEqual(await b.call('notebook:toBring'), { notes: 0, trash: 1, why: 'trash' })
+  const { url } = await a.call('device:startPairing')
+  await assert.rejects(b.call('device:consumePairLink', { url, bring: true }), /in its Trash/)
+  await b.call('device:consumePairLink', { url, bring: true, dropTrash: true })
+  assert.equal((await status(b)).groupId, (await status(a)).groupId)
+  await make(a, 'New')
+  assert.equal(await waitFor(async () => (await titles(b)).includes('New')), true)
+})
+
+test('restoring needs a device without notes, and asks before its trash goes', { timeout: 60000 }, async (t) => {
+  const [a, b] = await linkedPair(t, 2)
+  const words = (await a.call('device:phrase')).words.join(' ')
+  const { id: vault } = await b.call('vault:create', { name: 'Work' })
+  const id = await make(b, 'Mine')
+  await b.call('vault:open', { vault: 'main' })
+  await assert.rejects(b.call('device:restore', { words }), /already has notes in the vault "Work"/)
+  await b.call('vault:open', { vault })
   await b.call('note:trash', { id })
-  assert.deepEqual(await b.call('device:consumePairLink', { url }), { ok: false, trash: true })
-  await b.call('note:restore', { id })
-  await b.call('vault:delete', { vault: work })
-  assert.deepEqual(await b.call('device:consumePairLink', { url }), { ok: false, trash: true })
-  assert.deepEqual(await b.call('device:restore', { words: 'x' }), { ok: false, trash: true })
-  assert.equal((await b.call('vault:trash'))[0].notes.length, 1)
-
-  await b.call('device:consumePairLink', { url, dropTrash: true })
-  assert.equal(await waitFor(async () => (await b.call('note:list')).some((n) => n.title === 'From A')), true)
+  assert.deepEqual(await b.call('device:restore', { words }), { ok: false, trash: true })
+  assert.equal((await b.call('note:list', { trash: true })).length, 1)
 })
 
 async function linkedPair (t, n) {
@@ -246,6 +412,14 @@ async function linkedPair (t, n) {
     await testnet.destroy()
     for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
   })
+  // The app opened again on a device that was closed.
+  ds.again = async (i) => {
+    const d = driver(dirs[i], testnet.bootstrap)
+    await d.call('init', { dataDir: dirs[i] })
+    await d.call('device:provisionMnemonic', { mnemonic: ds[i].events.filter((e) => e.event === 'deviceLink:mnemonic').pop().data.mnemonic })
+    ds[i] = d
+    return d
+  }
   return ds
 }
 

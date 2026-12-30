@@ -37,6 +37,9 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   lists what the page may ask the worklet for. A new worklet method needs a
   prefix in it. HTML from outside goes through `readHtml`
   (`src/ui/markdown.js`), never `innerHTML`.
+- `src/bring.js` - linking a device that has notes: adds them to the other
+  device's notebook, then switches to it (`notebook:toBring`, run from
+  `note:list` and by itself until done).
 - `src/restore.js`, `src/restoring.js` - restoring with the 12 words from
   another own device, or from a seeder's keyring (`src/keyring.js`,
   `src/keyringRecord.js`).

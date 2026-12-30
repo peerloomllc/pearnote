@@ -25,7 +25,7 @@ import FirstRun, { firstRunDone } from './Onboarding.jsx'
 import WhatsNew, { readWhatsNew } from './WhatsNew.jsx'
 import { Avatar, makeAvatar } from './Avatar.jsx'
 import { flush, forget, useUnsaved } from './unsaved.js'
-import { tryTo, FailedPopup } from './Failed.jsx'
+import { tell, tryTo, FailedPopup } from './Failed.jsx'
 import { ROUTE } from './screenshot.js'
 
 const when = (ms) => {
@@ -455,7 +455,7 @@ function TemplatesSheet ({ tags, folder, onClose, onOpen, onError }) {
 
 // onGone(ids, trashed): notes moved away or to the trash from the list's menu.
 // folder, setFolder: the open folder's id, or null.
-function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, current, trashed, onTrashedDone, onGone }) {
+function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSettings, onAbout, onSwitched, current, trashed, onTrashedDone, onGone, bringing }) {
   const listHidden = useHidden('list')
   // Store screenshot mode can start with a search typed (screenshot.js).
   const [q, setQ] = useState(ROUTE?.q || '')
@@ -574,6 +574,7 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
             <button className='btn secondary' style={{ flex: 'none', minHeight: 40, padding: '0 16px' }} data-haptic='success' onClick={() => tryTo(async () => { for (const id of [].concat(trashed)) await call('note:restore', { id }); onTrashedDone(); reload() })}><ArrowCounterClockwise size={18} /> Undo</button>
           </div>
         )}
+        {bringing && <div className='notice' style={{ cursor: 'default' }}>Adding this {isDesktop() ? 'computer' : 'phone'}'s notes to your other device. Keep PearNote open on both.</div>}
         {restored && <Restored onDone={() => { setRestored(false); reload() }} />}
         {(selecting || picked.length > 1) && (
           <div className='pick-bar'>
@@ -1119,6 +1120,19 @@ export default function App () {
   // Name this device after its model once it is in the device list (also
   // right after linking), so the others do not show "Linked device".
   useEffect(() => { nameSelfOnce(); return on('devices:changed', nameSelfOnce) }, [])
+  // Linked while this device had notes: they are being added to the other
+  // device's (src/bring.js).
+  const [bringing, setBringing] = useState(false)
+  useEffect(() => {
+    let was = false
+    const look = () => call('notebook:status').then((r) => {
+      if (was && !r.bringing) tell('Linked', 'All your notes are on both devices. From now on, only the 12 words of your other device get them back.')
+      was = r.bringing
+      setBringing(was)
+    }).catch(() => {})
+    look()
+    return on('group:updated', look)
+  }, [])
   // The note just moved to the trash, for the list's Undo (gone after 8 s).
   const [trashed, setTrashed] = useState(null)
   useEffect(() => { if (!trashed) return; const t = setTimeout(() => setTrashed(null), 8000); return () => clearTimeout(t) }, [trashed])
@@ -1145,7 +1159,7 @@ export default function App () {
   const [notes, setNotes] = useState(readWhatsNew)
   const [notesOpen, setNotesOpen] = useState(false)
   useEffect(() => { if (notes && !first && !tour && screen.name === 'list' && !invite && !asks.length && !switcher && popups === 0) setNotesOpen(true) }, [notes, first, tour, screen.name, invite, asks.length, switcher, popups])
-  const list = <NotesList folder={folder} setFolder={setFolder} current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={() => { if (screen.name === 'note') toList() }} trashed={trashed} onTrashedDone={() => setTrashed(null)} onGone={(ids, wasTrashed) => { if (wasTrashed) setTrashed(ids); if (screen.name === 'note' && ids.includes(screen.id)) toList() }} />
+  const list = <NotesList bringing={bringing} folder={folder} setFolder={setFolder} current={screen.name === 'note' ? screen.id : null} onOpen={(id) => setScreen({ name: 'note', id })} onNew={newNote} onTrash={() => setScreen({ name: 'trash' })} onSettings={() => setScreen({ name: 'settings' })} onAbout={() => setScreen({ name: 'about' })} onSwitched={() => { if (screen.name === 'note') toList() }} trashed={trashed} onTrashedDone={() => setTrashed(null)} onGone={(ids, wasTrashed) => { if (wasTrashed) setTrashed(ids); if (screen.name === 'note' && ids.includes(screen.id)) toList() }} />
   let body
   if (screen.name === 'note') body = <NoteScreen key={screen.id} id={screen.id} onBack={wide && !screen.back ? null : () => setScreen(screen.back || { name: 'list' })} onClose={(trashedId) => { if (typeof trashedId === 'string') setTrashed(trashedId); toList() }} onOpen={(to) => setScreen({ name: 'note', id: to, back: screen })} />
   else if (screen.name === 'trash') body = <TrashScreen onBack={toList} />
