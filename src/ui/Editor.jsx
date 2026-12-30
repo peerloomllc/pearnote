@@ -218,7 +218,8 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     ['Undo', ArrowCounterClockwise, false, run((c) => c.undo())],
     ['Redo', ArrowClockwise, false, run((c) => c.redo())],
   ]
-  // The slash menu: the typed / is replaced by what is picked.
+  // The slash menu: the typed / is replaced by what is picked. focus() needs the
+  // position: without one it does nothing while the blur above is still to come.
   const blocks = [
     ['Heading', TextHTwo, (c) => c.setHeading({ level: 2 })],
     ['Checklist', CheckSquare, (c) => c.toggleTaskList()],
@@ -229,11 +230,11 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
     ['Divider', Minus, (c) => c.setHorizontalRule()],
     ['Highlight', Highlighter, (c) => c.toggleHighlight()],
   ]
-  const pick = (fn) => { const r = slash; setSlash(null); fn(editor.chain().focus().deleteRange(r)).run() }
+  const pick = (fn) => { const r = slash; setSlash(null); fn(editor.chain().focus(r.to).deleteRange(r)).run() }
   const slashMenu = slash && (
     <Sheet title='Insert' onClose={() => { const r = slash; setSlash(null); editor.commands.focus(r.to) }}>
       {blocks.map(([label, Icon, fn]) => <button key={label} className='menu-item' onClick={() => pick(fn)}><Icon size={22} /> {label}</button>)}
-      <button className='menu-item' onClick={() => { const r = slash; setSlash(null); editor.chain().focus().deleteRange(r).run(); pickPicture() }}><Image size={22} /> Picture</button>
+      <button className='menu-item' onClick={() => { const r = slash; setSlash(null); editor.chain().focus(r.to).deleteRange(r).run(); pickPicture() }}><Image size={22} /> Picture</button>
       <button className='menu-item' onClick={() => { const r = slash; setSlash(null); askLink(r) }}><BracketsSquare size={22} /> Link to a note</button>
     </Sheet>
   )
