@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { call } from './ipc.js'
 import { decode } from './pictures.js'
 
-const COLOURS = ['#5b8c3a', '#3a7a8c', '#8c5b3a', '#6a4c93', '#a63d57', '#2f6f4f', '#8c7a3a', '#3a4f8c']
+const COLOURS = ['#4d7631', '#3a7a8c', '#8c5b3a', '#6a4c93', '#a63d57', '#2f6f4f', '#7d6c33', '#3a4f8c']
 
 export function initials (name) {
   const words = String(name || '').trim().split(/\s+/).filter(Boolean)
@@ -17,7 +17,8 @@ const colourOf = (identity) => COLOURS[parseInt(String(identity || '0').slice(0,
 
 // src: a data URL; otherwise initials, or a plain circle when there is no name.
 export function Avatar ({ name, identity, src, size = 40 }) {
-  const style = { width: size, height: size, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', background: colourOf(identity), color: '#fff', fontWeight: 700, fontSize: Math.round(size * 0.4) }
+  const box = `calc(${size}px * var(--text-scale, 1))` // the circle grows with its letters
+  const style = { width: box, height: box, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', background: colourOf(identity), color: '#fff', fontWeight: 700, fontSize: Math.round(size * 0.4) }
   if (src) return <img src={src} alt='' style={{ ...style, objectFit: 'cover' }} />
   return <span aria-hidden='true' style={style}>{initials(name)}</span>
 }

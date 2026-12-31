@@ -14,6 +14,15 @@ setMidnight(loadMidnight())
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => { if (loadTheme() === 'phone') setTheme('phone') })
 installHaptics()
 readKept()
+// Android: with the keyboard open the page can stay moved up a little after
+// zooming back.
+if (window.__pearPlatform === 'android' && window.visualViewport) {
+  let zoomed = false
+  visualViewport.addEventListener('resize', () => {
+    if (visualViewport.scale > 1) zoomed = true
+    else if (zoomed) { zoomed = false; setTimeout(() => { if (visualViewport.scale === 1) document.querySelector('.app')?.scrollIntoView() }, 300) }
+  })
+}
 
 function fatal (what, err) {
   const root = document.getElementById('root')

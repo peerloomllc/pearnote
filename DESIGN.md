@@ -41,13 +41,15 @@ only where noted below.
 | surface-elevated, input (search) | #f2f3ee | #23271f |
 | text-primary | #1d2118 | #eceee6 |
 | text-secondary | #5a6150 | #b2b8a8 |
-| text-muted | #6c7363 | #959c8c |
+| text-muted | #666c5d | #959c8c |
 | border | #dfe1d8 | #353a30 |
+| edge (fields, switches that are off) | #878e6d | #69735f |
 | divider | #ecede6 | #272b23 |
 | primary | #3f6b1f | #a6d27c |
 | text-on-primary | #ffffff | #14200a |
 
-All text pairs pass 4.5:1. Tags keep their own colours as small dots.
+All text pairs pass 4.5:1 and `edge` passes 3:1, in every look. Tags keep
+their own colours as small dots.
 
 ## Rules for new screens
 
@@ -65,3 +67,16 @@ All text pairs pass 4.5:1. Tags keep their own colours as small dots.
    `data-haptic="success"` on completing actions, `data-haptic="warn"` on
    destructive ones.
 7. Icon: the folded page with the pear (`design/icon/`).
+8. Text follows the phone's text size up to 140% (`src/textSize.ts`), is never
+   smaller than 12 px, and the page can be zoomed with two fingers. Names of
+   notes, folders and vaults wrap to a second line.
+9. On a phone everything you tap is at least 44 x 44; buttons in a computer's
+   toolbars at least 28.
+10. Nothing is shown by color alone: the open note has a bar at its left,
+    picked notes a check mark.
+11. A phone turned on its side keeps one column. The list stands beside the
+    note on a computer and on a tablet (smaller side 600 or more), when the
+    window is at least 900 wide. With the keyboard open on its side the top
+    bar makes room for the note, and on a small phone the formatting bar too.
+12. Questions, errors and results are a centered card; menus and forms are
+    sheets. Esc, Back and Cancel do the same.

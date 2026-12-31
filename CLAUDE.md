@@ -117,6 +117,10 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   and Windows apps (`scripts/spelling-lists.js` takes them from the Electron
   release at build time) and `desktop/spellcheck.js` puts the person's in place
   at the start, so none is fetched from Google. A Mac checks spelling itself.
+- Reading: the page can be zoomed and follows the phone's text size up to 140%
+  (`src/textSize.ts`: `textZoom` on Android, `-webkit-text-size-adjust` on
+  iPhone; `--text-scale` for round avatars). A phone on its side keeps one
+  column (`useWide` in `src/ui/App.jsx`).
 - Midnight (Settings, this device only, `data-midnight` in
   `src/ui/theme.js`): dark mode on pure black in every look.
 - Saving: `src/ui/unsaved.js` holds what was typed until `note:update` has

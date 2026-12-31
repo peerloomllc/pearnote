@@ -3,7 +3,7 @@
 // PearCare's shell to what slice 1 needs: no reminders, links or phrase yet.
 
 import { useEffect, useRef, useState } from 'react'
-import { View, Platform, StatusBar, BackHandler, Share, Appearance, Keyboard, KeyboardAvoidingView, PermissionsAndroid, Linking, AppState, DeviceEventEmitter, NativeModules } from 'react-native'
+import { View, Platform, StatusBar, BackHandler, Share, Appearance, Keyboard, KeyboardAvoidingView, PermissionsAndroid, Linking, AppState, DeviceEventEmitter, NativeModules, PixelRatio, useWindowDimensions } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Worklet } from 'react-native-bare-kit'
@@ -18,6 +18,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as SecureStore from 'expo-secure-store'
 import { uuid } from 'expo-modules-core'
 import PhraseWindow from '../src/PhraseWindow'
+import { textPercent } from '../src/textSize'
 import { lockIsOn, saveLock, canAuthenticate, promptUnlock, LockCover, LOCK_GRACE_MS, type Unlocked } from '../src/AppLock'
 import { newShareFile, shareFile, dropCopy, clearOldShared, clearLeftovers } from '../src/shareFile'
 import { excludeFromBackup } from '../modules/backup-exclusion'
@@ -205,8 +206,9 @@ async function loadUiHtml (bg: string, scene: number | null = null) {
   // Only these two scripts run, and the page loads nothing from the internet
   // (scripts/build-ui.mjs has the same policy for computers).
   const nonce = uuid.v4()
+  const text = textPercent(PixelRatio.getFontScale())
   const csp = `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'`
-  return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta http-equiv="Content-Security-Policy" content="${csp}" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" /><style>html,body,#root{height:100%;margin:0;padding:0;background:${bg}}body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}</style><script nonce="${nonce}">window.__pearPlatform=${JSON.stringify(Platform.OS)};${scene != null ? `window.__PEARNOTE_SCREENSHOT_SCENE=${scene};` : ''}</script></head><body><div id="root"></div><script nonce="${nonce}">${js}</script></body></html>`
+  return `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta http-equiv="Content-Security-Policy" content="${csp}" /><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" /><style>html,body,#root{height:100%;margin:0;padding:0;background:${bg}}:root{--text-scale:${text / 100}}body{-webkit-text-size-adjust:${Platform.OS === 'ios' ? text : 100}%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}</style><script nonce="${nonce}">window.__pearPlatform=${JSON.stringify(Platform.OS)};${scene != null ? `window.__PEARNOTE_SCREENSHOT_SCENE=${scene};` : ''}</script></head><body><div id="root"></div><script nonce="${nonce}">${js}</script></body></html>`
 }
 
 // Store screenshot mode (src/ui/screenshot.js): a file named
@@ -442,6 +444,17 @@ export default function Shell () {
   }
   useEffect(() => { if (webViewLoaded.current) injectInsets() }, [insets.top, insets.bottom, insets.left, insets.right])
 
+  const { width, height, fontScale } = useWindowDimensions()
+  // Android gives the keyboard's height only when it opens, so turning the
+  // phone closes it.
+  useEffect(() => { if (Platform.OS === 'android' && keyboardPad) webViewRef.current?.injectJavaScript('document.activeElement?.blur();true;') }, [width > height])
+
+  const textSize = textPercent(fontScale)
+  useEffect(() => {
+    if (!webViewLoaded.current) return
+    webViewRef.current?.injectJavaScript(`document.documentElement.style.setProperty('--text-scale',${textSize / 100});${Platform.OS === 'ios' ? `document.body.style.webkitTextSizeAdjust='${textSize}%';` : ''}true;`)
+  }, [textSize])
+
   const reply = (id: number, result: any) =>
     webViewRef.current?.injectJavaScript(`window.__pearResponse(${JSON.stringify({ id, result: result ?? null })}); true;`)
   const replyError = (id: number, error: any) =>
@@ -668,6 +681,7 @@ export default function Shell () {
         // iOS: reload() would ask for PAGE_URL itself, which never loads, so a new
         // WebView gets the page again (as in PearPetal).
         onContentProcessDidTerminate={() => { webViewLoaded.current = false; setWebViewGen((n) => n + 1) }}
+        textZoom={textSize}
         style={{ flex: 1, backgroundColor: bg }}
         originWhitelist={['*']}
         javaScriptEnabled

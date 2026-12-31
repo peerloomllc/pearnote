@@ -2,7 +2,7 @@
 // and the trash. Slice 1: one person, one device (PLAN.md).
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, ShareNetwork, ArrowCounterClockwise, Export, PencilSimple, FilePdf, FileDoc, FileText, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare, BookOpen, Folder, FolderSimplePlus, FolderOpen } from '@phosphor-icons/react'
+import { ArrowLeft, MagnifyingGlass, Plus, PushPin, Tag, DotsThreeVertical, Trash, X, Check, CheckCircle, ShareNetwork, ArrowCounterClockwise, Export, PencilSimple, FilePdf, FileDoc, FileText, DownloadSimple, Devices, Desktop, Users, Link, Globe, Gear, Info, CaretRight, CaretDown, FolderSimple, Eye, EyeSlash, CalendarBlank, CopySimple, ClockCounterClockwise, TextAlignLeft, LinkSimple, CheckSquare, BookOpen, Folder, FolderSimplePlus, FolderOpen } from '@phosphor-icons/react'
 import { useFolders, useMenuPress, FolderRow, FolderPath, FolderNameSheet, FolderPicker, DeleteFolderSheet } from './Folders.jsx'
 import { phraseShown } from './phraseNudge.js'
 import { call, on } from './ipc.js'
@@ -125,7 +125,7 @@ function NoteCard ({ note, tags, folder, onOpen, current, picked, onMenu }) {
   const named = note.tags.map((t) => tags.find((x) => x.id === t)).filter(Boolean)
   return (
     <button className={'card' + (onMenu ? ' pickable' : '') + (picked ? ' picked' : '')} aria-current={current || undefined} aria-pressed={picked || undefined} {...useMenuPress(onOpen, onMenu)}>
-      <div className='card-title'>{note.title || 'Untitled'}</div>
+      <div className='card-title'>{picked && <CheckCircle size={18} weight='fill' />}{note.title || 'Untitled'}</div>
       {note.snippet && <div className='card-snippet'>{note.snippet}</div>}
       <div className='card-meta'>
         <span>{when(note.updated)}</span>
@@ -578,7 +578,7 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
   return (
     <div className='app'>
       <div className='bar'>
-        <h1><button className='vault-title' aria-label={'Vault: ' + (vault ? vault.name || 'Vault' : 'Notes') + '. Change vault'} onClick={() => setMenu('vaults')}>{vault ? vault.name || 'Vault' : 'Notes'}<CaretDown size={20} weight='bold' /></button></h1>
+        <h1><button className='vault-title' aria-label={'Vault: ' + (vault ? vault.name || 'Vault' : 'Notes') + '. Change vault'} onClick={() => setMenu('vaults')}><span className='name'>{vault ? vault.name || 'Vault' : 'Notes'}</span><CaretDown size={20} weight='bold' /></button></h1>
         {listHidden
           ? <button className='icon-btn hide-list' aria-label='Show notes list' onClick={() => setHidden('list', false)}><Eye size={22} /></button>
           : <button className='icon-btn hide-list' aria-label='Hide notes list' onClick={(e) => { const z = e.currentTarget.closest('.pane-list'); z.dataset.quiet = '1'; z.classList.remove('revealed'); setHidden('list', true) }}><EyeSlash size={22} /></button>}
@@ -603,7 +603,7 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
         {trashed && (
           <div className='notice' style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span style={{ flex: 1, textAlign: 'left' }}>Moved to the trash.</span>
-            <button className='btn secondary' style={{ flex: 'none', minHeight: 40, padding: '0 16px' }} data-haptic='success' onClick={() => tryTo(async () => { for (const id of [].concat(trashed)) await call('note:restore', { id }); onTrashedDone(); reload() })}><ArrowCounterClockwise size={18} /> Undo</button>
+            <button className='btn secondary' style={{ flex: 'none', padding: '0 16px' }} data-haptic='success' onClick={() => tryTo(async () => { for (const id of [].concat(trashed)) await call('note:restore', { id }); onTrashedDone(); reload() })}><ArrowCounterClockwise size={18} /> Undo</button>
           </div>
         )}
         {bringing && <div className='notice' style={{ cursor: 'default' }}>Adding this {isDesktop() ? 'computer' : 'phone'}'s notes to your other device. Keep PearNote open on both.</div>}
@@ -973,7 +973,7 @@ function OutlineSheet ({ editorRef, onClose }) {
   const words = (ed.getText().match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length
   const heads = []
   ed.state.doc.descendants((node, pos) => { if (node.type.name === 'heading') heads.push({ pos, level: node.attrs.level, text: node.textContent }); return node.type.name !== 'heading' })
-  const go = (pos) => { const el = ed.view.nodeDOM(pos); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); onClose() }
+  const go = (pos) => { const el = ed.view.nodeDOM(pos); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); onClose() }
   return (
     <Sheet title='Outline' onClose={onClose}>
       <p className='muted tight'>{words === 1 ? '1 word' : words + ' words'}</p>
@@ -1069,9 +1069,10 @@ function TrashScreen ({ onBack }) {
   )
 }
 
-// Wide windows (the desktop app, tablets) show the list beside the open note.
+// Wide windows (the desktop app, tablets) show the list beside the open note,
+// a phone turned sideways does not.
 function useWide () {
-  const query = '(min-width: 900px)'
+  const query = isDesktop() || Math.min(window.screen.width, window.screen.height) >= 600 ? '(min-width: 900px)' : 'not all'
   const [wide, setWide] = useState(() => window.matchMedia?.(query).matches || false)
   useEffect(() => {
     const m = window.matchMedia?.(query)
@@ -1190,7 +1191,8 @@ export default function App () {
         ? <FirstRun step={first} setStep={setFirst} onDone={() => setFirst(null)} />
         : tour
           ? <FirstRun step='tour' setStep={() => setTour(false)} onDone={() => setTour(false)} replay />
-          : wide ? <div className={'split' + (listHidden ? ' list-hidden' : '')}><div className={'pane-list' + (listHidden ? ' pane-hidden' : '')}>{list}</div><div className='pane-main'>{body}</div></div> : body}
+          // The same parts either way, so an open note stays as it is when a tablet is turned.
+          : <div className={wide ? 'split' + (listHidden ? ' list-hidden' : '') : 'single'}>{wide && <div className={'pane-list' + (listHidden ? ' pane-hidden' : '')}>{list}</div>}<div key='main' className={wide ? 'pane-main' : 'single'}>{body}</div></div>}
       {switcher && <LinkPicker title='Go to a note' quick onClose={() => setSwitcher(false)} onPick={(to) => { setSwitcher(false); setScreen({ name: 'note', id: to }) }} />}
       {invite && <JoinSheet key={invite} link={invite} onClose={() => setInvite(null)} onJoined={(nid) => { setInvite(null); setScreen({ name: 'note', id: nid }) }} />}
       {notes && notesOpen && <WhatsNew sections={notes} onClose={() => { setNotesOpen(false); setNotes(null) }} />}

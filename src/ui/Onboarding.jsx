@@ -35,10 +35,12 @@ const CSS = `
 :root,:root[data-theme="light"]{--ob-a:#e9f0df;--ob-b:#dce8f4;--ob-c:#f6e7bf}
 :root[data-theme="dark"]{--ob-a:#26321b;--ob-b:#26313d;--ob-c:#423a24}
 .ob{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:520px;margin:0 auto;padding:calc(var(--pear-safe-top) + 24px) calc(var(--pear-safe-right) + 24px) calc(var(--pear-safe-bottom) + 20px) calc(var(--pear-safe-left) + 24px)}
-.ob-body{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px}
+.ob-body{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px}
 .ob-body h1{font-size:30px;line-height:1.2;letter-spacing:-0.4px;margin:0}
 .ob-body h2{font-size:24px;line-height:1.25;margin:0}
 .ob-body p{margin:0;color:var(--color-text-secondary);max-width:400px}
+/* Centered, and still all there when it is too tall and scrolls. */
+.ob-body>:first-child{margin-top:auto}.ob-body>:last-child{margin-bottom:auto}
 .ob-card p{min-height:6em}
 .ob-foot{display:flex;flex-direction:column;gap:4px}
 .ob-foot .plain{min-height:44px;border:0;background:transparent;color:var(--color-text-secondary);font-family:inherit;font-size:15px;font-weight:600}
@@ -62,6 +64,9 @@ const CSS = `
 .ob-pic .v3{animation:ob-lift 2.6s ease-in-out infinite}@keyframes ob-lift{0%,100%{transform:translate(0,0)}50%{transform:translate(0,-5px)}}
 .ob-pic .v1{animation:ob-lift 2.6s ease-in-out -0.9s infinite}.ob-pic .v2{animation:ob-lift 2.6s ease-in-out -1.7s infinite}
 .ob-pic .wave{transform-box:view-box;transform-origin:72px 80px;animation:ob-wave 1.8s ease-in-out infinite}@keyframes ob-wave{0%,50%,100%{transform:rotate(0)}15%{transform:rotate(-24deg)}30%{transform:rotate(10deg)}}
+/* A phone on its side, or a small one. */
+@media (max-height:600px){.ob{padding-top:calc(var(--pear-safe-top) + 12px);padding-bottom:calc(var(--pear-safe-bottom) + 8px)}.ob-body{gap:8px}.ob-pic{width:84px!important;height:84px!important}.ob-card p{min-height:0}}
+@media (max-height:460px){.ob{max-width:640px}.ob-body p{max-width:none}}
 @media (prefers-reduced-motion:reduce){.ob *{animation:none!important}.ob-pic .w1,.ob-pic .w2,.ob-pic .w3{stroke-dashoffset:0}}
 `
 let injected = false
