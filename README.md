@@ -10,10 +10,9 @@ Part of the [PeerLoom](https://peerloomllc.com) suite of account-free, peer-to-p
 
 ## Download
 
-- **Android:** [Zapstore](https://zapstore.dev/apps/com.peerloom.pearnote) or the APK from [GitHub Releases](../../releases)
+- **Android:** [Google Play](https://play.google.com/store/apps/details?id=com.peerloom.pearnote), [Zapstore](https://zapstore.dev/apps/com.peerloom.pearnote) or the APK from [GitHub Releases](../../releases)
 - **Windows, macOS and Linux:** [GitHub Releases](../../releases)
-- **Google Play:** in early testing. [Join the tester list](https://groups.google.com/g/pearnote-testers) with the Google account you use on the Play Store
-- **iOS:** coming soon
+- **iOS:** [App Store](https://apps.apple.com/app/id6847651915)
 
 The Windows installer is not code-signed, so Windows shows "Windows protected your PC" the first time you run it. Click **More info**, then **Run anyway**.
 
