@@ -710,7 +710,7 @@ test('typing on a device that was offline while the note moved is kept', { timeo
   await linkDevice(a, b)
   const stateOf = async (d) => (await d.call('note:open', { id })).state
   assert.equal(await waitFor(async () => (await b.call('vault:list')).length === 2 && await titleOf(b, id) === 'one'), true, 'B has both vaults and the note')
-  assert.equal(await waitFor(async () => (await b.call('notebook:status')).writable !== false), true)
+  assert.equal(await waitFor(async () => b.engine.bases.get((await b.call('notebook:status')).groupId).writable), true, 'B may write')
 
   await b.engine.close()
   b = await start(dirs[1], nowhere.bootstrap)
