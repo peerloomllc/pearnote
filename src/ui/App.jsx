@@ -50,6 +50,30 @@ function useNotes ({ trash, tag, q, vault = null }) {
   return { notes, error, reload: load, q: shown }
 }
 
+// What is typed shows at once; the search follows when it pauses, or right
+// away on a key that acts on the notes found (`onKeyDown` gets those keys).
+const SEARCH_PAUSE_MS = 150
+function SearchBox ({ q, onSearch, autoFocus, onKeyDown }) {
+  const [text, setText] = useState(q)
+  const sent = useRef(q)
+  const send = (t) => { sent.current = t; onSearch(t) }
+  useEffect(() => { if (q !== sent.current) { sent.current = q; setText(q) } }, [q])
+  useEffect(() => {
+    if (text === sent.current) return
+    if (!text) { send(''); return }
+    const t = setTimeout(() => send(text), SEARCH_PAUSE_MS)
+    return () => clearTimeout(t)
+  }, [text])
+  const keys = onKeyDown && ((e) => { if (text !== sent.current && ['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) send(text); onKeyDown(e) })
+  return (
+    <label className='search'>
+      <MagnifyingGlass size={20} />
+      <input type='search' placeholder='Search notes' value={text} onChange={(e) => setText(e.target.value)} aria-label='Search notes' autoFocus={autoFocus} onKeyDown={keys} />
+      {text && <button className='icon-btn' aria-label='Clear search' onClick={() => setText('')}><X size={18} /></button>}
+    </label>
+  )
+}
+
 // Vaults (proposals/2026-12-16-vaults.md). The open vault's theme, once it
 // has one, is put on the page here, so a change on another device shows.
 function useVaults () {
@@ -572,11 +596,7 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
         <button className='icon-btn' aria-label='Menu' onClick={() => setMenu('main')}><DotsThreeVertical size={24} weight='bold' />{nudge && <span className='nudge-dot' aria-hidden='true' />}</button>
       </div>
       <div className='scroll' ref={scroller}>
-        <label className='search'>
-          <MagnifyingGlass size={20} />
-          <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' />
-          {q && <button className='icon-btn' aria-label='Clear search' onClick={() => setQ('')}><X size={18} /></button>}
-        </label>
+        <SearchBox q={q} onSearch={setQ} />
         {tags.length > 0 && (
           <div className='chips'>
             <button className={'chip' + (!tag ? ' on' : '')} onClick={() => setTag(null)}>All</button>
@@ -764,10 +784,7 @@ function LinkPicker ({ id, onPick, onClose, onCreate, title = 'Link to a note', 
   }
   return (
     <Sheet title={title} onClose={onClose}>
-      <label className='search'>
-        <MagnifyingGlass size={20} />
-        <input type='search' placeholder='Search notes' value={q} onChange={(e) => setQ(e.target.value)} aria-label='Search notes' autoFocus={quick} onKeyDown={quick ? onKeyDown : undefined} />
-      </label>
+      <SearchBox q={q} onSearch={setQ} autoFocus={quick} onKeyDown={quick ? onKeyDown : undefined} />
       {notes && !list.length && !create && <p className='empty' style={{ padding: 16 }}>{q ? 'No notes match.' : 'No other notes yet.'}</p>}
       {list.map((n) => <button key={n.id} className='card' aria-current={quick && n === marked ? 'true' : undefined} onClick={() => onPick(n.id)}><div className='card-title'>{target ? target.name + ': ' : ''}{n.title || 'Untitled'}</div></button>)}
       {create && <button className='card' aria-current={quick && at === list.length ? 'true' : undefined} onClick={() => onCreate(typed, target ? target.id : null)}><div className='card-title'><Plus size={16} /> New note “{typed}”{target ? ' in ' + target.name : ''}</div></button>}

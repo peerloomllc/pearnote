@@ -262,8 +262,10 @@ function scheduleSave (ctx, s, id, entry) {
   if (typeof s.saveTimer.unref === 'function') s.saveTimer.unref()
 }
 
-// A summary stored by an older build lacks what was added since.
-const complete = (sum) => !!(sum && sum.links && sum.pics && sum.own !== undefined)
+// A summary stored by an older build lacks what was added since, or was made
+// another way (`v`).
+const SUMMARY = 2
+const complete = (sum) => !!(sum && sum.v === SUMMARY)
 
 const emptyEntry = () => ({ doc: new Y.Doc(), marks: {}, baseMarks: {}, updated: 0, sum: null })
 
@@ -297,6 +299,7 @@ async function noteDoc (ctx, view, id) {
     entry = emptyEntry()
     s.docs.set(id, entry)
   }
+  entry.view = view
   let changed = false
   const fresh = await newRows(view, wire.yPrefix(id), entry.marks)
   if (fresh.length) { applyRows(entry, id, fresh, wire.yPrefix(id), entry.marks); changed = true }
@@ -452,7 +455,8 @@ function blocks (doc) {
   const out = []
   const walk = (node, depth) => {
     pictures.checkDepth(depth)
-    if (node instanceof Y.XmlText) return node.toString().replace(/<[^>]+>/g, '')
+    // Not toString(), which puts <bold> and the like around formatted text.
+    if (node instanceof Y.XmlText) return node.toDelta().map((d) => (typeof d.insert === 'string' ? d.insert : '')).join('')
     if (node instanceof Y.XmlElement || node instanceof Y.XmlFragment) {
       let own = ''
       for (const child of node.toArray()) {
@@ -492,14 +496,14 @@ const cleanTitle = (t) => (typeof t === 'string' ? [...t.replace(/\s+/g, ' ').tr
 function summary (doc) {
   const b = blocks(doc)
   const own = cleanTitle(doc.getMap('meta').get('title'))
-  return { title: own || b[0] || '', own: !!own, snippet: b.slice(own ? 0 : 1).join(' ').slice(0, SNIPPET), text: b.join('\n'), links: links(doc), pics: pictures.images(doc).map(({ src, hash }) => ({ src, hash })) }
+  return { v: SUMMARY, title: own || b[0] || '', own: !!own, snippet: b.slice(own ? 0 : 1).join(' ').slice(0, SNIPPET), text: b.join('\n'), links: links(doc), pics: pictures.images(doc).map(({ src, hash }) => ({ src, hash })) }
 }
 
 // A note that cannot be read is listed as such; the others are not affected.
 function safeSummary (doc, id) {
   try { return summary(doc) } catch (err) {
     try { console.warn('[pearnote] cannot show ' + id.slice(0, 8) + ': ' + (err && err.message)) } catch {}
-    return { title: "This note can't be shown", own: false, snippet: '', text: '', links: [], pics: [], broken: true }
+    return { v: SUMMARY, title: "This note can't be shown", own: false, snippet: '', text: '', links: [], pics: [], broken: true }
   }
 }
 
@@ -509,6 +513,11 @@ async function tagsOf (view, id) {
 
 async function purge (ctx, id, sp) {
   await appendIn(ctx, sp || await spaceOf(ctx, id), { type: 'purge', note: id })
+  await forget(ctx, id)
+}
+
+// This device's copy of a note that was deleted for good.
+async function forget (ctx, id) {
   const s = stateFor(ctx)
   s.docs.delete(id)
   s.dirty.delete(id)
@@ -613,6 +622,9 @@ const methods = {
     const changed = await changedNotes(s, base.view)
     for (const e of changed ? [] : noteRows) s.stale.add(e.key.slice('note/'.length))
     for (const id of changed || []) s.stale.add(id)
+    // Deleted for good on another device, or moved to another vault there.
+    const listed = new Set(noteRows.map((e) => e.key.slice('note/'.length)))
+    for (const [id, entry] of [...s.docs]) if (entry.view === base.view && !listed.has(id) && !sharedRows.has(id)) await forget(ctx, id)
     for (const e of noteRows) {
       const id = e.key.slice('note/'.length)
       if (sp.vault === 'main' && sharedRows.has(id) && (filedRows.get(id)?.vault || 'main') !== 'main') continue
@@ -625,14 +637,14 @@ const methods = {
       const cached = s.docs.get(id)
       const fresh = cached && complete(cached.sum) && !s.stale.has(id) && !sharedRows.has(id)
       const entry = fresh ? cached : await noteDoc(ctx, base.view, id)
-      const nb = await noteBase(ctx, base.view, id)
+      const shared = sharedRows.get(id)
+      const nb = shared && ctx.bases.get(shared.baseId) ? { row: shared, base: ctx.bases.get(shared.baseId) } : null
       if (nb) await replay(ctx, id, entry, nb).catch(() => {})
       const sum = entry.sum
       if (nb) pictures.fetchAll(ctx, nb.row.baseId, sum.pics)
       else pics.push(...sum.pics)
       if (query && !(sum.title + '\n' + sum.text).toLowerCase().includes(query)) continue
       const pinned = !!pinRows.get(id)?.on
-      const shared = sharedRows.get(id)
       // A note you shared that nobody else is in now (you stopped sharing).
       let alone = false
       if (shared && shared.role === 'owner' && nb) {
@@ -1099,4 +1111,4 @@ async function useNotebook (ctx, groupId, { keepOld = false, since = Date.now() 
 
 module.exports = methods
 module.exports.own = { notebookId, notebookSince, hasNote, holding, useNotebook, notebook, append, noteDoc, purge, space, spaceOf }
-module.exports._internal = { blocks, links, summary, versionTimes, versionAt, TRASH_DAYS }
+module.exports._internal = { blocks, links, summary, stateFor, versionTimes, versionAt, TRASH_DAYS }
