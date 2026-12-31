@@ -8,6 +8,7 @@ import { call } from './ipc.js'
 import { Sheet, copyText } from './Devices.jsx'
 import { isDesktop } from './Desktop.jsx'
 import WhatsNew from './WhatsNew.jsx'
+import Licenses from './Licenses.jsx'
 import {
   LIGHTNING_ADDRESS, STRIKE_TIP_URL, BTC_ONCHAIN_ADDRESS, BUYMEACOFFEE_URL, LIGHTNING_WALLETS, showDonations,
 } from './donations.js'
@@ -93,6 +94,7 @@ export default function AboutScreen ({ onBack, onTour }) {
   const [sheet, setSheet] = useState(null)
   const [copied, setCopied] = useState(false)
   const [notes, setNotes] = useState(false)
+  const [licenses, setLicenses] = useState(false)
   const toggle = (id) => setOpen((o) => (o === id ? null : id))
   const desktop = isDesktop()
   const share = async () => {
@@ -133,7 +135,10 @@ export default function AboutScreen ({ onBack, onTour }) {
 
         <Section id='oss' title='Open source' open={open} toggle={toggle}>
           <p>PearNote is open source under the MIT license. Read the code, report a problem or help out.</p>
-          <div className='btn-pair'><button className='btn secondary' onClick={() => openUrl(REPO_URL)}>View on GitHub</button></div>
+          <div className='btn-pair'>
+            <button className='btn secondary' onClick={() => openUrl(REPO_URL)}>View on GitHub</button>
+            <button className='btn secondary' onClick={() => setLicenses(true)}>Licenses</button>
+          </div>
         </Section>
 
         <Section id='share' title='Share the app' open={open} toggle={toggle}>
@@ -152,6 +157,7 @@ export default function AboutScreen ({ onBack, onTour }) {
         <p className='muted' style={{ fontSize: 13, marginTop: 24 }}>Version {APP_VERSION}<br />© PeerLoom LLC</p>
       </div>
       {notes && <WhatsNew onClose={() => setNotes(false)} />}
+      {licenses && <Licenses onClose={() => setLicenses(false)} />}
       {sheet && <DonationSheet detected={sheet.detected} onClose={() => setSheet(null)} />}
     </div>
   )
