@@ -224,6 +224,8 @@ Bare runtime, the worklet bundle with the target's addons, the UI and the
 licences into `desktop/build/resources`, which electron-builder copies into
 the app. Each build runs `scripts/smoke-packaged.js` against the packaged app
 (hidden window, throwaway data: makes a note and checks the worklet has it).
+`desktop/build/afterPack.js` sets in the Electron program itself that it does
+not start as plain Node or with a debugger.
 
 - `npm run dist:linux`: AppImage and deb, built here.
 - `npm run dist:windows`: NSIS installer, built here with Wine. Unsigned and

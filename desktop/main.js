@@ -422,6 +422,14 @@ function spellingMenu ({ word, suggestions }) {
   Menu.buildFromTemplate(items).popup({ window: win })
 }
 
+// Not Electron's own View menu, which has the developer tools.
+const MAC_MENU = [
+  { role: 'appMenu' },
+  { role: 'editMenu' },
+  { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+  { role: 'windowMenu' }
+]
+
 function createWindow () {
   win = new BrowserWindow({
     width: 1100,
@@ -507,7 +515,7 @@ app.whenReady().then(async () => {
     app.exit(0)
     return
   }
-  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }]) : null)
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(MAC_MENU) : null)
   if (process.platform !== 'darwin') try { spelling.useOwnLists(paths.spelling) } catch (err) { log('spellcheck:', err.message) }
   // The page waits for the engine: its first calls need init to have run.
   try {
