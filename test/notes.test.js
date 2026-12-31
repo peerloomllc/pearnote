@@ -361,6 +361,40 @@ test('rename: a title that came under an older build shows after the update', as
   assert.equal((await second.call('note:list'))[0].title, 'Mine')
 })
 
+test('text between < and > stays in titles, search and mentions, formatted or not', async (t) => {
+  const dir = tmp()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const first = driver(dir)
+  await first.call('init', { dataDir: dir })
+  const { id } = await first.call('note:create')
+  const doc = new Y.Doc()
+  const line = new Y.XmlText()
+  const p = new Y.XmlElement('paragraph')
+  p.insert(0, [line])
+  doc.getXmlFragment('body').insert(0, [p])
+  line.insert(0, 'When to use <section>, 1 < 2 > 0', {})
+  line.format(0, 4, { bold: true })
+  line.format(5, 10, { link: { href: 'https://example.com' } })
+  await first.call('note:update', { id, data: Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64') })
+  const title = 'When to use <section>, 1 < 2 > 0'
+  assert.equal((await first.call('note:list'))[0].title, title)
+  assert.deepEqual((await first.call('note:list', { q: '<Section>' })).map((n) => n.id), [id])
+  assert.equal((await first.call('note:list', { q: 'bold' })).length, 0, 'only what was typed is found')
+  const other = (await first.call('note:create')).id
+  await first.call('note:update', { id: other, data: write(null, ['Other', 'see ' + title]) })
+  assert.deepEqual((await first.call('note:mentions', { id })).map((n) => n.id), [other])
+  await first.call('note:list')
+  await new Promise((resolve) => setTimeout(resolve, 2500)) // the copy is saved
+  // What 1.1.4 stored for it.
+  const { value } = await first.engine.localDb.get('snap:' + id)
+  await first.engine.localDb.put('snap:' + id, { ...value, sum: { title: 'When to use , 1  0', own: false, snippet: '', text: 'When to use , 1  0', links: [], pics: [] } })
+  await first.engine.close()
+  const second = driver(dir)
+  await second.call('init', { dataDir: dir })
+  t.after(() => second.engine.close().catch(() => {}))
+  assert.equal((await second.call('note:list', { q: '<section>' })).find((n) => n.id === id)?.title, title, 'also after an update')
+})
+
 // Vaults (proposals/2026-12-16-vaults.md).
 test('vaults: each has its own notes and tags, a name and a theme', async (t) => {
   const { call } = await setup(t)

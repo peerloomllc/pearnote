@@ -791,6 +791,30 @@ test('the notes list keeps up while two devices edit at once and the view is reo
   }
 })
 
+test('search finds what another device just changed, and nothing it deleted for good', { timeout: 120000 }, async (t) => {
+  const [a, b] = await linkedPair(t, 2)
+  const keep = await make(a, 'Keep', 'an apple')
+  const gone = await make(a, 'Gone', 'a pear')
+  await link(a, b)
+  const found = async (q) => (await b.call('note:list', { q })).map((n) => n.id)
+  assert.equal(await waitFor(async () => (await found('pear')).includes(gone) && (await found('apple')).includes(keep)), true)
+
+  await a.call('note:update', { id: keep, data: write((await a.call('note:open', { id: keep })).state, ['Keep', 'a cherry']) })
+  assert.equal(await waitFor(async () => (await found('cherry')).includes(keep)), true, 'B finds the new text')
+  assert.deepEqual(await found('apple'), [], 'and not the old one')
+
+  const kept = () => notes._internal.stateFor({ engine: b.engine }).docs
+  const saved = async () => !!(await b.engine.localDb.get('snap:' + gone))
+  assert.equal(kept().has(gone), true)
+  assert.equal(await waitFor(saved), true)
+  await a.call('note:trash', { id: gone })
+  assert.equal(await waitFor(async () => !(await found('pear')).length), true, 'not found once in the trash')
+  await a.call('note:purge', { id: gone })
+  assert.equal(await waitFor(async () => { await b.call('note:list'); return !kept().has(gone) }), true, 'B keeps no copy in memory')
+  assert.equal(await waitFor(async () => !(await saved())), true, 'nor in its storage')
+  assert.deepEqual(await found('cherry'), [keep])
+})
+
 // A device that speaks both channels by hand, with `d`.
 async function stranger (t, d, baseId) {
   const Protomux = require('protomux')
