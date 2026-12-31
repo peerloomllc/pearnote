@@ -13,8 +13,12 @@ module.exports = async function links (t) {
   await waitFor('link picker, typed into', "!!document.querySelector('.sheet[aria-label=\"Link to a note\"]') && document.activeElement && document.activeElement.getAttribute('aria-label') === 'Search notes'")
   await type('targ')
   await waitFor('Target marked', "(() => { const c = document.querySelector('.sheet .card[aria-current]'); return !!c && c.textContent === 'Target' })()")
+  // The cursor is behind the text as soon as the note has the focus again.
+  await js("(() => { const e = document.querySelector('.pane-main .ProseMirror'); const focus = e.focus; e.focus = (o) => { delete e.focus; focus.call(e, o); queueMicrotask(() => { const r = getSelection().getRangeAt(0).cloneRange(); r.setStart(e, 0); window.__beforeCursor = r.toString() }) } })()")
   await key('Enter')
   await waitFor('link in the note', "(() => { const l = document.querySelector('.pane-main .ProseMirror .note-link'); return !!l && l.textContent.includes('Target') && !document.querySelector('.pane-main .ProseMirror').textContent.includes('[[') })()")
+  await waitFor('the focus back in the note', "typeof window.__beforeCursor === 'string'")
+  if (!(await js('window.__beforeCursor')).includes('see')) throw new Error('the cursor was put at the start of the note')
   step('[[ makes a link')
 
   // No note has the typed name: Enter makes one and links to it.

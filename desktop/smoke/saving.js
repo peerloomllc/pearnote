@@ -140,7 +140,7 @@ module.exports = async (t) => {
   await click('Menu')
   await click('Settings')
   await click('Import Markdown notes')
-  await waitFor('the import', "document.body.innerText.includes('1 note imported. Too big for a note: Huge.md.')", 30000)
+  await waitFor('the import', t.card('Import finished', '1 note imported. Too big for a note: Huge.md.'), 30000)
   if (await textOf('Huge') !== null || await textOf('Small') === null) throw new Error('wrong notes imported')
   step('refuses what is too big')
   return true

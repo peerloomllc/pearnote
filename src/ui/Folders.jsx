@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { CaretRight, Check, Folder, Plus } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { useBackClose } from './backStack.js'
-import { Sheet } from './Devices.jsx'
+import { Ask, Sheet } from './Devices.jsx'
+import { tell } from './Failed.jsx'
 import { isInside } from '../folders.js'
 
 export function useFolders () {
@@ -63,18 +64,16 @@ export function FolderPath ({ folders, current, vaultName, onGo }) {
 // A new folder, or a new name for one.
 export function FolderNameSheet ({ title, name: was = '', action, onSave, onClose }) {
   const [name, setName] = useState(was)
-  const [error, setError] = useState(null)
   const input = useRef(null)
   useEffect(() => { input.current.focus(); input.current.select() }, [])
   const save = async (e) => {
     e.preventDefault()
-    try { await onSave(name.trim()) } catch (err) { setError(err.message) }
+    try { await onSave(name.trim()) } catch (err) { tell('That did not work', err.message) }
   }
   return (
     <Sheet title={title} onClose={onClose}>
       <form onSubmit={save}>
         <input className='field' ref={input} value={name} maxLength={80} aria-label='Folder name' placeholder='Folder name' onChange={(e) => setName(e.target.value)} />
-        {error && <p className='muted error tight'>{error}</p>}
         <div className='btn-pair'>
           <button type='button' className='btn secondary' onClick={onClose}>Cancel</button>
           <button type='submit' className='btn' data-haptic='success' disabled={!name.trim()}>{action}</button>
@@ -88,11 +87,11 @@ export function FolderNameSheet ({ title, name: was = '', action, onSave, onClos
 // which cannot go inside itself. at: where it is now.
 export function FolderPicker ({ folders, moving = null, at, onPick, onClose }) {
   const [name, setName] = useState('')
-  const [error, setError] = useState(null)
-  const pick = async (id) => { try { await onPick(id) } catch (e) { setError(e.message) } }
+  const failed = (e) => tell('That did not work', e.message)
+  const pick = async (id) => { try { await onPick(id) } catch (e) { failed(e) } }
   const add = async () => {
     if (!name.trim()) return
-    try { await onPick((await call('folder:create', { name })).id) } catch (e) { setError(e.message) }
+    try { await onPick((await call('folder:create', { name })).id) } catch (e) { failed(e) }
   }
   const rows = []
   const walk = (parent, depth) => {
@@ -111,20 +110,11 @@ export function FolderPicker ({ folders, moving = null, at, onPick, onClose }) {
         <input className='field' placeholder='New folder' aria-label='New folder' value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
         <button className='icon-btn' aria-label='Make this folder and move here' onClick={add}><Plus size={22} /></button>
       </div>
-      {error && <p className='muted error tight'>{error}</p>}
     </Sheet>
   )
 }
 
 export function DeleteFolderSheet ({ folder, folders, onDelete, onClose }) {
   const up = folders.find((f) => f.id === folder.parent)
-  return (
-    <Sheet title={'Delete ' + folder.name + '?'} onClose={onClose}>
-      <p style={{ textAlign: 'center' }}>No note is deleted. The notes and folders in it move {up ? 'to ' + up.name : 'out of it'}.</p>
-      <div className='btn-pair'>
-        <button className='btn secondary' onClick={onClose}>Keep</button>
-        <button className='btn danger' data-haptic='warn' onClick={onDelete}>Delete</button>
-      </div>
-    </Sheet>
-  )
+  return <Ask title={'Delete ' + folder.name + '?'} text={'No note is deleted. The notes and folders in it move ' + (up ? 'to ' + up.name : 'out of it') + '.'} yes='Delete' danger onYes={onDelete} onClose={onClose} />
 }

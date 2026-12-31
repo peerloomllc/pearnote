@@ -14,7 +14,7 @@ import { generateHTML } from '@tiptap/core'
 import * as Y from 'yjs'
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { markdownOf, exportAll, exportNote, importFiles, importFolder, noteState, copyState } from './transfer.js'
-import DevicesScreen, { Sheet, nameSelfOnce } from './Devices.jsx'
+import DevicesScreen, { Ask, Sheet, nameSelfOnce } from './Devices.jsx'
 import { closeTop, onBackStackChange, backStackDepth } from './backStack.js'
 import { setOpener, titleOf } from './noteLink.js'
 import { isDesktop, ThisComputer, UpdateBar } from './Desktop.jsx'
@@ -25,7 +25,7 @@ import FirstRun, { firstRunDone, markDone } from './Onboarding.jsx'
 import WhatsNew, { readWhatsNew } from './WhatsNew.jsx'
 import { Avatar, makeAvatar } from './Avatar.jsx'
 import { flush, forget, useUnsaved } from './unsaved.js'
-import { tell, tryTo, FailedPopup } from './Failed.jsx'
+import { say, tell, tryTo, FailedPopup } from './Failed.jsx'
 import { ROUTE } from './screenshot.js'
 
 const when = (ms) => {
@@ -92,9 +92,8 @@ function useVaults () {
 // Pick the vault to work in, or make a new one.
 function VaultSheet ({ vaults, onPick, onCreate, onClose }) {
   const [name, setName] = useState(null)
-  const [error, setError] = useState(null)
   const create = async () => {
-    try { await onCreate(name) } catch (e) { setError(e.message) }
+    try { await onCreate(name) } catch (e) { tell('That did not work', e.message) }
   }
   return (
     <Sheet title='Vaults' onClose={onClose}>
@@ -107,7 +106,6 @@ function VaultSheet ({ vaults, onPick, onCreate, onClose }) {
         ? <button className='menu-item' onClick={() => setName('')}><Plus size={22} /> New vault</button>
         : <>
           <input className='field' aria-label='Vault name' placeholder='Vault name' value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') create() }} style={{ width: '100%', marginTop: 8 }} />
-          {error && <p className='muted tight'>{error}</p>}
           <div className='btn-pair'><button className='btn' disabled={!name.trim()} onClick={create}>Create vault</button></div>
         </>}
     </Sheet>
@@ -182,25 +180,16 @@ function ManageTags ({ tags, reloadTags, onClose }) {
   return (
     <Sheet title='Tags' onClose={onClose}>
       {!tags.length && <p className='empty' style={{ padding: 16 }}>No tags yet. Add one from a note's tag button.</p>}
-      {tags.map((t) => deleting === t.id
-        ? (
-          <div key={t.id} style={{ padding: '8px 0' }}>
-            <p className='muted' style={{ margin: '0 0 8px' }}>Delete the tag {t.name}? It comes off every note. The notes stay.</p>
-            <div className='btn-pair'>
-              <button className='btn secondary' onClick={() => setDeleting(null)}>Cancel</button>
-              <button className='btn danger' data-haptic='warn' onClick={() => tryTo(async () => { await call('tag:delete', { id: t.id }); setDeleting(null); reloadTags() })}>Delete</button>
-            </div>
-          </div>
-          )
-        : (
+      {tags.map((t) => (
         <div key={t.id} className='tag-row'>
           <span className='dot' style={{ background: TAG_COLOURS[t.colour] || TAG_COLOURS.grey }} />
           {editing === t.id
             ? <input className='field name' autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save() }} onBlur={save} />
             : <button className='menu-item name' onClick={() => { setEditing(t.id); setName(t.name) }}>{t.name}</button>}
-          <button className='icon-btn' aria-label={'Delete ' + t.name} onClick={() => setDeleting(t.id)}><Trash size={20} /></button>
+          <button className='icon-btn' aria-label={'Delete ' + t.name} onClick={() => setDeleting(t)}><Trash size={20} /></button>
         </div>
-          ))}
+      ))}
+      {deleting && <Ask title={'Delete the tag ' + deleting.name + '?'} text='It comes off every note. The notes stay.' yes='Delete' danger onYes={() => tryTo(async () => { await call('tag:delete', { id: deleting.id }); setDeleting(null); reloadTags() })} onClose={() => setDeleting(null)} />}
     </Sheet>
   )
 }
@@ -222,7 +211,7 @@ function ListMenu ({ onToday, onTemplates, onFolder, onTrash, onTags, onJoin, on
 
 // Your name and picture (proposals/2026-12-14-profiles.md): your devices and
 // the people you share a note with see them.
-function ProfileSection ({ onNotice }) {
+function ProfileSection () {
   const [p, setP] = useState(null)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -230,7 +219,7 @@ function ProfileSection ({ onNotice }) {
   useEffect(() => { load() }, [])
   const save = async (patch) => {
     setBusy(true)
-    try { await call('profile:set', patch); await load() } catch (e) { onNotice(e.message) } finally { setBusy(false) }
+    try { await call('profile:set', patch); await load() } catch (e) { tell('That did not work', e.message) } finally { setBusy(false) }
   }
   const saveName = () => { if (p && name.trim() !== p.name) save({ name: name.trim() }) }
   // Leaving Settings while still typing keeps the name too.
@@ -240,11 +229,11 @@ function ProfileSection ({ onNotice }) {
   const pickPhoto = async () => {
     const r = await call('shell:pickPicture').catch((e) => ({ error: e.message }))
     if (!r || r.canceled) return
-    if (r.error) return onNotice(r.error)
+    if (r.error) return tell('That did not work', r.error)
     try {
       const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0))
       await save({ avatar: await makeAvatar(new Blob([bytes], { type: r.mime })) })
-    } catch (e) { onNotice(e.message) }
+    } catch (e) { tell('That did not work', e.message) }
   }
   if (!p) return null
   const src = p.avatar ? 'data:' + p.avatar.mime + ';base64,' + p.avatar.data : null
@@ -269,6 +258,7 @@ function ProfileSection ({ onNotice }) {
 function SettingsScreen ({ onBack, onDevices }) {
   const [sheet, setSheet] = useState(null)
   const [notice, setNotice] = useState(null)
+  const failed = (e) => tell('That did not work', e.message)
   const [theme, setThemeChoice] = useState(loadTheme())
   const [midnight, setMidnightOn] = useState(loadMidnight)
   // The open vault's name and theme (proposals/2026-12-16-vaults.md).
@@ -281,22 +271,22 @@ function SettingsScreen ({ onBack, onDevices }) {
     if (!vault || vaultName === null || vaultName.trim() === vault.name || vaultName.trim() === sentName.current) return
     if (!vaultName.trim()) { setVaultName(vault.name); return }
     sentName.current = vaultName.trim()
-    call('vault:set', { vault: vault.id, name: vaultName }).then(reloadVaults).catch((e) => setNotice(e.message))
+    call('vault:set', { vault: vault.id, name: vaultName }).then(reloadVaults).catch(failed)
   }
   const pickLook = (k) => {
     setLook(k)
-    if (vault) call('vault:set', { vault: vault.id, look: k }).then(reloadVaults).catch((e) => setNotice(e.message))
+    if (vault) call('vault:set', { vault: vault.id, look: k }).then(reloadVaults).catch(failed)
   }
   const pick = (t) => {
     setTheme(t); setThemeChoice(t)
-    if (vault) call('vault:set', { vault: vault.id, theme: t }).then(reloadVaults).catch((e) => setNotice(e.message))
+    if (vault) call('vault:set', { vault: vault.id, theme: t }).then(reloadVaults).catch(failed)
   }
   const row = (icon, label, onClick) => <button className='menu-item' onClick={onClick}>{icon}<span style={{ flex: 1 }}>{label}</span><CaretRight size={20} /></button>
   // The notice is at the top; Import and Export are further down.
   const scroller = useRef(null)
   useEffect(() => { if (notice) scroller.current.scrollTo(0, 0) }, [!!notice])
   const doExport = async () => {
-    try { const n = await exportAll(); setNotice(n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { setNotice('Could not export. ' + e.message) }
+    try { const n = await exportAll(); say('Export finished', n + (n === 1 ? ' note' : ' notes') + ' exported.') } catch (e) { tell('Could not export', e.message) }
   }
   const doImport = async (folder) => {
     try {
@@ -305,8 +295,12 @@ function SettingsScreen ({ onBack, onDevices }) {
       setNotice('Importing...')
       const progress = (what, n, of) => setNotice(what + ' ' + n + ' of ' + of + '...')
       const { notes: n, skipped, tooBig } = await (folder ? importFolder(picked, progress) : importFiles(picked.files, progress))
-      setNotice((n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : tooBig.length ? 'Nothing was imported.' : 'No Markdown or text files found.') + (tooBig.length ? ' Too big for a note: ' + tooBig.slice(0, 5).join(', ') + (tooBig.length > 5 ? ' and ' + (tooBig.length - 5) + ' more' : '') + '.' : '') + (skipped ? ' ' + skipped + (skipped === 1 ? ' other file was' : ' other files were') + ' left out.' : ''))
-    } catch (e) { setNotice('Could not import. ' + e.message) }
+      say(n ? 'Import finished' : 'Nothing was imported', [
+        n ? n + (n === 1 ? ' note' : ' notes') + ' imported.' : !tooBig.length && 'No Markdown or text files found.',
+        tooBig.length > 0 && 'Too big for a note: ' + tooBig.slice(0, 5).join(', ') + (tooBig.length > 5 ? ' and ' + (tooBig.length - 5) + ' more' : '') + '.',
+        skipped > 0 && skipped + (skipped === 1 ? ' other file was' : ' other files were') + ' left out.',
+      ].filter(Boolean).join(' '))
+    } catch (e) { tell('Could not import', e.message) } finally { setNotice(null) }
   }
   return (
     <div className='app'>
@@ -316,7 +310,7 @@ function SettingsScreen ({ onBack, onDevices }) {
       </div>
       <div className='scroll' ref={scroller}>
         {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
-        <ProfileSection onNotice={setNotice} />
+        <ProfileSection />
         <div className='section'>This vault</div>
         <div style={{ marginTop: 8, padding: '0 8px' }}>
           <input className='field' aria-label='Vault name' placeholder='Vault name' value={vaultName ?? ''} maxLength={60} onChange={(e) => setVaultName(e.target.value)} onBlur={saveVaultName} onKeyDown={(e) => { if (e.key === 'Enter') { saveVaultName(); e.target.blur() } }} style={{ width: '100%' }} />
@@ -356,13 +350,8 @@ function SettingsScreen ({ onBack, onDevices }) {
         {vaults.length > 1 && <p className='muted tight' style={{ margin: '8px 16px' }}>Devices still on PearNote 1.0.0 show only Notes.</p>}
       </div>
       {sheet === 'deleteVault' && vault && (
-        <Sheet title={'Delete ' + (vault.name || 'this vault') + '?'} onClose={() => setSheet(null)}>
-          <p style={{ textAlign: 'center' }}>Its notes go to the trash on all your devices. You can restore the vault from there for 30 days.</p>
-          <div className='btn-pair'>
-            <button className='btn secondary' onClick={() => setSheet(null)}>Keep</button>
-            <button className='btn danger' data-haptic='warn' onClick={() => { setSheet(null); tryTo(async () => { await call('vault:delete', { vault: vault.id }); reloadVaults() }) }}>Delete</button>
-          </div>
-        </Sheet>
+        <Ask title={'Delete ' + (vault.name || 'this vault') + '?'} text='Its notes go to the trash on all your devices. You can restore the vault from there for 30 days.' yes='Delete' danger
+          onYes={() => { setSheet(null); tryTo(async () => { await call('vault:delete', { vault: vault.id }); reloadVaults() }) }} onClose={() => setSheet(null)} />
       )}
       {sheet === 'dictionary' && <DictionarySheet vault={vault} onClose={() => setSheet(null)} />}
       {sheet === 'computer' && <Sheet title='This computer' onClose={() => setSheet(null)}><ThisComputer /></Sheet>}
@@ -480,7 +469,7 @@ async function openToday (onOpen, folder) {
 
 // Templates are notes tagged Template. Picking one makes a new note with a
 // copy of its content (not its tags) and opens it.
-function TemplatesSheet ({ tags, folder, onClose, onOpen, onError }) {
+function TemplatesSheet ({ tags, folder, onClose, onOpen }) {
   const tag = tags.find((t) => t.name.trim().toLowerCase() === 'template')
   const [list, setList] = useState(tag ? null : [])
   useEffect(() => { if (tag) call('note:list', { tag: tag.id }).then(setList).catch(() => setList([])) }, [tag && tag.id])
@@ -489,7 +478,7 @@ function TemplatesSheet ({ tags, folder, onClose, onOpen, onError }) {
     try {
       const { state } = await call('note:open', { id: from })
       onOpen(await newNoteWith(toB64(copyState((await call('picture:rehome', { note: null, state })).state)), null, folder))
-    } catch (e) { onError('Could not copy the template. ' + e.message) }
+    } catch (e) { onClose(); tell('That did not work', 'Could not copy the template. ' + e.message) }
   }
   return (
     <Sheet title='New from template' onClose={onClose}>
@@ -643,7 +632,7 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
             {chosen.length > 1 && <div className='section'>{chosen.length} notes</div>}
             {ctx.step === 'vaults' && vaults.length < 2 && <p className='muted tight' style={{ margin: '4px 8px 8px', fontSize: 14 }}>No other vault yet. Tap the vault name at the top to make one.</p>}
             {ctx.step === 'export'
-              ? FORMATS.map(([format, label, Icon]) => <button key={format} className='menu-item' role='menuitem' onClick={() => { const { id } = chosen[0]; clearPick(); exportAs(id, format).then(setNotice) }}><Icon size={20} /> {label}</button>)
+              ? FORMATS.map(([format, label, Icon]) => <button key={format} className='menu-item' role='menuitem' onClick={() => { const { id } = chosen[0]; clearPick(); exportAs(id, format) }}><Icon size={20} /> {label}</button>)
               : ctx.step === 'vaults'
               ? vaults.filter((v) => v.id !== here).map((v) => (
                 <button key={v.id} className='menu-item' role='menuitem' onClick={() => act((id) => call('note:move', { id, vault: v.id }))}><FolderSimple size={20} /> {v.name || 'Vault'}</button>
@@ -674,9 +663,9 @@ function NotesList ({ folder: folderId, setFolder, onOpen, onNew, onTrash, onSet
       {folderSheet?.kind === 'delete' && <DeleteFolderSheet folder={folderSheet.folder} folders={folders} onClose={() => setFolderSheet(null)} onDelete={() => tryTo(async () => { await call('folder:delete', { id: folderSheet.folder.id }); foldersChanged() })} />}
       {folderSheet?.kind === 'notes' && <FolderPicker folders={folders} at={folderSheet.at} onClose={() => setFolderSheet(null)} onPick={async (to) => { await call('note:folder', { ids: folderSheet.ids, folder: to }); foldersChanged() }} />}
       {renaming && <RenameSheet note={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); reload() }} />}
-      {menu === 'main' && <ListMenu nudge={nudge} onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen, folder?.id).catch((e) => setNotice(e.message)) }} onTemplates={() => setMenu('templates')} onFolder={() => { setMenu(null); setTag(null); setQ(''); setFolderSheet({ kind: 'new' }) }} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
+      {menu === 'main' && <ListMenu nudge={nudge} onClose={() => setMenu(null)} onToday={() => { setMenu(null); openToday(onOpen, folder?.id).catch((e) => tell('That did not work', e.message)) }} onTemplates={() => setMenu('templates')} onFolder={() => { setMenu(null); setTag(null); setQ(''); setFolderSheet({ kind: 'new' }) }} onTrash={() => { setMenu(null); onTrash() }} onTags={() => setMenu('tags')} onSettings={() => { setMenu(null); onSettings() }} onAbout={() => { setMenu(null); onAbout() }} onJoin={() => setMenu('join')} />}
       {menu === 'join' && <JoinSheet onClose={() => setMenu(null)} onJoined={(nid) => { setMenu(null); reload(); onOpen(nid) }} />}
-      {menu === 'templates' && <TemplatesSheet tags={tags} folder={folder?.id} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} onError={(m) => { setMenu(null); setNotice(m) }} />}
+      {menu === 'templates' && <TemplatesSheet tags={tags} folder={folder?.id} onClose={() => setMenu(null)} onOpen={(id) => { setMenu(null); onOpen(id) }} />}
       {menu === 'tags' && <ManageTags tags={tags} reloadTags={reloadTags} onClose={() => setMenu(null)} />}
       {menu === 'vaults' && <VaultSheet vaults={vaults} onClose={() => setMenu(null)} onPick={openVault} onCreate={newVault} />}
     </div>
@@ -701,16 +690,13 @@ function CtxMenu ({ x, y, onClose, children }) {
 // is there), or you copy them here (src/restoring.js).
 function Restored ({ onDone }) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
   const edit = async () => {
     setBusy(true)
-    setError(null)
-    try { await call('restore:editHere'); onDone() } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try { await call('restore:editHere'); onDone() } catch (e) { tell('That did not work', e.message) } finally { setBusy(false) }
   }
   return (
     <div className='notice' style={{ cursor: 'default' }}>
       <p style={{ margin: '0 0 8px' }}>Restored from your seeder. You can edit here as soon as PearNote is open on another of your devices. If you lost them, tap Edit here to copy your notes onto this device.</p>
-      {error && <p style={{ margin: '0 0 8px', color: 'var(--color-error)' }}>{error}</p>}
       <div className='btn-pair'>
         <button className='btn' disabled={busy} onClick={edit}>{busy ? 'Copying...' : 'Edit here'}</button>
       </div>
@@ -776,7 +762,6 @@ function LinkPicker ({ id, onPick, onClose, onCreate, title = 'Link to a note', 
   useEffect(() => { if (quick) document.querySelector('.sheet .card[aria-current]')?.scrollIntoView({ block: 'nearest' }) }, [at])
   const onKeyDown = (e) => {
     if (e.key === 'Enter') setEnter(true)
-    else if (e.key === 'Escape') { e.preventDefault(); onClose() }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       setSel(Math.max(0, Math.min(count - 1, at + (e.key === 'ArrowDown' ? 1 : -1))))
@@ -828,7 +813,6 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
   useEffect(() => { seen.current = null; loadMeta(); return on('group:updated', loadMeta) }, [loadMeta])
 
   const [linkAt, setLinkAt] = useState(null)
-  const [notice, setNotice] = useState(null)
   const [backlinks, setBacklinks] = useState([])
   const loadBacklinks = useCallback(() => { call('note:backlinks', { id }).then(setBacklinks).catch(() => {}) }, [id])
   // Notes that name this one without linking it.
@@ -860,7 +844,6 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       </div>
       {error && <p className='empty'>Could not open this note. {error}</p>}
       <UnsavedBar />
-      {notice && <button className='notice' onClick={() => setNotice(null)}>{notice}</button>}
       {!canEdit && <p className='muted' style={{ margin: '0 16px', fontSize: 14 }}>{meta && meta.readOnly ? 'Restored from your seeder. You can read it here for now.' : meta && meta.shared === 'removed' ? 'You were removed from this note. You can read your copy.' : 'Shared with you to read. You can\'t edit it.'}</p>}
       {linksOpen && (backlinks.length > 0 || mentions.length > 0) && (
         <div className='backlinks'>
@@ -870,8 +853,8 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
           {mentions.map((b) => <button key={b.id} className='card' onClick={() => open(b.id)}><div className='card-title'>{b.title || 'Untitled'}</div></button>)}
         </div>
       )}
-      {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} onNotice={setNotice} />}
-      {linkAt && <LinkPicker id={id} quick={isDesktop()} onCreate={isDesktop() ? (t, v) => newNoteWith(toB64(noteState('# ' + t + '\n', '')), v).then((to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }).catch((e) => setNotice(e.message)) : undefined} onClose={() => { const r = linkAt; setLinkAt(null); if (isDesktop()) editorRef.current?.editor?.commands.focus(r.to) }} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
+      {state && <Editor id={id} state={state} editable={canEdit} editorRef={editorRef} onLinkPicker={setLinkAt} />}
+      {linkAt && <LinkPicker id={id} quick={isDesktop()} onCreate={isDesktop() ? (t, v) => newNoteWith(toB64(noteState('# ' + t + '\n', '')), v).then((to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }).catch((e) => tell('That did not work', e.message)) : undefined} onClose={() => { const r = linkAt; setLinkAt(null); if (isDesktop()) editorRef.current?.editor?.commands.focus(r.to) }} onPick={(to) => { editorRef.current?.insertLink(linkAt, to); setLinkAt(null) }} />}
       {sheet === 'share' && meta && <ShareSheet id={id} shared={meta.shared} alone={meta.alone} onClose={() => setSheet(null)} onShared={loadMeta} onLeft={() => { setSheet(null); onClose() }} />}
       {sheet === 'tags' && meta && <TagPicker note={meta} tags={tags} reloadTags={reloadTags} onClose={() => { setSheet(null); loadMeta() }} />}
       {sheet === 'outline' && <OutlineSheet editorRef={editorRef} onClose={() => setSheet(null)} />}
@@ -887,11 +870,11 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
       )}
       {sheet === 'export' && (
         <Sheet title='Export' onClose={() => setSheet(null)}>
-          {FORMATS.map(([format, label, Icon]) => <button key={format} className='menu-item' onClick={() => { setSheet(null); flush(id).then(() => exportAs(id, format)).then(setNotice) }}><Icon size={22} /> {label}</button>)}
+          {FORMATS.map(([format, label, Icon]) => <button key={format} className='menu-item' onClick={() => { setSheet(null); flush(id).then(() => exportAs(id, format)) }}><Icon size={22} /> {label}</button>)}
         </Sheet>
       )}
       {sheet === 'more' && (
-        <Sheet onClose={() => setSheet(null)}>
+        <Sheet label='More' onClose={() => setSheet(null)}>
           <button className='menu-item' onClick={() => setSheet('share')}><Users size={22} /> {meta && meta.shared && !meta.alone ? 'Shared with others' : 'Share with someone'}</button>
           <button className='menu-item' onClick={share}><ShareNetwork size={22} /> Share as Markdown</button>
           <button className='menu-item' onClick={() => setSheet('export')}><Export size={22} /> Export</button>
@@ -909,8 +892,7 @@ function NoteScreen ({ id, onBack, onClose = onBack, onOpen }) {
 
 // How to export one note, in the list's right-click menu and the note's own.
 const FORMATS = [['pdf', 'PDF', FilePdf], ['docx', 'Word (.docx)', FileDoc], ['odt', 'OpenDocument (.odt)', FileText]]
-// -> what to tell the person, or null when it all went well.
-const exportAs = (id, format) => exportNote(id, format).then((missing) => missing ? (missing === 1 ? '1 picture is' : missing + ' pictures are') + ' not on this device yet, so the file leaves ' + (missing === 1 ? 'it' : 'them') + ' out.' : null, (e) => 'Could not export. ' + e.message)
+const exportAs = (id, format) => exportNote(id, format).then((missing) => { if (missing) say('Exported without all pictures', (missing === 1 ? '1 picture is' : missing + ' pictures are') + ' not on this device yet, so the file leaves ' + (missing === 1 ? 'it' : 'them') + ' out.') }, (e) => tell('Could not export', e.message))
 
 const canRename = (n) => n.shared !== 'viewer' && n.shared !== 'removed' && !n.readOnly
 
@@ -919,17 +901,15 @@ function RenameSheet ({ note, onClose, onDone }) {
   const [title, setTitle] = useState(note.title)
   const input = useRef(null)
   useEffect(() => { input.current.focus(); input.current.select() }, [])
-  const [error, setError] = useState(null)
   const save = async (e) => {
     e.preventDefault()
-    try { await call('note:rename', { id: note.id, title }); onDone() } catch (err) { setError(err.message) }
+    try { await call('note:rename', { id: note.id, title }); onDone() } catch (err) { tell('That did not work', err.message) }
   }
   return (
     <Sheet title='Rename note' onClose={onClose}>
       <form onSubmit={save}>
         <input className='field' value={title} maxLength={200} ref={input} onChange={(e) => setTitle(e.target.value)} placeholder='First line of the note' aria-label='Title' />
         <p className='muted tight' style={{ marginTop: 12 }}>The text of the note stays the same. Leave this empty to use its first line.{note.shared && !note.alone ? ' Everyone in this note sees the new title.' : ''}</p>
-        {error && <p className='muted error tight'>{error}</p>}
         <div className='btn-pair'>
           <button type='button' className='btn secondary' onClick={onClose}>Cancel</button>
           <button type='submit' className='btn' data-haptic='success'>Save</button>
@@ -1024,8 +1004,7 @@ function LostNote ({ onSaved }) {
     onSaved(id)
   })
   return (
-    <Sheet title='Your last changes are not saved' center onClose={() => {}}>
-      <p style={{ textAlign: 'center', margin: '0 0 12px' }}>{asked ? 'Your last changes to this note will be gone for good.' : lost.error + '. You can save your text as a new note.'}</p>
+    <Sheet title='Your last changes are not saved' text={asked ? 'Your last changes to this note will be gone for good.' : lost.error + '. You can save your text as a new note.'} alert center onClose={() => {}}>
       <div className='btn-pair'>
         {asked
           ? <><button className='btn secondary' onClick={() => setAsked(false)}>Back</button><button className='btn danger' data-haptic='warn' onClick={() => { forget(lost.id); setAsked(false) }}>Discard</button></>
@@ -1083,13 +1062,8 @@ function TrashScreen ({ onBack }) {
         ))}
       </div>
       {confirm && (
-        <Sheet title='Delete this note?' onClose={() => setConfirm(null)}>
-          <p style={{ textAlign: 'center' }}>"{confirm.title || 'Untitled'}" will be removed from all your devices and can't be restored. Old data can stay in the app's storage.</p>
-          <div className='btn-pair'>
-            <button className='btn secondary' onClick={() => setConfirm(null)}>Keep</button>
-            <button className='btn danger' data-haptic='warn' onClick={() => tryTo(async () => { await call('note:purge', { id: confirm.id }); setConfirm(null); reload() })}>Delete</button>
-          </div>
-        </Sheet>
+        <Ask title='Delete this note?' text={'"' + (confirm.title || 'Untitled') + '" will be removed from all your devices and can\'t be restored. Old data can stay in the app\'s storage.'} yes='Delete' danger
+          onYes={() => tryTo(async () => { await call('note:purge', { id: confirm.id }); setConfirm(null); reload() })} onClose={() => setConfirm(null)} />
       )}
     </div>
   )
@@ -1220,15 +1194,7 @@ export default function App () {
       {switcher && <LinkPicker title='Go to a note' quick onClose={() => setSwitcher(false)} onPick={(to) => { setSwitcher(false); setScreen({ name: 'note', id: to }) }} />}
       {invite && <JoinSheet key={invite} link={invite} onClose={() => setInvite(null)} onJoined={(nid) => { setInvite(null); setScreen({ name: 'note', id: nid }) }} />}
       {notes && notesOpen && <WhatsNew sections={notes} onClose={() => { setNotesOpen(false); setNotes(null) }} />}
-      {asks.length > 0 && (
-        <Sheet title='Allow a device?' onClose={() => answer(false)}>
-          <p style={{ textAlign: 'center' }}>A device with your 12 words wants your notes. Only allow it if it is yours and you are setting it up now.</p>
-          <div className='btn-pair'>
-            <button className='btn secondary' onClick={() => answer(false)}>Don't allow</button>
-            <button className='btn' data-haptic='success' onClick={() => answer(true)}>Allow</button>
-          </div>
-        </Sheet>
-      )}
+      {asks.length > 0 && <Ask title='Allow a device?' text='A device with your 12 words wants your notes. Only allow it if it is yours and you are setting it up now.' no="Don't allow" yes='Allow' onYes={() => answer(true)} onClose={() => answer(false)} />}
       <LostNote onSaved={(id) => setScreen({ name: 'note', id })} />
       <FailedPopup />
     </>

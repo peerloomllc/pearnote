@@ -54,9 +54,8 @@ export function noteExtensions (doc) {
 
 // onLinkPicker({ from, to }) asks for a note to link to, replacing that range
 // (the typed [[, or the selection when the toolbar button is used).
-// onNotice(text) shows a short message (a picture that could not be added).
 // editable false: a note shared with you to read only (no toolbar, no edits).
-export default function Editor ({ id, state, editable = true, editorRef, onLinkPicker, onNotice }) {
+export default function Editor ({ id, state, editable = true, editorRef, onLinkPicker }) {
   const canEdit = useRef(editable)
   canEdit.current = editable
   // Listened to from the start: the editor's own first change (the empty
@@ -139,13 +138,13 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
       try {
         const attrs = await storePicture(blob, type, '', id)
         editorRef.current?.editor?.chain().focus().insertContent({ type: 'image', attrs }).run()
-      } catch (e) { onNotice?.(e.message) }
+      } catch (e) { tell('That did not work', e.message) }
     }
   }
   const pickPicture = async () => {
     const r = await call('shell:pickPicture').catch((e) => ({ error: e.message }))
     if (!r || r.canceled) return
-    if (r.error) return onNotice?.(r.error)
+    if (r.error) return tell('That did not work', r.error)
     const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0))
     addPictures([[new Blob([bytes], { type: r.mime }), r.mime]])
   }
@@ -242,7 +241,7 @@ export default function Editor ({ id, state, editable = true, editorRef, onLinkP
   return (
     <>
       {slashMenu}
-      {speller && <SpellingMenu id={id} editor={editor} onNotice={onNotice} />}
+      {speller && <SpellingMenu id={id} editor={editor} />}
       {find && <FindBar at={find.at} editor={editor} replace={find.replace} onClose={() => setFind(null)} />}
       <div className='scroll'><EditorContent editor={editor} /></div>
       {editable && <div className={'toolbar' + (toolbarHidden ? ' pane-hidden' : '')} role='toolbar' aria-label='Formatting'>

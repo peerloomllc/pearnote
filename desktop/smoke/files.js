@@ -8,8 +8,7 @@ const { nativeImage } = require('electron')
 const { unzipSync, strFromU8 } = require('fflate')
 
 module.exports = async function files (t) {
-  const { js, step, waitFor, click, willOpen, out, dataDir, openNote } = t
-  const notice = (text) => `(() => { const n = document.querySelector('.pane-main .notice'); return !!n && n.textContent === ${JSON.stringify(text)} })()`
+  const { js, step, waitFor, click, card, willOpen, out, dataDir, openNote } = t
 
   const md = path.join(dataDir, 'Imported.md')
   fs.writeFileSync(md, '# Imported\n\nhello from a **file** & 5 < 6\n\n- [x] done\n- [ ] not done\n\n3. three\n4. four\n   - under four\n\n> quoted [link](https://example.com/?a=1&b=2)\n\n```\ncode  two\n```\n\n==marked==\n')
@@ -17,7 +16,8 @@ module.exports = async function files (t) {
   await click('Menu')
   await click('Settings')
   await click('Import Markdown notes')
-  await waitFor('import notice', notice('1 note imported.'))
+  await waitFor('import result', card('Import finished', '1 note imported.'))
+  await click('OK')
   await waitFor('imported note listed', "[...document.querySelectorAll('.pane-list .card-title')].some((t) => t.textContent === 'Imported')")
   step('import')
   if (!await js("(() => { const s = document.createElement('script'); s.textContent = 'window.__added = 1'; document.head.append(s); return window.__added === undefined })()")) throw new Error('a script that is not the app ran')
@@ -68,7 +68,8 @@ module.exports = async function files (t) {
   await click('Menu')
   await click('Settings')
   await click('Export this vault')
-  await waitFor('export notice', notice('1 note exported.'))
+  await waitFor('export result', card('Export finished', '1 note exported.'))
+  await click('OK')
   const zip = fs.readFileSync(path.join(out, 'PearNote notes.zip'))
   if (zip.subarray(0, 2).toString() !== 'PK' || !zip.includes('Imported.md') || !zip.includes('attachments/')) throw new Error('export zip lacks the note or its picture')
   step('export')

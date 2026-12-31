@@ -116,6 +116,7 @@ button:disabled:active{transform:none}
 .btn.danger{background:transparent;border-color:var(--color-error);color:var(--color-error)}
 .btn-pair{display:flex;gap:10px;margin-top:12px}
 .scrim{position:fixed;inset:0;background:var(--scrim);z-index:100;display:flex;align-items:flex-end;justify-content:center}
+[data-popup]{outline:none}
 .sheet{width:100%;max-width:640px;max-height:85vh;overflow-y:auto;background:var(--color-surface-card);border-radius:20px 20px 0 0;padding:20px calc(var(--pear-safe-right) + 20px) calc(var(--pear-safe-bottom) + 20px) calc(var(--pear-safe-left) + 20px)}
 .scrim.center{align-items:center;padding:16px}.scrim.center .sheet{max-width:420px;border-radius:20px;padding:20px}
 .sheet h2{font-size:20px;margin:0 0 12px;text-align:center}

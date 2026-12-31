@@ -40,12 +40,7 @@ function Sections ({ sections }) {
 // Without sections: every version, for About.
 export default function WhatsNew ({ sections, onClose }) {
   // Seen once it is on screen.
-  useEffect(() => {
-    try { localStorage.setItem(KEY, APP_VERSION) } catch {}
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  useEffect(() => { try { localStorage.setItem(KEY, APP_VERSION) } catch {} }, [])
   return (
     <Sheet title={"What's new in PearNote"} onClose={onClose}>
       <div className='notes-list'>

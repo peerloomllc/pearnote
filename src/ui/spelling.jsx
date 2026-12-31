@@ -11,6 +11,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Check, Trash } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { Sheet } from './Devices.jsx'
+import { tell } from './Failed.jsx'
 
 // { misspelled(word), suggest(word) } from desktop/preload.js.
 export const speller = typeof window !== 'undefined' ? window.__pearSpelling : null
@@ -129,7 +130,7 @@ const whenReady = () => ready || (ready = new Promise((resolve) => {
 
 // Keeps the editor's words up to date, and does what the right-click menu
 // (desktop/main.js) asks for.
-export function SpellingMenu ({ id, editor, onNotice }) {
+export function SpellingMenu ({ id, editor }) {
   const [pick, setPick] = useState(null) // the word, while choosing vaults
   const vaultRef = useRef(null) // the vault this note is in
   useEffect(() => {
@@ -147,7 +148,7 @@ export function SpellingMenu ({ id, editor, onNotice }) {
     const off = on('group:updated', load)
     return () => { refresh.delete(answers); off() }
   }, [id, editor])
-  const save = (args) => call('word:set', args).catch((e) => onNotice?.(e.message))
+  const save = (args) => call('word:set', args).catch((e) => tell('That did not work', e.message))
   useEffect(() => on('spelling:pick', ({ word, where, replace }) => {
     if (replace) {
       const { from, to } = editor.state.selection
