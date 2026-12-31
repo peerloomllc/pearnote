@@ -11,7 +11,7 @@ const { resolvePaths } = require('./paths')
 const spelling = require('./spellcheck')
 const { createLoginItem } = require('./login')
 const { startUpdates } = require('./updates')
-const { installMenuEntry } = require('./appimage')
+const { installMenuEntry, shouldInstallMenuEntry } = require('./appimage')
 const { portableRoot, usePortableRoot } = require('./portable')
 const dataFolder = require('./data-folder')
 const moving = require('./moving')
@@ -60,7 +60,9 @@ let tray = null
 let updates = null
 
 // An AppImage installs nothing: give it a menu entry and icon.
-if (!MOVING) try { installMenuEntry({ appImage: process.env.APPIMAGE, image: nativeImage.createFromPath(paths.icon) }) } catch (err) { console.error('[pearnote] menu entry', err.message) }
+if (shouldInstallMenuEntry({ portable: !!PORTABLE, moving: !!MOVING })) {
+  try { installMenuEntry({ appImage: process.env.APPIMAGE, image: nativeImage.createFromPath(paths.icon) }) } catch (err) { console.error('[pearnote] menu entry', err.message) }
+}
 
 // pearnote://join#... invite links open the app (the website forwards its
 // https links there). Registered only by an installed copy; a dev run still
