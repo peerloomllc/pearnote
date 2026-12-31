@@ -129,6 +129,7 @@ button:disabled:active{transform:none}
 .scrim.center{align-items:center;padding:16px}.scrim.center .sheet{max-width:420px;border-radius:20px;padding:20px}
 .sheet h2{font-size:20px;margin:0 0 12px;text-align:center}
 .notes-list h2{font-size:18px;margin:22px 0 0}.notes-list h3{font-size:16px;margin:14px 0 6px;text-align:center;color:var(--color-primary)}.notes-list ul{margin:0;padding-left:22px}.notes-list li{margin-bottom:8px;font-size:15px;line-height:1.45}
+.license{padding:0 8px 20px;font-size:14px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere;color:var(--color-text-secondary)}.license b{display:block;margin-bottom:8px;color:var(--color-text-primary)}
 .menu-item{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:0 8px;border:0;background:transparent;color:var(--color-text-primary);font:500 17px ${FONT};text-align:left}
 .link-button{border:0;padding:0;background:transparent;color:var(--color-primary);font:inherit;font-weight:700;text-decoration:underline}
 .data-folder .section{text-align:center}
