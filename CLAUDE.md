@@ -83,8 +83,9 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
 - Lock PearNote (Settings > Privacy, phones only, off by default,
   `src/AppLock.tsx`, from PearPetal and PearCare): the phone's own unlock when
   the app opens and after a minute away. Lock or no lock, the app switcher shows
-  no notes: on iPhone the same cover goes up when the app is not in front,
-  Android keeps no picture (`plugins/with-android-no-recents-picture.js`).
+  no notes: the same cover goes up when the app is not in front (on Android not
+  in split screen), and Android keeps no picture
+  (`plugins/with-android-no-recents-picture.js`).
 - Files for the share sheet (`src/shareFile.ts`): a copy in `<cache>/shared/`,
   deleted when the sheet closes on iPhone and after an hour on Android, where a
   mail app may read it only when the mail is sent.

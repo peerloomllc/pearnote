@@ -3,7 +3,7 @@
 // PearCare's shell to what slice 1 needs: no reminders, links or phrase yet.
 
 import { useEffect, useRef, useState } from 'react'
-import { View, Platform, StatusBar, BackHandler, Share, Appearance, Keyboard, KeyboardAvoidingView, PermissionsAndroid, Linking, AppState, NativeModules } from 'react-native'
+import { View, Platform, StatusBar, BackHandler, Share, Appearance, Keyboard, KeyboardAvoidingView, PermissionsAndroid, Linking, AppState, DeviceEventEmitter, NativeModules } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Worklet } from 'react-native-bare-kit'
@@ -279,7 +279,7 @@ export default function Shell () {
   // "Lock PearNote" (src/AppLock.tsx). `locked`: the cover is up. needsAuth: the person
   // still has to unlock; without it the cover goes again when the app is back in front.
   const [locked, setLocked] = useState(false)
-  const [away, setAway] = useState(false) // iPhone: not in front, so covered, lock or no lock
+  const [away, setAway] = useState(false) // not in front, so covered, lock or no lock
   const [unlocking, setUnlocking] = useState(false)
   const lockOnRef = useRef(false)
   const lockedRef = useRef(false)
@@ -339,9 +339,9 @@ export default function Shell () {
       return tryUnlock()
     }).catch(() => {})
     clearLeftovers().then(clearOldShared).catch(() => {})
-    const sub = AppState.addEventListener('change', (s) => {
-      if (Platform.OS === 'ios') setAway(s !== 'active')
-      if (s !== 'active') {
+    const onFront = (front: boolean) => {
+      setAway(!front)
+      if (!front) {
         setWords(null)
         if (!lockOnRef.current) return
         if (!leftAt.current) leftAt.current = Date.now()
@@ -353,8 +353,12 @@ export default function Shell () {
       const awayMs = leftAt.current ? Date.now() - leftAt.current : 0
       leftAt.current = 0
       if (awayMs >= LOCK_GRACE_MS) { setNeedsAuth(true); tryUnlock() } else if (!needsAuthRef.current) cover(false)
-    })
-    return () => sub.remove()
+    }
+    const sub = AppState.addEventListener('change', (s) => onFront(s === 'active'))
+    // Android does not say so there when the app switcher opens
+    // (plugins/with-android-no-recents-picture.js).
+    const front = DeviceEventEmitter.addListener('pearnote:front', onFront)
+    return () => { sub.remove(); front.remove() }
   }, [])
   useEffect(() => { if (words) return () => { noScreenshots(false).catch(() => {}) } }, [words])
 
@@ -647,11 +651,14 @@ export default function Shell () {
   // shrinks. Android is padded by keyboardPad above.
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: bg, paddingBottom: keyboardPad }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'} pointerEvents={covered ? 'none' : 'auto'} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
+    {/* collapsable false: otherwise React Native moves the WebView to another parent when
+        the cover comes and goes, and the keyboard closes. */}
+    <KeyboardAvoidingView collapsable={false} style={{ flex: 1, backgroundColor: bg, paddingBottom: keyboardPad }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'} pointerEvents={covered ? 'none' : 'auto'} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
       <StatusBar barStyle={barStyle} translucent backgroundColor='transparent' />
       <WebView
         key={webViewGen}
         ref={webViewRef}
+        importantForAccessibility={words ? 'no-hide-descendants' : 'auto'}
         source={{ html, baseUrl: PAGE_URL }}
         onShouldStartLoadWithRequest={onShouldStartLoad}
         setSupportMultipleWindows={false}

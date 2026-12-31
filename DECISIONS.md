@@ -16,6 +16,7 @@ Tier: T1. Plan and choices approved by Tim 2026-12-30.
 Choice: "Lock PearNote" is off by default, for one phone, and uses the phone's own unlock, as in PearPetal and PearCare. The 12 words and the code under "Link another" ask for it with the lock on or off, because that code hands over the words too. A phone without a screen lock is not asked and cannot turn the lock on. If its screen lock is removed later, PearNote's lock turns itself off, so nobody is kept from their notes.
 Computers: Touch ID on a Mac that has it, otherwise the explanation and its button (as in PearCal). No lock for the whole app there.
 Screenshots: Android blocks them only while the words are shown, so people can still take one of a note.
+App switcher: Android keeps no picture, but opened straight from PearNote it shows the running app, which is not paused. PearNote therefore covers itself and closes the words when its window loses the focus (Android 17 sends no other sign), so also behind the notifications and the phone's unlock, as on the iPhone. Not in split screen, where someone may read a note while typing in the other app. The share sheet pauses PearNote before the cover can show.
 Shared files: Android does not say when another app has read the file, so its copy stays for an hour. iPhone's goes when the share sheet closes.
 
 ## 2026-12-30 - Own devices prove the key before they write in the notebook
