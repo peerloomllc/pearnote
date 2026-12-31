@@ -123,7 +123,10 @@ and `../peerloom-device-link`. Never run `npm install --ignore-scripts`.
   saved it, tries again and keeps it in `unsaved.json` meanwhile
   (`shell:keepUnsaved`); `UnsavedBar` and `LostNote` in `src/ui/App.jsx` show
   it. A button's work goes in `tryTo` (`src/ui/Failed.jsx`), which says what
-  failed in a pop-up with Try again. Anything over one `y` op's size goes
+  failed in a pop-up with Try again. `tell` there shows an error and `say` a
+  result; a question is `Ask` in `src/ui/Devices.jsx`. All are cards in the
+  middle, and every pop-up closes with Esc, keeps the Tab key inside and gives
+  the focus back (`src/ui/windowKeys.js`). Anything over one `y` op's size goes
   through `src/yParts.js`.
 - Typing that comes in for a note after it moved to another vault is added to
   it there (`src/lateEdits.js`, from `note:list`).
@@ -159,7 +162,7 @@ person pastes or scans one in Open a shared note, and `src/join.js` runs the
 write the person down in the note, and hand over the key once their own copy
 lists them (`letIn`; amendment "listed before the key"). `letInOld` does the
 same for people with 1.1.4 or older and goes in the release after. The owner
-can Cancel open links in the Share sheet, which moves the note to new keys
+can Close open links in the Share sheet, which moves the note to new keys
 with everyone in it. Your other devices add
 themselves to the note base when they next come online; until then their
 edits wait in the notebook and are copied over. A tapped invite asks before it

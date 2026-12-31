@@ -27,9 +27,10 @@ module.exports = async function share (t) {
   step('invite links')
 
   await waitFor('two open links', "document.querySelector('.sheet').textContent.includes('2 links are still open')")
-  await click('Cancel open links')
-  await click('Cancel links')
-  await waitFor('no open links', "!/links? (is|are) still open|Cancelling|Keep open/.test(document.querySelector('.sheet').textContent)", 30000)
+  await click('Close open links')
+  await waitFor('asks first', t.card('Close the open links?', 'Nobody can use the open links any more.'))
+  await click('Close links')
+  await waitFor('no open links', "!/links? (is|are) still open|Closing/.test(document.querySelector('.sheet').textContent)", 30000)
   step('cancel links')
 
   await waitFor('people list', "(() => { const s = document.querySelector('.sheet'); return !!s && s.textContent.includes('People') && s.textContent.includes('You') && s.textContent.includes('Owner') })()")
@@ -42,7 +43,8 @@ module.exports = async function share (t) {
   await js("document.querySelector('.sheet textarea').focus()")
   await type('hello')
   await click('Open')
-  await waitFor('bad link refused', "document.querySelector('.sheet').textContent.includes('not a PearNote invite link')")
+  await waitFor('bad link refused', t.card('That did not work', 'not a PearNote invite link'))
+  await click('Close')
   await click('Cancel')
   step('open a shared note')
 
@@ -55,7 +57,8 @@ module.exports = async function share (t) {
   openLink()
   await waitFor('the question again', question)
   await click('Join')
-  await waitFor('damaged link refused', "document.querySelector('.sheet')?.textContent.includes('This invite link is damaged')")
+  await waitFor('damaged link refused', t.card('That did not work', 'This invite link is damaged'))
+  await click('Close')
   await click('Cancel')
   step('a link asks first')
   return true

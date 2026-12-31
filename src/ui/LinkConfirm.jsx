@@ -3,9 +3,10 @@
 // main.jsx: the question can come on any screen, and the page may have been loaded
 // again since (device:pairingStatus).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { call, on } from './ipc.js'
 import { useBackClose } from './backStack.js'
+import { useWindowKeys } from './windowKeys.js'
 
 const FAILED = {
   update: 'Update PearNote on your other device, then try again. Nothing was shared.',
@@ -15,11 +16,13 @@ const FAILED = {
 
 function Modal ({ title, text, number, onClose, children }) {
   useBackClose(onClose)
+  const box = useWindowKeys(onClose)
+  const id = useId()
   return (
     <div className='scrim center' data-testid='link-modal' style={{ zIndex: 140 }}>
-      <div className='sheet' role='alertdialog' aria-modal='true' aria-label={title}>
+      <div ref={box} data-popup tabIndex={-1} className='sheet' role='alertdialog' aria-modal='true' aria-label={title} aria-describedby={id}>
         <h2>{title}</h2>
-        <p style={{ textAlign: 'center', margin: '0 0 12px' }}>{text}</p>
+        <p id={id} style={{ textAlign: 'center', margin: '0 0 12px' }}>{text}</p>
         {number && <div style={{ textAlign: 'center', margin: '0 0 16px', fontSize: 40, lineHeight: 1.2, fontWeight: 700, letterSpacing: 2, fontVariantNumeric: 'tabular-nums' }}>{number.slice(0, 3)} {number.slice(3)}</div>}
         <div className='btn-pair'>{children}</div>
       </div>

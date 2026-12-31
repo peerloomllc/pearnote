@@ -2,10 +2,11 @@
 // make an invite link, who is in it) and Open a shared note (paste or scan a
 // link, then wait to be let in).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Camera } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { Ask, QrImage, Scanner, Sheet } from './Devices.jsx'
+import { tell } from './Failed.jsx'
 import { MemberAvatar } from './Avatar.jsx'
 import { isDesktop } from './Desktop.jsx'
 
@@ -26,6 +27,7 @@ function Members ({ id, run, busy }) {
   if (!list) return null
   const iOwn = list.some((m) => m.you && m.role === 'owner')
   const who = (m) => m.you ? (m.name ? m.name + ' (you)' : 'You') : m.name || (m.role === 'owner' ? 'Shared it with you' : iOwn ? 'Someone you invited' : 'Someone else')
+  const picked = list.find((m) => m.identity === pick)
   const act = (method, args) => run(async () => { await call(method, { id, ...args }); setPick(null); setConfirm(false); setList(await call('note:members', { id })) })
   return (
     <>
@@ -40,7 +42,7 @@ function Members ({ id, run, busy }) {
               <span className='card-title' style={{ margin: 0, flex: 1 }}>{who(m)}</span>
               <span style={{ color: 'var(--color-text-secondary)' }}>{ROLE[m.role]}</span>
             </button>
-            {open && !confirm && (
+            {open && (
               <>
                 <div className='btn-pair'>
                   <button className={'btn' + (m.role === 'viewer' ? '' : ' secondary')} disabled={busy} onClick={() => act('note:setRole', { identity: m.identity, role: 'viewer' })}>Can view</button>
@@ -49,18 +51,10 @@ function Members ({ id, run, busy }) {
                 <div className='btn-pair'><button className='btn danger' data-haptic='warn' disabled={busy} onClick={() => setConfirm(true)}>Remove from this note</button></div>
               </>
             )}
-            {open && confirm && (
-              <>
-                <p style={{ ...p, marginTop: 12 }}>They keep the copy they have but get nothing new.</p>
-                <div className='btn-pair'>
-                  <button className='btn secondary' onClick={() => setConfirm(false)}>Cancel</button>
-                  <button className='btn danger' data-haptic='warn' disabled={busy} onClick={() => act('note:removeMember', { identity: m.identity })}>{busy ? 'Removing...' : 'Remove'}</button>
-                </div>
-              </>
-            )}
           </div>
         )
       })}
+      {confirm && picked && <Ask title='Remove this person?' text='They keep the copy they have but get nothing new.' yes={busy ? 'Removing...' : 'Remove'} danger busy={busy} onYes={() => act('note:removeMember', { identity: pick })} onClose={() => setConfirm(false)} />}
     </>
   )
 }
@@ -72,17 +66,12 @@ function OpenLinks ({ id, run, busy }) {
   const load = () => call('note:openInvites', { id }).then((l) => setCount(l.length)).catch(() => {})
   useEffect(() => { load(); return on('group:updated', load) }, [id])
   if (!count) return null
+  const links = count === 1 ? 'link' : 'links'
   return (
     <>
-      <p style={{ ...p, marginTop: 16 }}>{confirm ? 'Nobody can use the open ' + (count === 1 ? 'link' : 'links') + ' any more. Everyone in the note stays in it.' : count === 1 ? '1 link is still open.' : count + ' links are still open.'}</p>
-      {confirm
-        ? (
-          <div className='btn-pair'>
-            <button className='btn secondary' onClick={() => setConfirm(false)}>Keep open</button>
-            <button className='btn danger' data-haptic='warn' disabled={busy} onClick={() => run(async () => { await call('note:cancelInvites', { id }); setConfirm(false); await load() })}>{busy ? 'Cancelling...' : 'Cancel ' + (count === 1 ? 'link' : 'links')}</button>
-          </div>
-          )
-        : <div className='btn-pair'><button className='btn secondary' disabled={busy} onClick={() => setConfirm(true)}>Cancel open {count === 1 ? 'link' : 'links'}</button></div>}
+      <p style={{ ...p, marginTop: 16 }}>{count === 1 ? '1 link is still open.' : count + ' links are still open.'}</p>
+      <div className='btn-pair'><button className='btn secondary' disabled={busy} onClick={() => setConfirm(true)}>Close open {links}</button></div>
+      {confirm && <Ask title={'Close the open ' + links + '?'} text={'Nobody can use the open ' + links + ' any more. Everyone in the note stays in it.'} yes={busy ? 'Closing...' : 'Close ' + links} danger busy={busy} onYes={() => run(async () => { await call('note:cancelInvites', { id }); setConfirm(false); await load() })} onClose={() => setConfirm(false)} />}
     </>
   )
 }
@@ -93,37 +82,31 @@ function Ending ({ id, shared, alone, run, busy, onLeft }) {
   const [confirm, setConfirm] = useState(false)
   if (shared === 'owner' && alone) return null
   const text = {
-    owner: ['Stop sharing', 'Everyone else loses access. They keep the copy they have but get nothing new.', 'note:stopSharing'],
-    editor: ['Leave this note', 'It goes from all your devices. You need a new invite to come back.', 'note:leave'],
-    viewer: ['Leave this note', 'It goes from all your devices. You need a new invite to come back.', 'note:leave'],
-    removed: ['Remove from my notes', 'Your copy goes from all your devices.', 'note:leave']
+    owner: ['Stop sharing', 'Everyone else loses access. They keep the copy they have but get nothing new.', 'note:stopSharing', 'Stop sharing this note?', 'Stop sharing'],
+    editor: ['Leave this note', 'It goes from all your devices. You need a new invite to come back.', 'note:leave', 'Leave this note?', 'Leave'],
+    viewer: ['Leave this note', 'It goes from all your devices. You need a new invite to come back.', 'note:leave', 'Leave this note?', 'Leave'],
+    removed: ['Remove from my notes', 'Your copy goes from all your devices.', 'note:leave', 'Remove from my notes?', 'Remove']
   }[shared]
   if (!text) return null
-  const [label, warn, method] = text
+  const [label, warn, method, title, yes] = text
   const go = () => run(async () => { await call(method, { id }); setConfirm(false); if (method === 'note:leave') onLeft() })
-  return confirm
-    ? (
-      <>
-        <p style={{ ...p, marginTop: 16 }}>{warn}</p>
-        <div className='btn-pair'>
-          <button className='btn secondary' onClick={() => setConfirm(false)}>Cancel</button>
-          <button className='btn danger' data-haptic='warn' disabled={busy} onClick={go}>{label}</button>
-        </div>
-      </>
-      )
-    : <div className='btn-pair' style={{ marginTop: 16 }}><button className='btn danger' data-haptic='warn' onClick={() => setConfirm(true)}>{label}</button></div>
+  return (
+    <>
+      <div className='btn-pair' style={{ marginTop: 16 }}><button className='btn danger' data-haptic='warn' onClick={() => setConfirm(true)}>{label}</button></div>
+      {confirm && <Ask title={title} text={warn} yes={yes} danger busy={busy} onYes={go} onClose={() => setConfirm(false)} />}
+    </>
+  )
 }
 
 export function ShareSheet ({ id, shared, alone, onClose, onShared, onLeft }) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
   const [invite, setInvite] = useState(null)
   const [copied, setCopied] = useState(false)
-  const run = async (fn) => { setBusy(true); setError(null); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+  const run = async (fn) => { setBusy(true); try { await fn() } catch (e) { tell('That did not work', e.message) } finally { setBusy(false) } }
   const share = () => run(async () => { await call('note:share', { id }); onShared() })
   const makeLink = (role) => run(async () => { setCopied(false); setInvite(await call('note:invite', { id, role })) })
   const send = async () => {
-    if (isDesktop()) { await navigator.clipboard.writeText(invite.webUrl).then(() => setCopied(true)).catch(() => setError('Could not copy the link.')); return }
+    if (isDesktop()) { await navigator.clipboard.writeText(invite.webUrl).then(() => setCopied(true)).catch(() => tell('That did not work', 'Could not copy the link.')); return }
     await call('shell:share', { text: invite.webUrl, title: 'A note in PearNote' }).catch(() => {})
   }
 
@@ -172,7 +155,6 @@ export function ShareSheet ({ id, shared, alone, onClose, onShared, onLeft }) {
   return (
     <Sheet title='Share' onClose={onClose}>
       {body}
-      {error && <p style={{ ...p, color: 'var(--color-error)' }}>{error}</p>}
     </Sheet>
   )
 }
@@ -185,12 +167,12 @@ export function JoinSheet ({ link = null, onClose, onJoined }) {
   const [text, setText] = useState('')
   const [scan, setScan] = useState(false)
   const [waiting, setWaiting] = useState(null)
-  const [error, setError] = useState(null)
+  const told = useRef(null)
   useEffect(() => on('note:joined', (d) => { if (d && d.id) onJoined(d.id) }), [])
-  useEffect(() => on('join:progress', (d) => { if (d && d.reason) setError(d.reason); if (d && d.stage === 'refused') setWaiting(null) }), [])
+  useEffect(() => on('join:progress', (d) => { if (d && d.reason && d.reason !== told.current) { told.current = d.reason; tell('That did not work', d.reason) } if (d && d.stage === 'refused') setWaiting(null) }), [])
   const join = async (url) => {
-    setError(null)
-    try { setWaiting(await call('note:join', { url })) } catch (e) { setError(e.message) }
+    told.current = null
+    try { setWaiting(await call('note:join', { url })) } catch (e) { tell('That did not work', e.message) }
   }
   const cancel = async () => { if (waiting) await call('note:cancelJoin', { baseId: waiting.baseId }).catch(() => {}); onClose() }
   if (asking) return <Ask title='Join this note?' text='The people in it will see your name and photo. Only join if you know who sent this link.' yes='Join' onYes={() => { setAsking(false); join(link) }} onClose={onClose} />
@@ -205,7 +187,6 @@ export function JoinSheet ({ link = null, onClose, onJoined }) {
             <textarea className='search' value={text} onChange={(e) => setText(e.target.value)} placeholder='Or paste the link here' rows={3} style={{ width: '100%', marginTop: 12, resize: 'none', boxSizing: 'border-box' }} />
           </>
           )}
-      {error && <p style={{ ...p, color: 'var(--color-error)' }}>{error}</p>}
       <div className='btn-pair'>
         <button className='btn secondary' onClick={waiting ? onClose : cancel}>{waiting ? 'Close' : 'Cancel'}</button>
         {waiting

@@ -47,6 +47,9 @@ function helpers ({ win, dataDir, result }) {
     await sleep(80)
   }
 
+  // The top card in the middle (a question, an error or a result) says this.
+  const card = (title, text) => `(() => { const c = [...document.querySelectorAll('.scrim.center .sheet')].pop(); return !!c && c.querySelector('h2').textContent === ${JSON.stringify(title)} && c.textContent.includes(${JSON.stringify(text)}) })()`
+
   // A new note from New note, typed in with real keys, until the list shows it.
   async function newNote (text) {
     await click('New note')
@@ -75,7 +78,7 @@ function helpers ({ win, dataDir, result }) {
   const boxes = []
   dialog.showMessageBox = async (_win, opts) => { boxes.push(opts); return { response: 0 } }
 
-  return { wc, js, step, waitFor, click, type, key, newNote, openNote, willOpen, boxes, out, dataDir, result, sleep }
+  return { wc, js, step, waitFor, click, type, key, card, newNote, openNote, willOpen, boxes, out, dataDir, result, sleep }
 }
 
 module.exports = { helpers, sleep }

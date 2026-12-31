@@ -3,15 +3,16 @@
 // phrase. The pair link carries the recovery phrase's identity, so it is only
 // for the person's own devices, as a QR or copied and pasted.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 import { ArrowLeft, X, DeviceMobile, QrCode, Camera, Key, Trash, PencilSimple, Copy, Check } from '@phosphor-icons/react'
 import { call, on } from './ipc.js'
 import { phraseShown, markPhraseShown } from './phraseNudge.js'
 import { useBackClose } from './backStack.js'
+import { useWindowKeys } from './windowKeys.js'
 import { isDesktop } from './Desktop.jsx'
-import { tryTo } from './Failed.jsx'
+import { tell, tryTo } from './Failed.jsx'
 
 export async function copyText (value) {
   try { await navigator.clipboard.writeText(value) } catch {
@@ -39,7 +40,6 @@ export function QrImage ({ text, size = 220 }) {
 // Full-screen camera, read on the device with jsQR. Nothing is recorded.
 export function Scanner ({ onClose, onDecode }) {
   const videoRef = useRef(null)
-  const [error, setError] = useState(null)
   useEffect(() => {
     let stream = null
     let raf = null
@@ -73,47 +73,54 @@ export function Scanner ({ onClose, onDecode }) {
         }
         tick()
       } catch (e) {
-        setError(e?.name === 'NotAllowedError' ? denied : (e?.message || 'Could not open the camera. Paste the link instead.'))
+        onClose()
+        tell('That did not work', e?.name === 'NotAllowedError' ? denied : (e?.message || 'Could not open the camera. Paste the link instead.'))
       }
     })()
     return stop
   }, [])
   useBackClose(onClose)
+  const box = useWindowKeys(onClose)
   return (
-    <div role='dialog' aria-label='Scan the code' style={{ position: 'fixed', inset: 0, zIndex: 130, background: '#000' }}>
+    <div ref={box} data-popup tabIndex={-1} role='dialog' aria-modal='true' aria-label='Scan the code' style={{ outline: 'none', position: 'fixed', inset: 0, zIndex: 130, background: '#000' }}>
       <video ref={videoRef} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       <div aria-hidden='true' style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
         <div style={{ width: 250, height: 250, border: '4px solid var(--color-primary)', borderRadius: 14 }} />
       </div>
       <button onClick={onClose} aria-label='Close the scanner' style={{ position: 'absolute', top: 'calc(var(--pear-safe-top) + 16px)', right: 16, width: 56, height: 56, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.6)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={30} /></button>
       <p style={{ position: 'absolute', bottom: 0, left: 0, right: 0, margin: 0, textAlign: 'center', color: '#fff', fontSize: 18, padding: '32px 20px calc(var(--pear-safe-bottom) + 32px)', background: 'linear-gradient(transparent, rgba(0,0,0,0.8))' }}>
-        {error || 'Point the camera at the code on your other device'}
+        Point the camera at the code on your other device
       </p>
     </div>
   )
 }
 
-export function Sheet ({ title, onClose, children, center = false }) {
+// Sheets are for choosing and editing. `center` makes it a card for a question,
+// an error or a result (DESIGN-RULES.md, 9): `text` is what it says.
+export function Sheet ({ title, label = title, text, onClose, children, center = false, alert = false }) {
   useBackClose(onClose)
+  const box = useWindowKeys(onClose)
+  const id = useId()
   return (
     <div className={'scrim' + (center ? ' center' : '')} onClick={onClose}>
-      <div className='sheet' role='dialog' aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div ref={box} data-popup tabIndex={-1} className='sheet' role={alert ? 'alertdialog' : 'dialog'} aria-modal='true' aria-label={label} aria-describedby={text ? id : undefined} onClick={(e) => e.stopPropagation()}>
         {title && <h2>{title}</h2>}
+        {text && <p id={id} style={{ textAlign: 'center', margin: '0 0 12px' }}>{text}</p>}
         {children}
       </div>
     </div>
   )
 }
 
-// Asks before a link does anything. Cancel, Back and a tap outside all leave
+// Asks before something happens. Cancel, Esc, Back and a tap outside all leave
 // things as they were.
-export function Ask ({ title, text, yes, onYes, onClose }) {
+export function Ask ({ title, text, no = 'Cancel', yes, danger = false, busy = false, onYes, onClose }) {
+  const close = busy ? () => {} : onClose
   return (
-    <Sheet title={title} center onClose={onClose}>
-      <p style={{ textAlign: 'center', margin: '0 0 12px' }}>{text}</p>
+    <Sheet title={title} text={text} center onClose={close}>
       <div className='btn-pair'>
-        <button className='btn secondary' onClick={onClose}>Cancel</button>
-        <button className='btn' data-haptic='success' onClick={onYes}>{yes}</button>
+        <button className='btn secondary' disabled={busy} onClick={close}>{no}</button>
+        <button className={'btn' + (danger ? ' danger' : '')} data-haptic={danger ? 'warn' : 'success'} disabled={busy} onClick={onYes}>{yes}</button>
       </div>
     </Sheet>
   )
@@ -123,12 +130,11 @@ export function Ask ({ title, text, yes, onYes, onClose }) {
 // links (`count` is the number of other devices).
 function ShowCode ({ onClose, count }) {
   const [link, setLink] = useState(null)
-  const [error, setError] = useState(null)
   const [closed, setClosed] = useState(false) // LinkConfirm.jsx said why
   const [copied, setCopied] = useState(false)
   const start = useRef(count)
   const copy = async () => { await copyText(link); setCopied(true); setTimeout(() => setCopied(false), 2000) }
-  const make = () => { setClosed(false); setLink(null); call('device:startPairing').then((r) => { if (r.cancelled) onClose(false); else setLink(r.url) }).catch((e) => setError(e.message)) }
+  const make = () => { setClosed(false); setLink(null); call('device:startPairing').then((r) => { if (r.cancelled) onClose(false); else setLink(r.url) }).catch((e) => { onClose(false); tell('That did not work', e.message) }) }
   useEffect(() => {
     make()
     const off = on('pairingFailed', () => setClosed(true))
@@ -150,8 +156,7 @@ function ShowCode ({ onClose, count }) {
     <Sheet title='Link another device' onClose={() => onClose(false)}>
       <p className='muted tight'>On the other device, open PearNote, tap Your devices, then Link this one and scan this code, or copy the link and paste it there. Both then show a number to compare. The code works for 10 minutes.</p>
       {link && <QrImage text={link} />}
-      {!link && !error && <p className='muted tight'>Making a code...</p>}
-      {error && <p className='muted tight error'>{error}</p>}
+      {!link && <p className='muted tight'>Making a code...</p>}
       <p className='muted tight'>The code hands over your notes and your recovery phrase. Only use it with your own device.</p>
       <div className='btn-pair'>
         <button className='btn secondary' onClick={() => onClose(false)}>Close</button>
@@ -178,38 +183,34 @@ export function LinkThis ({ onClose, onLinked }) {
   const [words, setWords] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
+  const failed = (e) => tell('That did not work', e.message)
   const device = isDesktop() ? 'computer' : 'phone'
   useEffect(() => { call('notebook:toBring').then(setHas).catch(() => {}) }, [])
   // Counted again, so the question says what goes along now.
   const ask = (url) => {
-    setError(null)
-    call('notebook:toBring').then((r) => { setHas(r); setAsking(url) }).catch((e) => setError(e.message))
+    call('notebook:toBring').then((r) => { setHas(r); setAsking(url) }).catch(failed)
   }
   const link = async (url, dropTrash = false) => {
     setAsking(null)
     setTrash(null)
     if (has?.why === 'trash' && !dropTrash) return setTrash({ go: () => link(url, true) })
     setBusy(true)
-    setError(null)
-    try { if (!(await call('device:consumePairLink', { url, bring: true, dropTrash }))?.cancelled) onLinked() } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try { if (!(await call('device:consumePairLink', { url, bring: true, dropTrash }))?.cancelled) onLinked() } catch (e) { failed(e) } finally { setBusy(false) }
   }
   const restore = async (dropTrash = false) => {
     setTrash(null)
     setBusy(true)
-    setError(null)
     try {
       const r = await call('device:restore', { words, dropTrash })
       if (r.trash) setTrash({ go: () => restore(true) })
       else { markPhraseShown(); onLinked() }
-    } catch (e) { setError(e.message) } finally { setBusy(false) }
+    } catch (e) { failed(e) } finally { setBusy(false) }
   }
   if (scan) return <Scanner onClose={() => setScan(false)} onDecode={(url) => { setScan(false); ask(url) }} />
   if (words === null && has?.why && has.why !== 'trash') {
     const [title, text] = CANNOT_LINK[has.why](device, has)
     return (
-      <Sheet title={title} center onClose={onClose}>
-        <p style={{ textAlign: 'center', margin: '0 0 12px' }}>{text}</p>
+      <Sheet title={title} text={text} center onClose={onClose}>
         <div className='btn-pair'><button className='btn' onClick={onClose}>OK</button></div>
       </Sheet>
     )
@@ -232,7 +233,6 @@ export function LinkThis ({ onClose, onLinked }) {
               </div>
             </>
             )}
-        {error && <p className='muted tight error' style={{ marginTop: 12 }}>{error}</p>}
       </Sheet>
     )
   }
@@ -249,33 +249,20 @@ export function LinkThis ({ onClose, onLinked }) {
               <button className='btn secondary' onClick={onClose}>Cancel</button>
               <button className='btn' data-haptic='success' disabled={!text.trim()} onClick={() => ask(text.trim())}>Link</button>
             </div>
-            <button className='menu-item' style={{ marginTop: 12, justifyContent: 'center' }} onClick={() => { setError(null); setWords('') }}><Key size={22} /> Use my 12 words instead</button>
+            <button className='menu-item' style={{ marginTop: 12, justifyContent: 'center' }} onClick={() => setWords('')}><Key size={22} /> Use my 12 words instead</button>
           </>
           )}
-      {error && <p className='muted tight error' style={{ marginTop: 12 }}>{error}</p>}
     </Sheet>
   )
 }
 
 function RemoveDevice ({ device, onClose, onRemoved }) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
   const remove = async () => {
     setBusy(true)
-    setError(null)
-    try { await call('device:remove', { writerKey: device.writerKey }); onRemoved() } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try { await call('device:remove', { writerKey: device.writerKey }); onRemoved() } catch (e) { tell('That did not work', e.message) } finally { setBusy(false) }
   }
-  return (
-    <Sheet title='Remove this device?' onClose={busy ? () => {} : onClose}>
-      <p className='muted tight'>It stops getting your notes. Your notebook moves to new keys that only your other devices get. Notes already on it stay there.</p>
-      {busy && <p className='muted tight'>Removing...</p>}
-      {error && <p className='muted tight error'>{error}</p>}
-      <div className='btn-pair'>
-        <button className='btn secondary' disabled={busy} onClick={onClose}>Keep</button>
-        <button className='btn danger' data-haptic='warn' disabled={busy} onClick={remove}>Remove</button>
-      </div>
-    </Sheet>
-  )
+  return <Ask title='Remove this device?' text='It stops getting your notes. Your notebook moves to new keys that only your other devices get. Notes already on it stay there.' yes={busy ? 'Removing...' : 'Remove'} danger busy={busy} onYes={remove} onClose={onClose} />
 }
 
 // The shell asks for the phone's unlock (Touch ID on a Mac that has it) and shows the

@@ -134,12 +134,42 @@ module.exports = async function notes (t) {
   await click('Menu')
   await click('New from template')
   await click('Meeting')
-  await waitFor('the copy failed', "!!document.querySelector('.notice') && document.querySelector('.notice').textContent.includes('Could not copy the template. disk full')")
+  await waitFor('the copy failed', t.card('That did not work', 'Could not copy the template. disk full'))
   await js("{ window.__pearResponse = window.__smokeResponse; true }")
   await t.sleep(500)
   if (await js("document.querySelectorAll('.pane-list .card').length") !== notes) throw new Error('a failed copy left a note')
-  await click('Could not copy the template. disk full')
+  await click('Close')
   step('new from template')
+
+  // Pop-ups: the focus goes in, Tab stays in, Esc closes the top one and the
+  // focus goes back to the button that opened it.
+  const at = async (what, want) => { const is = await js("(document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent || '').trim()"); if (is !== want) throw new Error(what + ': the focus is on ' + is) }
+  const enter = async (button) => { if (button) await js(`document.querySelector('${button}').focus()`); for (const type of ['keyDown', 'char', 'keyUp']) t.wc.sendInputEvent({ type, keyCode: 'Enter' }); await t.sleep(200) }
+  const tab = async (modifiers = []) => { for (const type of ['keyDown', 'keyUp']) t.wc.sendInputEvent({ type, keyCode: 'Tab', modifiers }); await t.sleep(80) }
+  t.wc.focus()
+  await enter('.pane-main [aria-label="More"]')
+  await at('the menu open', 'More')
+  if (!await js("document.activeElement.matches('.sheet[role=dialog][aria-modal=true]')")) throw new Error('the pop-up did not take the focus')
+  await tab(['shift'])
+  await at('Shift+Tab', 'Move to trash')
+  await tab()
+  await at('Tab at the end', 'Share with someone')
+  await enter()
+  await waitFor('the share sheet', "!!document.querySelector('.sheet[aria-label=\"Share\"]')")
+  await t.key('Escape')
+  await waitFor('Esc closed it', "!document.querySelector('.sheet')")
+  if (!await js("document.activeElement.matches('.pane-main .icon-btn[aria-label=\"More\"]')")) throw new Error('the focus did not go back')
+  // A question over a sheet: Esc leaves the sheet open.
+  await click('Menu')
+  await click('Tags')
+  await enter('.sheet [aria-label="Delete Template"]')
+  await waitFor('the question', t.card('Delete the tag Template?', 'It comes off every note. The notes stay.'))
+  await t.key('Escape')
+  await waitFor('only the question closed', "document.querySelectorAll('.sheet').length === 1")
+  await at('back in the sheet', 'Delete Template')
+  await t.key('Escape')
+  await waitFor('all closed', "!document.querySelector('.sheet')")
+  step('pop-ups with the keyboard')
 
   // Version history opens; one editing session has no earlier version yet.
   await click('More')

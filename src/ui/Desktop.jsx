@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { call, on } from './ipc.js'
+import { tell } from './Failed.jsx'
 
 export const isDesktop = () => typeof window !== 'undefined' && window.__pearPlatform === 'desktop'
 
@@ -37,24 +38,22 @@ const mb = (bytes) => bytes < 1048576 ? 'under 1 MB' : Math.round(bytes / 104857
 function DataFolder () {
   const [info, setInfo] = useState(null)
   const [picked, setPicked] = useState(null) // { path, size } or { toDefault: true, path }
-  const [problem, setProblem] = useState(null)
   const [moving, setMoving] = useState(false)
   useEffect(() => { call('shell:dataFolder').then(setInfo).catch(() => {}) }, [])
   if (!info || !info.available) return null
   const pick = async () => {
-    setProblem(null)
     try {
       const r = await call('shell:dataFolderPick')
-      if (r.error) setProblem(r.error)
+      if (r.error) tell('That did not work', r.error)
       else if (!r.canceled) setPicked(r)
-    } catch (e) { setProblem(e.message) }
+    } catch (e) { tell('That did not work', e.message) }
   }
   const move = async () => {
     setMoving(true)
     try {
       const r = await call('shell:dataFolderMove', picked.toDefault ? { toDefault: true } : { path: picked.path })
-      if (r.error) { setProblem(r.error); setMoving(false) }
-    } catch (e) { setProblem(e.message); setMoving(false) }
+      if (r.error) { tell('That did not work', r.error); setMoving(false) }
+    } catch (e) { tell('That did not work', e.message); setMoving(false) }
   }
   return (
     <div className='data-folder'>
@@ -62,7 +61,6 @@ function DataFolder () {
       <p className='muted'>Your notes and settings are in<br /><span className='path'>{info.path}</span></p>
       {info.moveError && <p className='muted'>The last move did not work, so nothing changed: {info.moveError}</p>}
       {info.moved && !info.moveError && <p className='muted'>Moved here. The old folder was removed.</p>}
-      {problem && <p className='muted error'>{problem}</p>}
       {picked
         ? (
           <>

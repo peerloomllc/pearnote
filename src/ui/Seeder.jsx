@@ -6,7 +6,8 @@
 import { useEffect, useState } from 'react'
 import { Camera, Trash } from '@phosphor-icons/react'
 import { call } from './ipc.js'
-import { Scanner } from './Devices.jsx'
+import { Ask, Scanner } from './Devices.jsx'
+import { tell } from './Failed.jsx'
 
 const WARNING = 'A seeder can never read your notes. Whoever runs it can see that your notes exist and when they change, and the internet addresses of your devices when they connect. Add only a seeder you run or trust.'
 
@@ -18,19 +19,19 @@ function errorWords (e) {
 
 export function SeederSection () {
   const [list, setList] = useState(null)
-  const [step, setStep] = useState(null) // null | 'add' | 'scan' | 'busy' | 'done' | { error } | { stop }
+  const [step, setStep] = useState(null) // null | 'add' | 'scan' | 'busy' | 'done' | { stop }
   const [text, setText] = useState('')
   const refresh = () => call('seeder:list').then(setList).catch(() => setList([]))
   useEffect(() => { refresh() }, [])
 
   const pair = async (link) => {
     setStep('busy')
-    try { await call('seeder:pair', { link: String(link || '').trim() }); setText(''); setStep('done') } catch (e) { setStep({ error: errorWords(e) }) }
+    try { await call('seeder:pair', { link: String(link || '').trim() }); setText(''); setStep('done') } catch (e) { setStep(null); tell('That did not work', errorWords(e)) }
     refresh()
   }
   const stop = async (seederKey) => {
     setStep('busy')
-    try { await call('seeder:stop', { seederKey }); setStep(null) } catch (e) { setStep({ error: e.message }) }
+    try { await call('seeder:stop', { seederKey }); setStep(null) } catch (e) { setStep(null); tell('That did not work', e.message) }
     refresh()
   }
 
@@ -38,7 +39,7 @@ export function SeederSection () {
   return (
     <>
       <h2 style={{ marginTop: 24 }}>Seeder</h2>
-      {step === null && (
+      {(step === null || step.stop) && (
         <>
           <p className='muted'>A PeerLoom Seeder is a small computer that stays on, run by you or someone you trust. It keeps a locked copy of your notes, so your devices and the people you share with get changes while your other devices are off. Off unless you add one. Get it at peerloomllc.com/seeder.</p>
           {(list || []).map((s, i) => (
@@ -68,21 +69,7 @@ export function SeederSection () {
           <div className='btn-pair'><button className='btn' data-haptic='success' onClick={() => setStep(null)}>Done</button></div>
         </>
       )}
-      {step && step.error && (
-        <>
-          <p className='muted error'>{step.error}</p>
-          <div className='btn-pair'><button className='btn' onClick={() => setStep(null)}>OK</button></div>
-        </>
-      )}
-      {step && step.stop && (
-        <>
-          <p className='muted'>Stop using this seeder? Your devices stop backing up to it, and it is asked to delete what it holds in 7 days.</p>
-          <div className='btn-pair'>
-            <button className='btn secondary' onClick={() => setStep(null)}>Keep it</button>
-            <button className='btn danger' data-haptic='warn' onClick={() => stop(step.stop)}>Stop using it</button>
-          </div>
-        </>
-      )}
+      {step && step.stop && <Ask title='Stop using this seeder?' text='Your devices stop backing up to it, and it is asked to delete what it holds in 7 days.' yes='Stop using it' danger onYes={() => stop(step.stop)} onClose={() => setStep(null)} />}
     </>
   )
 }
