@@ -4,7 +4,7 @@
     "slug": "pearnote",
     "version": "1.1.4",
     "newArchEnabled": true,
-    "orientation": "portrait",
+    "orientation": "default",
     "scheme": "pearnote",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/images/icon.png",

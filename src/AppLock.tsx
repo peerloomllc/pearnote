@@ -6,6 +6,7 @@
 import { View, Text, Pressable } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as LocalAuthentication from 'expo-local-authentication'
+import { MAX_TEXT } from './textSize'
 
 const LOCK_KEY = 'pearnote:appLock'
 // The share sheet, the camera or the file picker must not ask again.
@@ -36,8 +37,8 @@ export async function promptUnlock (promptMessage = 'Unlock PearNote'): Promise<
 export function LockCover ({ dark, bg, locked, busy, onUnlock, onTouch }: { dark: boolean, bg: string, locked: boolean, busy: boolean, onUnlock: () => void, onTouch: () => void }) {
   return (
     <View accessibilityViewIsModal onTouchStart={locked ? undefined : onTouch} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-      <Text maxFontSizeMultiplier={1.4} style={{ color: dark ? '#eceee6' : '#1d2118', fontSize: 28, fontWeight: '700', textAlign: 'center' }}>PearNote</Text>
-      {locked && <Text maxFontSizeMultiplier={1.4} style={{ color: dark ? '#b2b8a8' : '#5a6150', fontSize: 16, marginTop: 8, textAlign: 'center' }}>Locked</Text>}
+      <Text maxFontSizeMultiplier={MAX_TEXT} style={{ color: dark ? '#eceee6' : '#1d2118', fontSize: 28, fontWeight: '700', textAlign: 'center' }}>PearNote</Text>
+      {locked && <Text maxFontSizeMultiplier={MAX_TEXT} style={{ color: dark ? '#b2b8a8' : '#5a6150', fontSize: 16, marginTop: 8, textAlign: 'center' }}>Locked</Text>}
       {locked && (
         <Pressable
           accessibilityRole='button'
@@ -45,7 +46,7 @@ export function LockCover ({ dark, bg, locked, busy, onUnlock, onTouch }: { dark
           disabled={busy}
           style={({ pressed }) => ({ marginTop: 28, minHeight: 48, minWidth: 200, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: dark ? '#a6d27c' : '#3f6b1f', transform: [{ scale: pressed ? 0.97 : 1 }] })}
         >
-          <Text maxFontSizeMultiplier={1.4} style={{ color: dark ? '#14200a' : '#ffffff', fontSize: 16, fontWeight: '700' }}>{busy ? 'Unlocking...' : 'Unlock'}</Text>
+          <Text maxFontSizeMultiplier={MAX_TEXT} style={{ color: dark ? '#14200a' : '#ffffff', fontSize: 16, fontWeight: '700' }}>{busy ? 'Unlocking...' : 'Unlock'}</Text>
         </Pressable>
       )}
     </View>
