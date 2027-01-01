@@ -19,4 +19,4 @@ REGIONS
 PearNote works the same in every region. There are no regional differences in features or content.
 
 PRICE
-PearNote is free: no in-app purchases, no ads and no donation options on iOS.
+PearNote is free: no in-app purchases and no ads. The About page has a "Support development" section with links for optional donations. Donating unlocks nothing: every feature works without it.
