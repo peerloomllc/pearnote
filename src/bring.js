@@ -32,7 +32,13 @@ function stateFor (ctx) {
   return states.get(ctx.engine)
 }
 
-const pending = async (ctx) => (await ctx.localDb.get(NOW).catch(() => null))?.value || null
+const pending = async (ctx) => {
+  try {
+    return (await ctx.localDb.get(NOW))?.value || null
+  } catch {
+    return null
+  }
+}
 
 // From the moment this device takes the other one's words until it has
 // switched, its notebook does not belong with them.
@@ -63,7 +69,7 @@ function goOn (ctx) {
   s.on = true
   step(ctx).catch((err) => {
     try { console.warn('[pearnote] adding notes to the other device: ' + (err && err.message)) } catch {}
-    return !ctx.localDb.closed
+    return !ctx.localDb.closed && !ctx.localDb.core?.closed && !ctx.localDb.core?.closing
   }).then((again) => {
     s.on = false
     if (!again || s.timer) return
