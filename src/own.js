@@ -151,6 +151,14 @@ function createService (ctx) {
   for (const conn of ctx.swarm.connections || []) onConnection(conn)
   const timer = setInterval(() => look().catch(() => {}), ASK_EVERY_MS)
   if (timer.unref) timer.unref()
+  const engine = ctx.engine
+  if (engine && typeof engine.close === 'function') {
+    const close = engine.close
+    engine.close = async (...args) => {
+      clearInterval(timer)
+      return close(...args)
+    }
+  }
   return { look, allProve }
 }
 
