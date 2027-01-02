@@ -223,7 +223,13 @@ async function followMove (ctx, notes) {
   const oldId = await notes.notebookId(ctx)
   const oldBase = oldId ? ctx.bases.get(oldId) : null
   if (!oldBase) return 'none'
-  const moved = (await oldBase.view.get('moved'))?.value
+  let moved
+  try {
+    moved = (await oldBase.view.get('moved', { update: false, wait: false }))?.value
+  } catch (err) {
+    if (err && err.code === 'BLOCK_NOT_AVAILABLE') return 'waiting'
+    throw err
+  }
   if (!moved) {
     // Removed before and linked again since.
     if (await isRemoved(ctx)) await ctx.localDb.del(REMOVED).catch(() => {})
