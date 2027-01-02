@@ -51,7 +51,7 @@ const identityOf = (url) => { try { return parsePairLink(url).identity } catch {
 const states = new WeakMap()
 function stateFor (ctx) {
   let s = states.get(ctx.engine)
-  if (!s) { s = { topicHex: null, identityHex: null, handlers: new Set(), pending: new Map(), next: 1, onConn: null }; states.set(ctx.engine, s) }
+  if (!s) { s = { topicHex: null, identityHex: null, handlers: new Set(), pending: new Map(), next: 1, onConn: null, closed: false, announceTimer: null }; states.set(ctx.engine, s) }
   return s
 }
 
@@ -141,13 +141,24 @@ function listen (ctx, mnemonic, identityHex, startPairing) {
     addHandler(ctx, s.listener)
     let i = 0
     const again = () => {
+      if (s.closed) return
       const t = setTimeout(() => {
+        if (s.closed) return
         try { const d = ctx.swarm.status(b4a.from(s.topicHex, 'hex')); if (d && d.refresh) d.refresh().catch(() => {}) } catch {}
         trace('announce', { conns: ctx.swarm.connections ? ctx.swarm.connections.size : null })
         again()
       }, i < ANNOUNCE_AGAIN_MS.length ? ANNOUNCE_AGAIN_MS[i++] : ANNOUNCE_EVERY_MS)
       if (t.unref) t.unref()
       s.announceTimer = t
+    }
+    const engine = ctx.engine
+    if (engine && typeof engine.close === 'function') {
+      const close = engine.close
+      engine.close = async (...args) => {
+        s.closed = true
+        if (s.announceTimer) { clearTimeout(s.announceTimer); s.announceTimer = null }
+        return close(...args)
+      }
     }
     again()
     return
