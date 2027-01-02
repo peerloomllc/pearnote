@@ -47,6 +47,7 @@
       "login.js",
       "updates.js",
       "appimage.js",
+      "zoom.js",
       "portable.js",
       "data-folder.js",
       "moving.js",
