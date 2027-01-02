@@ -32,7 +32,7 @@ function newId () {
 const states = new WeakMap()
 function stateFor (ctx) {
   let s = states.get(ctx.engine)
-  if (!s) { s = { creating: null, docs: new Map(), dirty: new Set(), stale: new Set(), listSeen: null, saveTimer: null }; states.set(ctx.engine, s) }
+  if (!s) { s = { creating: null, docs: new Map(), dirty: new Set(), stale: new Set(), listSeen: null, saveTimer: null, snapsSwept: false }; states.set(ctx.engine, s) }
   return s
 }
 
@@ -524,6 +524,30 @@ async function forget (ctx, id) {
   await ctx.localDb.del(SNAP + id).catch(() => {})
 }
 
+// Remove local copies (snap:) left behind by notes purged while closed.
+async function sweepSnaps (ctx, nb, s) {
+  if (s.snapsSwept || await bringing.pending(ctx)) return false
+  const keep = new Set()
+  for (const e of await rows(nb.base.view, 'note/')) keep.add(e.key.slice('note/'.length))
+  for (const e of await rows(nb.base.view, 'shared/')) keep.add(e.key.slice('shared/'.length))
+  for (const r of await vaultRows(ctx)) {
+    if (gone(r)) continue
+    let sp
+    try { sp = await vaultSpace(ctx, r.id) } catch { return false }
+    if (!sp || !sp.base) return false
+    for (const e of await rows(sp.base.view, 'note/')) keep.add(e.key.slice('note/'.length))
+  }
+  const keys = []
+  for await (const e of ctx.localDb.createReadStream({ gt: SNAP, lt: SNAP + '~' })) keys.push(e.key)
+  for (const key of keys) {
+    const id = key.slice(SNAP.length)
+    if (keep.has(id) || s.docs.has(id) || s.dirty.has(id)) continue
+    await ctx.localDb.del(key).catch(() => {})
+  }
+  s.snapsSwept = true
+  return true
+}
+
 // Notes trashed more than 30 days ago (by this device's clock) are purged.
 // Shared notes stay: leaving a note comes in a later step.
 async function sweepTrash (ctx, sp, now) {
@@ -588,6 +612,7 @@ const methods = {
     await nb.base.update()
     await require('./share').ensureShared(ctx, nb.base.view).catch(() => {})
     await ensureVaults(ctx)
+    await sweepSnaps(ctx, nb, stateFor(ctx)).catch(() => {})
     require('./own').start(ctx).look().catch(() => {})
     addSkippedRows(ctx).catch(() => {})
     addLateEdits(ctx, () => openSpaces(ctx), () => notebook(ctx)).catch(() => {})
@@ -1111,4 +1136,4 @@ async function useNotebook (ctx, groupId, { keepOld = false, since = Date.now() 
 
 module.exports = methods
 module.exports.own = { notebookId, notebookSince, hasNote, holding, useNotebook, notebook, append, noteDoc, purge, space, spaceOf }
-module.exports._internal = { blocks, links, summary, stateFor, versionTimes, versionAt, TRASH_DAYS }
+module.exports._internal = { blocks, links, summary, stateFor, versionTimes, versionAt, sweepSnaps, TRASH_DAYS }
