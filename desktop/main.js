@@ -12,6 +12,7 @@ const spelling = require('./spellcheck')
 const { createLoginItem } = require('./login')
 const { startUpdates } = require('./updates')
 const { installMenuEntry, shouldInstallMenuEntry } = require('./appimage')
+const { nextZoomLevel } = require('./zoom')
 const { portableRoot, usePortableRoot } = require('./portable')
 const dataFolder = require('./data-folder')
 const moving = require('./moving')
@@ -458,8 +459,13 @@ function createWindow () {
   })
   win.webContents.on('context-menu', editMenu)
   // Alt+Left and the mouse's back button go back, like the phone's Back.
+  // Windows and Linux have no View menu, so handle Ctrl with +, -, = and 0 here.
   win.webContents.on('before-input-event', (e, input) => {
-    if (input.type === 'keyDown' && input.alt && input.key === 'ArrowLeft' && canBack) { e.preventDefault(); emitEvent('back') }
+    if (input.type === 'keyDown' && input.alt && input.key === 'ArrowLeft' && canBack) { e.preventDefault(); emitEvent('back'); return }
+    if (process.platform !== 'darwin') {
+      const next = nextZoomLevel(input, win.webContents.getZoomLevel())
+      if (next !== null) { e.preventDefault(); win.webContents.setZoomLevel(next) }
+    }
   })
   win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward' && canBack) emitEvent('back') })
   win.loadFile(paths.ui)
